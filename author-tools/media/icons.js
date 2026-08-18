@@ -1,0 +1,115 @@
+import van from "./van.js";
+
+const s = van.tags("http://www.w3.org/2000/svg");
+
+const ICONS = {
+  "alert-triangle": () => [
+    s.path({ d: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" }),
+    s.path({ d: "M12 9v4" }),
+    s.path({ d: "M12 17h.01" }),
+  ],
+  "arrow-left": () => [
+    s.path({ d: "m12 19-7-7 7-7" }),
+    s.path({ d: "M19 12H5" }),
+  ],
+  "book-open": () => [
+    s.path({ d: "M12 7v14" }),
+    s.path({ d: "M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" }),
+  ],
+  "check-square": () => [
+    s.path({ d: "M21 10.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11.5" }),
+    s.path({ d: "m9 11 3 3L22 4" }),
+  ],
+  "chevron-right": () => [
+    s.path({ d: "m9 18 6-6-6-6" }),
+  ],
+  code: () => [
+    s.path({ d: "m16 18 6-6-6-6" }),
+    s.path({ d: "m8 6-6 6 6 6" }),
+  ],
+  download: () => [
+    s.path({ d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }),
+    s.polyline({ points: "7 10 12 15 17 10" }),
+    s.line({ x1: "12", x2: "12", y1: "15", y2: "3" }),
+  ],
+  eye: () => [
+    s.path({ d: "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" }),
+    s.circle({ cx: "12", cy: "12", r: "3" }),
+  ],
+  "file-down": () => [
+    s.path({ d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" }),
+    s.path({ d: "M14 2v4a2 2 0 0 0 2 2h4" }),
+    s.path({ d: "M12 18v-6" }),
+    s.path({ d: "m9 15 3 3 3-3" }),
+  ],
+  "file-up": () => [
+    s.path({ d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" }),
+    s.path({ d: "M14 2v4a2 2 0 0 0 2 2h4" }),
+    s.path({ d: "M12 12v6" }),
+    s.path({ d: "m15 15-3-3-3 3" }),
+  ],
+  folder: () => [
+    s.path({ d: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" }),
+  ],
+  list: () => [
+    s.path({ d: "M8 6h13" }),
+    s.path({ d: "M8 12h13" }),
+    s.path({ d: "M8 18h13" }),
+    s.path({ d: "M3 6h.01" }),
+    s.path({ d: "M3 12h.01" }),
+    s.path({ d: "M3 18h.01" }),
+  ],
+  package: () => [
+    s.path({ d: "m7.5 4.27 9 5.15" }),
+    s.path({ d: "M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" }),
+    s.path({ d: "m3.3 7 8.7 5 8.7-5" }),
+    s.path({ d: "M12 22V12" }),
+  ],
+  "refresh-cw": () => [
+    s.path({ d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" }),
+    s.path({ d: "M21 3v5h-5" }),
+    s.path({ d: "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" }),
+    s.path({ d: "M8 16H3v5" }),
+  ],
+  send: () => [
+    s.path({ d: "M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" }),
+    s.path({ d: "m21.854 2.147-10.94 10.939" }),
+  ],
+  square: () => [
+    s.rect({ width: "18", height: "18", x: "3", y: "3", rx: "2" }),
+  ],
+  terminal: () => [
+    s.polyline({ points: "4 17 10 11 4 5" }),
+    s.line({ x1: "12", x2: "20", y1: "19", y2: "19" }),
+  ],
+  upload: () => [
+    s.path({ d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }),
+    s.polyline({ points: "17 8 12 3 7 8" }),
+    s.line({ x1: "12", x2: "12", y1: "3", y2: "15" }),
+  ],
+};
+
+/**
+ * Lucide-style stroke icon. Creates fresh SVG nodes on each call.
+ * @param {string} name - Key in the icon map (e.g. "download").
+ * @param {string} [className] - Extra CSS class for the svg.
+ */
+export function Icon(name, className) {
+  const make = ICONS[name];
+  if (!make) {
+    return null;
+  }
+  return s.svg(
+    {
+      class: className ? `icon ${className}` : "icon",
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "2",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+    },
+    ...make(),
+  );
+}

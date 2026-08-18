@@ -1,0 +1,110 @@
+const fs = require("fs");
+const path = require("path");
+
+/**
+ * True when dir directly contains a config.json (i.e. is a book folder).
+ * @param {string} dir - Candidate absolute directory path.
+ */
+function isBookFolder(dir) {
+  try {
+    return fs.statSync(dir).isDirectory() && fs.existsSync(path.join(dir, "config.json"));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Book folders directly inside dir (its immediate subdirectories).
+ * @param {string} dir - Absolute directory path.
+ */
+function booksDirectlyIn(dir) {
+  let names;
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const books = [];
+  for (const name of names.sort()) {
+    const bookPath = path.join(dir, name);
+    if (isBookFolder(bookPath)) {
+      books.push({ label: name, path: bookPath });
+    }
+  }
+  return books;
+}
+
+/**
+ * Book folders visible from an open workspace folder: itself; its immediate
+ * subdirectories (for a workspace opened one level above several books); or
+ * the immediate subdirectories of a "books" folder inside it.
+ * @param {string} workspaceFolderPath - Absolute path of an open workspace folder.
+ */
+function booksInWorkspaceFolder(workspaceFolderPath) {
+  if (isBookFolder(workspaceFolderPath)) {
+    return [{ label: path.basename(workspaceFolderPath), path: workspaceFolderPath }];
+  }
+  return [
+    ...booksDirectlyIn(workspaceFolderPath),
+    ...booksDirectlyIn(path.join(workspaceFolderPath, "books")),
+  ];
+}
+
+/**
+ * All book folders discoverable across the given workspace folders.
+ * @param {string[]} workspaceFolderPaths - Absolute paths of open workspace folders.
+ */
+function findBooks(workspaceFolderPaths) {
+  const books = [];
+  const seen = new Set();
+  for (const folderPath of workspaceFolderPaths) {
+    for (const book of booksInWorkspaceFolder(folderPath)) {
+      if (!seen.has(book.path)) {
+        seen.add(book.path);
+        books.push(book);
+      }
+    }
+  }
+  return books;
+}
+
+/**
+ * Numbered chapter bases (the "1" in 1.md) for a book folder, sorted numerically.
+ * Chapters live in the book folder's "chapters" subdirectory.
+ * @param {string} bookDir - Absolute path to a book folder.
+ */
+function listChapters(bookDir) {
+  let names;
+  try {
+    names = fs.readdirSync(path.join(bookDir, "chapters"));
+  } catch {
+    return [];
+  }
+  const bases = [];
+  for (const name of names) {
+    const match = /^(\d+)\.md$/i.exec(name);
+    if (match) {
+      bases.push(match[1]);
+    }
+  }
+  return bases.sort((a, b) => Number(a) - Number(b));
+}
+
+/**
+ * Reads a book's config.json, or null if it cannot be parsed.
+ * @param {string} bookDir - Absolute path to a book folder.
+ */
+function readConfig(bookDir) {
+  try {
+    const raw = fs.readFileSync(path.join(bookDir, "config.json"), "utf8");
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+module.exports = {
+  findBooks,
+  listChapters,
+  readConfig,
+};

@@ -1,0 +1,68 @@
+{
+  "name": "availabooks-author-tools",
+  "displayName": "Availabooks Author Tools",
+  "description": "Download, preview, and publish Availabooks chapters without Python or API access",
+  "version": "0.0.1",
+  "publisher": "availabooks",
+  "private": true,
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "authorTools",
+          "title": "Availabooks",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "authorTools": [
+        {
+          "type": "webview",
+          "id": "authorTools.menu",
+          "name": "Availabooks",
+          "retainContextWhenHidden": true
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "authorTools.downloadAll",
+        "title": "Availabooks: Download Book"
+      },
+      {
+        "command": "authorTools.downloadChapter",
+        "title": "Availabooks: Download Chapter…"
+      },
+      {
+        "command": "authorTools.previewSelected",
+        "title": "Availabooks: Preview Chapters…"
+      },
+      {
+        "command": "authorTools.publishChanged",
+        "title": "Availabooks: Publish Changed Chapters"
+      },
+      {
+        "command": "authorTools.publishSelected",
+        "title": "Availabooks: Publish Chapters…"
+      },
+      {
+        "command": "authorTools.rebuildToc",
+        "title": "Availabooks: Rebuild Table of Contents"
+      }
+    ]
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0",
+    "js-yaml": "^4.1.0",
+    "entities": "^5.0.0"
+  }
+}
