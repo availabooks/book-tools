@@ -1,0 +1,58 @@
+{
+  "name": "availabooks-developer-tools",
+  "displayName": "Availabooks Developer Tools",
+  "description": "Publish tools/api/ modules to the availabooks-system blog, unobfuscated or obfuscated",
+  "version": "0.0.1",
+  "publisher": "availabooks",
+  "private": true,
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "developerTools",
+          "title": "Availabooks Dev",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "developerTools": [
+        {
+          "type": "webview",
+          "id": "developerTools.menu",
+          "name": "Availabooks Dev",
+          "retainContextWhenHidden": true
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "developerTools.publishApiFile",
+        "title": "Availabooks: Publish API Module…"
+      },
+      {
+        "command": "developerTools.publishApiFileObfuscated",
+        "title": "Availabooks: Publish API Module (Obfuscated)…"
+      },
+      {
+        "command": "developerTools.buildDeveloperExtension",
+        "title": "Availabooks: Build Developer Tools Extension (.vsix)"
+      },
+      {
+        "command": "developerTools.buildAuthorExtension",
+        "title": "Availabooks: Build Author Tools Extension (.vsix)"
+      }
+    ]
+  },
+  "dependencies": {
+    "javascript-obfuscator": "^4.1.1"
+  }
+}

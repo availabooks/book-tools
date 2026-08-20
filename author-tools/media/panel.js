@@ -4,9 +4,9 @@ import { Icon } from "./icons.js";
 const vscode = acquireVsCodeApi();
 const { button, div, h2, header, input, label, option, p, pre, section, select, span, strong } = van.tags;
 
-/** @typedef {"choose" | "download" | "preview" | "publish"} WizardStep */
+/** @typedef {"choose" | "download" | "preview" | "publish" | "assessment"} WizardStep */
 
-/** @typedef {"none" | "one" | "many"} ChapterNeed */
+/** @typedef {"none" | "one" | "many"} ItemNeed */
 
 /**
  * @typedef {{
@@ -15,7 +15,8 @@ const { button, div, h2, header, input, label, option, p, pre, section, select, 
  *   hint: string,
  *   icon: string,
  *   runLabel: string,
- *   chapters: ChapterNeed,
+ *   chapters?: ItemNeed,
+ *   assessments?: ItemNeed,
  * }} TaskMode
  */
 
@@ -23,7 +24,7 @@ const TASKS = [
   {
     id: "download",
     label: "Download from blog",
-    hint: "Pull chapter pages from the live site",
+    hint: "Refresh the shared template from chapter 1",
     icon: "download",
     tone: "download",
   },
@@ -41,26 +42,25 @@ const TASKS = [
     icon: "upload",
     tone: "publish",
   },
+  {
+    id: "assessment",
+    label: "Publish assessment",
+    hint: "Encrypt and push assessment files — confirm when asked",
+    icon: "package",
+    tone: "assessment",
+  },
 ];
 
 /** @type {Record<string, TaskMode[]>} */
 const TASK_MODES = {
   download: [
     {
-      id: "downloadAll",
-      label: "Download everything",
-      hint: "TOC, all chapters, and data feeds from the blog",
+      id: "downloadTemplate",
+      label: "Refresh template from chapter 1",
+      hint: "Downloads chapter 1 and re-stamps its template chrome onto every local chapter page",
       icon: "download",
-      runLabel: "Download everything",
+      runLabel: "Refresh template",
       chapters: "none",
-    },
-    {
-      id: "downloadChapter",
-      label: "Download one chapter",
-      hint: "Replace a single chapter's local page",
-      icon: "file-down",
-      runLabel: "Download chapter",
-      chapters: "one",
     },
   ],
   preview: [
@@ -99,12 +99,23 @@ const TASK_MODES = {
       chapters: "none",
     },
   ],
+  assessment: [
+    {
+      id: "publishAssessment",
+      label: "Publish assessment file(s)",
+      hint: "Encrypts each file, then publishes it to the availabooks-assessments blog",
+      icon: "upload",
+      runLabel: "Publish assessment(s)",
+      assessments: "many",
+    },
+  ],
 };
 
 const DEFAULT_MODE = {
-  download: "downloadAll",
+  download: "downloadTemplate",
   preview: "previewSelected",
   publish: "publishChanged",
+  assessment: "publishAssessment",
 };
 
 const error = van.state("");
@@ -112,6 +123,8 @@ const books = van.state(/** @type {{ path: string, label: string }[]} */ ([]));
 const selectedBookPath = van.state(/** @type {string | undefined} */ (undefined));
 const chapters = van.state(/** @type {string[]} */ ([]));
 const checkedChapters = van.state(new Set());
+const assessments = van.state(/** @type {string[]} */ ([]));
+const checkedAssessments = van.state(new Set());
 const info = van.state("");
 const running = van.state(false);
 const statusText = van.state("Idle");
@@ -154,6 +167,12 @@ function canRun(spec) {
   }
   if (mode.chapters === "many") {
     return checkedChapters.val.size > 0;
+  }
+  if (mode.assessments === "one") {
+    return checkedAssessments.val.size === 1;
+  }
+  if (mode.assessments === "many") {
+    return checkedAssessments.val.size > 0;
   }
   return true;
 }
@@ -265,20 +284,23 @@ function runAction(action) {
     type: "run",
     action,
     chapters: [...checkedChapters.val],
+    assessments: [...checkedAssessments.val],
   });
 }
 
 /**
  * Applies a state snapshot from the extension.
- * @param {{ error?: string, books: { path: string, label: string }[], selectedBookPath?: string, chapters: string[], info: string, running?: boolean }} state
+ * @param {{ error?: string, books: { path: string, label: string }[], selectedBookPath?: string, chapters: string[], assessments: string[], info: string, running?: boolean }} state
  */
 function applyState(state) {
   error.val = state.error || "";
   books.val = state.books || [];
   selectedBookPath.val = state.selectedBookPath;
   chapters.val = state.chapters || [];
+  assessments.val = state.assessments || [];
   info.val = state.info || "";
   pruneChecked(checkedChapters, chapters.val);
+  pruneChecked(checkedAssessments, assessments.val);
   if (typeof state.running === "boolean") {
     running.val = state.running;
   }
@@ -453,6 +475,82 @@ function ChapterPicker() {
 }
 
 /**
+ * Checkbox for one assessment file.
+ * @param {string} item - Assessment filename.
+ */
+function assessmentInput(item) {
+  return input({
+    type: "checkbox",
+    value: item,
+    checked: () => checkedAssessments.val.has(item),
+    onchange: (event) => {
+      const next = new Set(checkedAssessments.val);
+      if (event.target.checked) {
+        next.add(item);
+      } else {
+        next.delete(item);
+      }
+      checkedAssessments.val = next;
+    },
+  });
+}
+
+/**
+ * Whether every listed assessment file is currently selected.
+ */
+function allAssessmentsSelected() {
+  return assessments.val.length > 0 && checkedAssessments.val.size === assessments.val.length;
+}
+
+/**
+ * One control that selects every assessment file or clears the selection.
+ */
+function AssessmentSelectToggle() {
+  return () => {
+    const allOn = allAssessmentsSelected();
+    return ghostButton(
+      allOn ? "None" : "All",
+      () => {
+        checkedAssessments.val = allAssessmentsSelected()
+          ? new Set()
+          : new Set(assessments.val);
+      },
+      {
+        icon: allOn ? "square" : "check-square",
+        title: allOn ? "Deselect all assessment files" : "Select all assessment files",
+        disabled: () => assessments.val.length === 0,
+      },
+    );
+  };
+}
+
+/**
+ * Assessment file checklist for the current mode.
+ */
+function AssessmentPicker() {
+  return () => {
+    const spec = currentSpec();
+    if (!spec || !spec.assessments || spec.assessments === "none") {
+      return div({ hidden: true });
+    }
+    return div(
+      { class: "chapter-picker" },
+      div(
+        { class: "card-head" },
+        h2("Choose assessment file(s)"),
+        AssessmentSelectToggle(),
+      ),
+      div(
+        { class: "checklist" },
+        assessments.val.length === 0
+          ? p({ class: "choice-hint" }, "No files in this book's assessments/ folder.")
+          : assessments.val.map((item) => label(assessmentInput(item), item)),
+      ),
+    );
+  };
+}
+
+/**
  * Run control for the selected sub-mode.
  */
 function ModeRunButton() {
@@ -494,13 +592,15 @@ function ChooseStep() {
 }
 
 /**
- * Download, preview, or publish step: mode, chapters when needed, one run button.
+ * Download, preview, publish, or assessment step: mode, an item picker when
+ * needed, one run button.
  * @param {string} title - Task heading.
  * @param {string} icon - Title icon name.
  * @param {boolean} live - Whether to mark the actions as posting live.
  * @param {TaskMode[]} modes - Sub-modes for this task.
+ * @param {() => Node} picker - Item picker for this task (ChapterPicker or AssessmentPicker).
  */
-function ChapterTaskStep(title, icon, live, modes) {
+function TaskStep(title, icon, live, modes, picker) {
   return div(
     { class: "step" },
     StepBar(title, icon),
@@ -514,7 +614,7 @@ function ChapterTaskStep(title, icon, live, modes) {
           )
         : undefined,
       ModePicker(modes),
-      ChapterPicker(),
+      picker(),
       ModeRunButton(),
     ),
   );
@@ -529,11 +629,13 @@ function StepView() {
       case "choose":
         return ChooseStep();
       case "download":
-        return ChapterTaskStep("Download from blog", "download", false, TASK_MODES.download);
+        return TaskStep("Download from blog", "download", false, TASK_MODES.download, ChapterPicker);
       case "preview":
-        return ChapterTaskStep("Preview locally", "eye", false, TASK_MODES.preview);
+        return TaskStep("Preview locally", "eye", false, TASK_MODES.preview, ChapterPicker);
       case "publish":
-        return ChapterTaskStep("Publish to blog", "upload", true, TASK_MODES.publish);
+        return TaskStep("Publish to blog", "upload", true, TASK_MODES.publish, ChapterPicker);
+      case "assessment":
+        return TaskStep("Publish assessment", "package", true, TASK_MODES.assessment, AssessmentPicker);
       default: {
         const _exhaustive = step.val;
         return p({ class: "error" }, `Unknown step: ${_exhaustive}`);

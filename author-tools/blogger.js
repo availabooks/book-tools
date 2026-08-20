@@ -53,9 +53,13 @@ function remoteHtmlByChapter(entries) {
  * Returns [null, null] when no matching post is found.
  * @param {string} blogUrl - Hostname from config, e.g. book1007.blogspot.com.
  * @param {string} label - Slug without .html (e.g. '1' or 'toc').
+ * @param {string} [extraLabel] - A second label the post must also carry,
+ *   e.g. 'chapter' — a chapter-number label alone can be ambiguous when
+ *   another post (like an assessment) reuses the same number.
  */
-async function getIdsFromFeed(blogUrl, label) {
-  const url = `http://${blogUrl}/feeds/posts/default/-/${label}?alt=json`;
+async function getIdsFromFeed(blogUrl, label, extraLabel) {
+  const labelPath = extraLabel ? `${label}/${extraLabel}` : label;
+  const url = `http://${blogUrl}/feeds/posts/default/-/${labelPath}?alt=json`;
   const response = await fetch(url);
   if (!response.ok) {
     throw new Error(`Fetching '${label}' feed failed: ${response.status} ${response.statusText}`);

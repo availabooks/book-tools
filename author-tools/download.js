@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
-const cheerio = require("cheerio");
+
+const { splitAroundPost, joinAroundPost, TITLE_SPAN_MARKER } = require("./html");
 
 /**
  * Fetches url as text and saves it to <bookDir>/local/<basename-of-url-path>.
@@ -21,48 +22,17 @@ async function saveOnePage(bookDir, url) {
 }
 
 /**
- * Downloads every Blogger post labeled "data" into its own JSON file under
- * local/feeds/, walking the feed's rel=next pagination.
- * @param {string} bookDir - Absolute path to the book folder.
- * @param {string} startUrl - First page of the "data"-labeled feed.
- */
-async function saveDataFiles(bookDir, startUrl) {
-  const feedsDir = path.join(bookDir, "local", "feeds");
-  fs.mkdirSync(feedsDir, { recursive: true });
-
-  let url = startUrl;
-  while (url) {
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`Fetching ${url} failed: ${response.status} ${response.statusText}`);
-    }
-    const body = await response.json();
-    const feed = body.feed;
-
-    for (const entry of feed.entry || []) {
-      const categories = entry.category || [];
-      let label = categories[0] && categories[0].term;
-      if (label === "data") {
-        label = categories[1] && categories[1].term;
-      }
-      const feedToSave = JSON.parse(JSON.stringify(body));
-      feedToSave.feed.entry = [entry];
-      fs.writeFileSync(path.join(feedsDir, `${label}.json`), JSON.stringify(feedToSave), "utf8");
-    }
-
-    const nextLink = (feed.link || []).find((link) => link.rel === "next");
-    url = nextLink ? nextLink.href : null;
-  }
-}
-
-/**
- * Downloads a single chapter's live page, found by its Blogger label.
- * @param {string} bookDir - Absolute path to the book folder.
+ * Resolves the live page URL for a chapter, found by its Blogger labels.
+ * Filters on both the chapter number and the 'chapter' label together —
+ * a book can have more than one post labeled with just the chapter number
+ * (e.g. an assessment post reuses '1' alongside 'assessment'), so the
+ * chapter-number label alone is ambiguous. Returns null when no post
+ * carries both labels.
  * @param {object} config - Parsed config.json.
- * @param {string} chapter - Chapter label, e.g. '1'.
+ * @param {string} chapter - Chapter number label, e.g. '1'.
  */
-async function downloadChapter(bookDir, config, chapter) {
-  const labelUrl = `http://${config.blogUrl}/feeds/posts/default/-/${chapter}?alt=json&max-results=1`;
+async function resolveChapterUrl(config, chapter) {
+  const labelUrl = `http://${config.blogUrl}/feeds/posts/default/-/${chapter}/chapter?alt=json&max-results=1`;
   const response = await fetch(labelUrl);
   if (!response.ok) {
     throw new Error(`Fetching ${labelUrl} failed: ${response.status} ${response.statusText}`);
@@ -70,42 +40,63 @@ async function downloadChapter(bookDir, config, chapter) {
   const body = await response.json();
   const entries = (body.feed && body.feed.entry) || [];
   if (entries.length === 0) {
-    return false;
+    return null;
   }
   const altLink = entries[0].link.find((link) => link.rel === "alternate");
-  await saveOnePage(bookDir, altLink.href);
-  return true;
+  return altLink ? altLink.href : null;
 }
 
 /**
- * Downloads the TOC page, every chapter page it links to, and all "data"-
- * labeled feed entries — mirrors the live blog into <bookDir>/local/.
+ * Refreshes every local chapter page's template chrome from chapter 1's
+ * current live page. Every chapter page on the blog shares the same site
+ * template (nav, sidebar, footer, etc.) around a different post — only the
+ * part between the <!--postBegin-->/<!--postEnd--> markers is chapter-
+ * specific. Saves the chrome alone as local/template.html (with an empty gap
+ * between the markers) and re-stamps that same chrome onto every other local
+ * chapter page, leaving each page's own post content untouched.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {object} config - Parsed config.json.
+ * @param {(text: string) => void} log - Output sink for progress lines.
  */
-async function downloadAll(bookDir, config) {
-  const urlPrefix = `http://${config.blogUrl}/2000/02/`;
-  const toc = await saveOnePage(bookDir, `${urlPrefix}toc.html`);
-
-  const $ = cheerio.load(toc);
-  const chapterHrefs = [];
-  $("div.book-chapters a").each((_, el) => {
-    const href = $(el).attr("href");
-    if (href) {
-      chapterHrefs.push(href);
-    }
-  });
-  for (const href of chapterHrefs) {
-    await saveOnePage(bookDir, urlPrefix + href);
+async function refreshTemplate(bookDir, config, log) {
+  const chapterUrl = await resolveChapterUrl(config, "1");
+  if (!chapterUrl) {
+    log("Could not find chapter 1 — template not refreshed.");
+    return;
+  }
+  const chapterHtml = await saveOnePage(bookDir, chapterUrl);
+  const split = splitAroundPost(chapterHtml);
+  if (!split) {
+    log("Could not find the post-body div in chapter 1 — template not refreshed.");
+    return;
+  }
+  const { before, after } = split;
+  if (!before.includes(TITLE_SPAN_MARKER) && !after.includes(TITLE_SPAN_MARKER)) {
+    log(
+      "Chapter 1's live page is missing the theme's title heading — template not refreshed. " +
+        "This usually means chapter 1's Blogger post isn't labeled 'chapter' (check its labels).",
+    );
+    return;
   }
 
-  const dataFeedUrl = `http://${config.blogUrl}/feeds/posts/default/-/data?alt=json`;
-  await saveDataFiles(bookDir, dataFeedUrl);
+  const localDir = path.join(bookDir, "local");
+  fs.mkdirSync(localDir, { recursive: true });
+  fs.writeFileSync(path.join(localDir, "template.html"), joinAroundPost(before, "", after), "utf8");
+
+  const names = fs.readdirSync(localDir);
+  for (const name of names) {
+    if (!/^\d+\.html$/i.test(name)) {
+      continue;
+    }
+    const filePath = path.join(localDir, name);
+    const existingSplit = splitAroundPost(fs.readFileSync(filePath, "utf8"));
+    if (!existingSplit) {
+      continue;
+    }
+    fs.writeFileSync(filePath, joinAroundPost(before, existingSplit.content, after), "utf8");
+  }
 }
 
 module.exports = {
-  saveOnePage,
-  saveDataFiles,
-  downloadChapter,
-  downloadAll,
+  refreshTemplate,
 };

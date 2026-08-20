@@ -299,6 +299,7 @@ button.choice:focus {
 .tone-download { --tone: var(--vscode-charts-blue, #3b82f6); }
 .tone-preview { --tone: var(--vscode-charts-green, #22c55e); }
 .tone-publish { --tone: var(--vscode-charts-orange, #f59e0b); }
+.tone-assessment { --tone: var(--vscode-charts-purple, #8b5cf6); }
 
 .choice-icon {
   display: grid;

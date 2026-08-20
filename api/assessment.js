@@ -36,15 +36,32 @@ function startAssessment(data){
 function getAssessmentJson(id){
 
   console.log("at getAssessmentJson", id)
-  loadCrossOrigin(`${globals.assessmentsUrl}/feeds/posts/default/-/${id}?alt=json-in-script&max-results=1&callback=gotAssessment`);      
+  // Assessment posts now live on the current book's own blog (same as the
+  // "book"/"toc" posts initialize() reads), not the separate assessments blog.
+    if(location.hostname.startsWith("local.availabooks.com")){
+      fetch('../assessments/' + id + '.json')
+        .then(response => {
+          return response.text();
+        })
+        .then(data => {
+          gotAssessment(data)
+        })
+      
+    }else{ 
+      loadCrossOrigin(`${location.origin}/feeds/posts/default/-/${id}?alt=json-in-script&max-results=1&callback=gotAssessment`)
+    }
 
-}
+  }
   
 
 async function gotAssessment(x){
   console.log("at got assessment",x)
-  const doc = JSON.parse(x.feed.entry[0].content.$t)
-  globals.assessment.data = await decryptAssessmentDoc(doc, globals.assessment.id)
+  if(typeof x === "string"){
+    globals.assessment.data = JSON.parse(x)
+  }else{
+    const doc = JSON.parse(x.feed.entry[0].content.$t)
+    globals.assessment.data = await decryptAssessmentDoc(doc, globals.assessment.id)
+  }
   globals.assessment.name = globals.assessment.data.title
   console.log("assessment", globals.assessment)
   // clear the current body

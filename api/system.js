@@ -3,7 +3,6 @@ const globals = {
     appUrl:
         "https://app.availabooks.com",
         // "https://dev.availabooks.com:2732",
-    assessmentsUrl: "https://assessments.availabooks.com",
     bookInfo: null,
     pageData: {},
     variables: {},
@@ -262,22 +261,7 @@ function findPhraseWithContext(text, phrase, contextCount = 10) {
     return results;
 }
 
-function init() {
-    // This function  gets the bookInfo from the correct location and sends it to initialize.  Also loads development code if running locally
 
-    if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
-        alert("Running on localhost. Local code and auth cookies will NOT be loaded unless you change the hostname to local.availabooks.com")
-    }
-
-    // bring in code that runs locally for debugging and testing
-    if (location.hostname.startsWith("local.availabooks.com")) {
-        loadCrossOrigin(`${location.origin}/tools/localCode/dev.js`)
-    } else {
-        // bring in the book info from the book post
-        loadCrossOrigin(`${location.origin}/feeds/posts/default/-/book?alt=json-in-script&max-results=1&callback=initialize`);
-    }
-
-}
 
 function getAssessment(){
   const urlParams = new URLSearchParams(window.location.search);
@@ -299,6 +283,7 @@ function getAssessment(){
 }
 
 function initialize(bookInfoFeed) {
+    console.log("this is the book info feed======>", bookInfoFeed)
     globals.systemVersion=document.getElementById("cssScript").src.split("/")[7]
     globals.bookInfo = JSON.parse(bookInfoFeed.feed.entry[0].content.$t)
     console.log("globals.bookInfo", globals.bookInfo)
@@ -1912,5 +1897,5 @@ async function syncBookActivityForActiveCourse() {
     scheduleBookActivitySave()
 }
 
-init()
+loadBook()
 

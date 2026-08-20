@@ -3,14 +3,48 @@ const path = require("path");
 const vscode = require("vscode");
 
 /**
- * Reads <bookDir>/deploymentId.txt, prompting for and saving it on first use.
- * Unlike tools/publish.py (which reads a single id shared by the whole
- * monorepo from tools/deploymentId.txt), this extension has no tools/ folder
- * to share one from, so each book folder keeps its own copy.
- * @param {string} bookDir - Absolute path to the book folder.
+ * True when dir directly contains tools/api/ (i.e. is the monorepo root).
+ * @param {string} dir - Candidate absolute directory path.
+ */
+function isRepoRoot(dir) {
+  try {
+    return fs.statSync(path.join(dir, "tools", "api")).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Walks up from a book folder until the monorepo root (containing tools/api/) is found.
+ * @param {string} bookDir - Absolute path to a book folder.
+ */
+function findRepoRoot(bookDir) {
+  let current = bookDir;
+  while (true) {
+    if (isRepoRoot(current)) {
+      return current;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) {
+      return undefined;
+    }
+    current = parent;
+  }
+}
+
+/**
+ * Reads <repoRoot>/tools/deploymentId.txt, prompting for and saving it on
+ * first use. One deployment id is shared by every book in the monorepo — the
+ * blogId/postId in each publish payload are what target a specific book's
+ * blog — matching tools/publish.py's single shared tools/deploymentId.txt.
+ * @param {string} bookDir - Absolute path to the book folder being published from.
  */
 async function resolveDeploymentId(bookDir) {
-  const filePath = path.join(bookDir, "deploymentId.txt");
+  const repoRoot = findRepoRoot(bookDir);
+  if (!repoRoot) {
+    throw new Error("Could not find the monorepo root (containing tools/api/) above this book folder.");
+  }
+  const filePath = path.join(repoRoot, "tools", "deploymentId.txt");
   try {
     const contents = fs.readFileSync(filePath, "utf8").trim();
     if (contents) {
@@ -22,7 +56,7 @@ async function resolveDeploymentId(bookDir) {
 
   const entered = await vscode.window.showInputBox({
     title: "Availabooks publish deployment ID",
-    prompt: "Enter the Apps Script deployment id used to publish this book (saved to deploymentId.txt)",
+    prompt: "Enter the Apps Script deployment id used to publish (saved to tools/deploymentId.txt)",
     ignoreFocusOut: true,
   });
   if (!entered || !entered.trim()) {

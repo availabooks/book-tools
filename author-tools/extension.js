@@ -1,12 +1,13 @@
 const vscode = require("vscode");
 const path = require("path");
 
-const { findBooks, listChapters, readConfig } = require("./book");
+const { findBooks, listChapters, listAssessments, readConfig } = require("./book");
 const { resolveDeploymentId } = require("./deployment");
 const { discoverChangedChapters, filterToChanged, publishChapters } = require("./publish");
 const { updateToc } = require("./toc");
 const { previewChapter } = require("./preview");
-const { downloadAll, downloadChapter } = require("./download");
+const { refreshTemplate } = require("./download");
+const { publishAssessments } = require("./assessments");
 
 let outputChannel;
 let selectedBookPath;
@@ -115,28 +116,55 @@ async function pickChapters(bookDir, { canPickMany }) {
 }
 
 /**
+ * QuickPick over a book's assessment files.
+ * @param {string} bookDir
+ * @param {{ canPickMany: boolean }} options
+ */
+async function pickAssessments(bookDir, { canPickMany }) {
+  const assessments = listAssessments(bookDir);
+  if (assessments.length === 0) {
+    vscode.window.showWarningMessage("No files found in this book's assessments/ folder.");
+    return undefined;
+  }
+  const picked = await vscode.window.showQuickPick(
+    assessments.map((file) => ({ label: file })),
+    { canPickMany, title: canPickMany ? "Select assessment file(s)" : "Select an assessment file" },
+  );
+  if (!picked) {
+    return undefined;
+  }
+  return canPickMany ? picked.map((item) => item.label) : picked.label;
+}
+
+/**
+ * Native confirm dialog for "no post found — create it?", shown when an
+ * assessment has never been published before.
+ * @param {string} baseName
+ */
+async function confirmCreateAssessment(baseName) {
+  const choice = await vscode.window.showWarningMessage(
+    `No post found on this book's blog labeled '${baseName}'. Create it?`,
+    { modal: true },
+    "Create",
+  );
+  return choice === "Create";
+}
+
+/**
  * Actions the webview wizard can run, keyed by the id it sends in a "run"
  * message. Each reuses the same functions the Command Palette commands call.
  */
 const WEBVIEW_ACTIONS = {
-  downloadAll: {
-    description: "Downloading everything",
-    run: (bookDir, config) => downloadAll(bookDir, config),
-  },
-  downloadChapter: {
-    require: "one-chapter",
-    description: (selection) => `Downloading chapter ${selection.chapters[0]}`,
-    run: async (bookDir, config, selection, runLog) => {
-      const found = await downloadChapter(bookDir, config, selection.chapters[0]);
-      runLog(found ? "\nDone." : `\nNo post found labeled ${selection.chapters[0]}.`);
-    },
+  downloadTemplate: {
+    description: "Refreshing template from chapter 1",
+    run: (bookDir, config, _selection, runLog) => refreshTemplate(bookDir, config, runLog),
   },
   previewSelected: {
     require: "chapters",
     description: (selection) => `Previewing chapters ${selection.chapters.join(", ")}`,
     run: async (bookDir, config, selection, runLog) => {
       for (const chapter of selection.chapters) {
-        await previewChapter(bookDir, chapter, runLog);
+        await previewChapter(bookDir, config, chapter, runLog);
       }
     },
   },
@@ -170,6 +198,14 @@ const WEBVIEW_ACTIONS = {
     run: async (bookDir, config, _selection, runLog) => {
       const deploymentId = await resolveDeploymentId(bookDir);
       await updateToc(bookDir, config, deploymentId, runLog);
+    },
+  },
+  publishAssessment: {
+    require: "assessments",
+    description: (selection) => `Publishing assessment(s) ${selection.assessments.join(", ")}`,
+    run: async (bookDir, config, selection, runLog) => {
+      const deploymentId = await resolveDeploymentId(bookDir);
+      await publishAssessments(bookDir, config, deploymentId, selection.assessments, runLog, confirmCreateAssessment);
     },
   },
 };
@@ -261,6 +297,7 @@ class AuthorToolsController {
         books: [],
         selectedBookPath: undefined,
         chapters: [],
+        assessments: [],
         info: "",
         running: this.running,
       };
@@ -282,6 +319,7 @@ class AuthorToolsController {
       books,
       selectedBookPath: bookDir,
       chapters: config ? listChapters(bookDir) : [],
+      assessments: config ? listAssessments(bookDir) : [],
       info,
       running: this.running,
     };
@@ -318,7 +356,7 @@ class AuthorToolsController {
 
   /**
    * Handles a message from the webview.
-   * @param {{ type: string, bookPath?: string, action?: string, chapters?: string[] }} message
+   * @param {{ type: string, bookPath?: string, action?: string, chapters?: string[], assessments?: string[] }} message
    */
   handleMessage(message) {
     switch (message.type) {
@@ -332,7 +370,10 @@ class AuthorToolsController {
         this.pushState();
         break;
       case "run":
-        this.runAction(message.action, { chapters: message.chapters || [] });
+        this.runAction(message.action, {
+          chapters: message.chapters || [],
+          assessments: message.assessments || [],
+        });
         break;
       default:
         break;
@@ -342,7 +383,7 @@ class AuthorToolsController {
   /**
    * Validates selection and runs the matching webview action.
    * @param {string} actionName
-   * @param {{ chapters: string[] }} selection
+   * @param {{ chapters: string[], assessments: string[] }} selection
    */
   runAction(actionName, selection) {
     const action = WEBVIEW_ACTIONS[actionName];
@@ -370,6 +411,10 @@ class AuthorToolsController {
     }
     if (action.require === "chapters" && selection.chapters.length === 0) {
       vscode.window.showWarningMessage("Select one or more chapters.");
+      return;
+    }
+    if (action.require === "assessments" && selection.assessments.length === 0) {
+      vscode.window.showWarningMessage("Select one or more assessment files.");
       return;
     }
 
@@ -543,28 +588,14 @@ function activate(context) {
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand("authorTools.downloadAll", () =>
+    vscode.commands.registerCommand("authorTools.downloadTemplate", () =>
       withBookAndConfig((bookDir, config) =>
-        runWithProgress("Downloading book…", async () => {
-          log(`$ download (in ${bookDir})\n`);
-          await downloadAll(bookDir, config);
+        runWithProgress("Refreshing template…", async () => {
+          log(`$ download template (in ${bookDir})\n`);
+          await refreshTemplate(bookDir, config, log);
           log("\nDone.");
         }),
       ),
-    ),
-
-    vscode.commands.registerCommand("authorTools.downloadChapter", () =>
-      withBookAndConfig(async (bookDir, config) => {
-        const chapter = await pickChapters(bookDir, { canPickMany: false });
-        if (!chapter) {
-          return;
-        }
-        await runWithProgress(`Downloading chapter ${chapter}…`, async () => {
-          log(`$ download ${chapter} (in ${bookDir})\n`);
-          const found = await downloadChapter(bookDir, config, chapter);
-          log(found ? "\nDone." : `\nNo post found labeled ${chapter}.`);
-        });
-      }),
     ),
 
     vscode.commands.registerCommand("authorTools.previewSelected", () =>
@@ -576,7 +607,7 @@ function activate(context) {
         await runWithProgress(`Previewing chapters ${chapters.join(", ")}…`, async () => {
           log(`$ preview ${chapters.join(" ")} (in ${bookDir})\n`);
           for (const chapter of chapters) {
-            await previewChapter(bookDir, chapter, log);
+            await previewChapter(bookDir, config, chapter, log);
           }
         });
       }),
@@ -624,6 +655,20 @@ function activate(context) {
           await updateToc(bookDir, config, deploymentId, log);
         }),
       ),
+    ),
+
+    vscode.commands.registerCommand("authorTools.publishAssessment", () =>
+      withBookAndConfig(async (bookDir, config) => {
+        const fileNames = await pickAssessments(bookDir, { canPickMany: true });
+        if (!fileNames || fileNames.length === 0) {
+          return;
+        }
+        await runWithProgress(`Publishing assessment(s) ${fileNames.join(", ")}…`, async () => {
+          log(`$ publish assessment ${fileNames.join(" ")} (in ${bookDir})\n`);
+          const deploymentId = await resolveDeploymentId(bookDir);
+          await publishAssessments(bookDir, config, deploymentId, fileNames, log, confirmCreateAssessment);
+        });
+      }),
     ),
   );
 }

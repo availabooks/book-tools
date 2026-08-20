@@ -1,6 +1,17 @@
 const cheerio = require("cheerio");
 const { decodeHTML } = require("entities");
 
+const POST_BODY_OPEN_TAG = /<div\b[^>]*\bclass=(["'])[^"']*\bpost-body\b[^"']*\1[^>]*>/i;
+const DIV_TAG = /<div\b[^>]*>|<\/div>/gi;
+
+/**
+ * Marks the start of the theme's per-post title span, e.g.
+ * `<h1 class='post-title entry-title' ...><span id='title'>2. Understanding
+ * SQL</span></h1>`. Lives just outside the post-body div (in splitAroundPost's
+ * `before`), so it's chapter-specific chrome, not part of `content`.
+ */
+const TITLE_SPAN_MARKER = "id='title'>";
+
 /**
  * Loads an HTML fragment the way BeautifulSoup('html.parser') would: no
  * auto-inserted <html>/<head>/<body> wrapper.
@@ -111,6 +122,62 @@ function htmlContentEquals(localHtml, remoteHtml) {
   return normalizeHtmlForCompare(localHtml) === normalizeHtmlForCompare(remoteHtml);
 }
 
+/**
+ * Splits a full Blogger page into the template chrome before the post, the
+ * post itself, and the chrome after, using the theme's
+ * `<div class='post-body ...'>...</div>` as the post boundary (found by
+ * brace-matching nested divs, since Blogger's own markup nests divs inside
+ * it). Every chapter page shares the same before/after chrome; only the post
+ * differs. `content` is the whole post-body div, tags included, so its own
+ * per-post attributes (e.g. data-post-id) travel with it rather than getting
+ * overwritten by another chapter's. Returns null when no post-body div is found.
+ * @param {string} html - Full downloaded chapter page HTML.
+ */
+function splitAroundPost(html) {
+  const openMatch = POST_BODY_OPEN_TAG.exec(html);
+  if (!openMatch) {
+    return null;
+  }
+  const startIndex = openMatch.index;
+  DIV_TAG.lastIndex = startIndex;
+  let depth = 0;
+  let match;
+  while ((match = DIV_TAG.exec(html))) {
+    if (match[0].toLowerCase() === "</div>") {
+      depth -= 1;
+      if (depth === 0) {
+        const endIndex = match.index + match[0].length;
+        return { before: html.slice(0, startIndex), content: html.slice(startIndex, endIndex), after: html.slice(endIndex) };
+      }
+    } else {
+      depth += 1;
+    }
+  }
+  return null;
+}
+
+/**
+ * Reassembles a page from template chrome and the post-body block, inverse of splitAroundPost.
+ * @param {string} before - Chrome before the post-body div.
+ * @param {string} content - The post-body div, tags included.
+ * @param {string} after - Chrome after the post-body div.
+ */
+function joinAroundPost(before, content, after) {
+  return `${before}${content}${after}`;
+}
+
+/**
+ * Swaps the inner HTML of a post-body div (as returned in splitAroundPost's
+ * `content`) while keeping its own opening/closing tags — and so its own
+ * data-post-id and similar per-post attributes — intact.
+ * @param {string} postBodyBlock - The post-body div, tags included.
+ * @param {string} newInnerHtml - Replacement HTML for everything between its tags.
+ */
+function replacePostBodyContent(postBodyBlock, newInnerHtml) {
+  const openTagEnd = postBodyBlock.indexOf(">") + 1;
+  return `${postBodyBlock.slice(0, openTagEnd)}${newInnerHtml}</div>`;
+}
+
 module.exports = {
   loadFragment,
   getTitle,
@@ -120,4 +187,8 @@ module.exports = {
   runPreProcess,
   normalizeHtmlForCompare,
   htmlContentEquals,
+  splitAroundPost,
+  joinAroundPost,
+  replacePostBodyContent,
+  TITLE_SPAN_MARKER,
 };

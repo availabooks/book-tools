@@ -28,7 +28,7 @@ async function localChapterHtml(bookDir, chapterBase) {
 async function process(bookDir, config, deploymentId, chapterBase, log) {
   const html = await localChapterHtml(bookDir, chapterBase);
   const title = getTitle(html, chapterBase);
-  const [blogId, postId] = await getIdsFromFeed(config.blogUrl, chapterBase);
+  const [blogId, postId] = await getIdsFromFeed(config.blogUrl, chapterBase, "chapter");
   if (!blogId || !postId) {
     log(`Could not resolve post ids for chapter ${chapterBase} — skipped.`);
     return false;

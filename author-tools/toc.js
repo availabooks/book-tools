@@ -1,3 +1,6 @@
+const fs = require("fs");
+const path = require("path");
+
 const { listChapters } = require("./book");
 const { localChapterSourceHtml } = require("./markdown");
 const { chapterTitleForToc, sectionsFromChapterHtml } = require("./html");
@@ -39,22 +42,14 @@ function buildBookJson(bookInfo, chapters) {
 }
 
 /**
- * Rebuilds the blog TOC from local chapter markdown and publishes the toc post.
+ * Builds the TOC chapter list (label, id, title, sections) from local chapter
+ * markdown, in chapter order.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {object} config - Parsed config.json.
- * @param {string} deploymentId - Apps Script deployment id.
- * @param {(text: string) => void} log - Output sink for progress lines.
  */
-async function updateToc(bookDir, config, deploymentId, log) {
-  log("\nUpdating table of contents...");
+async function buildChaptersFromLocal(bookDir, config) {
   const chapterLabel = config.chapterLabel || "Chapter";
-
   const chapterBases = listChapters(bookDir);
-  if (chapterBases.length === 0) {
-    log("No numeric chapter .md files found — TOC not updated.");
-    return false;
-  }
-
   const chapters = [];
   for (const base of chapterBases) {
     const html = await localChapterSourceHtml(bookDir, base);
@@ -64,6 +59,48 @@ async function updateToc(bookDir, config, deploymentId, log) {
       text: chapterTitleForToc(html, base),
       sections: sectionsFromChapterHtml(html),
     });
+  }
+  return chapters;
+}
+
+/**
+ * Writes a local mirror of the live "book" feed that tools/api/system.js's
+ * initialize() reads (see its `feeds/posts/default/-/book?...&callback=initialize`
+ * request) — local/book.js, whose only statement is a call to initialize()
+ * shaped like that Blogger feed: bookInfoFeed.feed.entry[0].content.$t is
+ * itself a JSON string, which initialize() JSON.parses back out. Rebuilt
+ * from local chapter markdown so a local preview reflects unpublished
+ * chapter edits.
+ * @param {string} bookDir - Absolute path to the book folder.
+ * @param {object} config - Parsed config.json.
+ */
+async function writeLocalBookFeed(bookDir, config) {
+  const chapters = await buildChaptersFromLocal(bookDir, config);
+  const bookJson = buildBookJson(config, chapters);
+  const feed = { feed: { entry: [{ content: { $t: bookJson } }] } };
+  const localDir = path.join(bookDir, "local");
+  fs.mkdirSync(localDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(localDir, "book.js"),
+    `initialize(${JSON.stringify(feed, null, 2)});\n`,
+    "utf8",
+  );
+}
+
+/**
+ * Rebuilds the blog TOC from local chapter markdown and publishes the toc post.
+ * @param {string} bookDir - Absolute path to the book folder.
+ * @param {object} config - Parsed config.json.
+ * @param {string} deploymentId - Apps Script deployment id.
+ * @param {(text: string) => void} log - Output sink for progress lines.
+ */
+async function updateToc(bookDir, config, deploymentId, log) {
+  log("\nUpdating table of contents...");
+
+  const chapters = await buildChaptersFromLocal(bookDir, config);
+  if (chapters.length === 0) {
+    log("No numeric chapter .md files found — TOC not updated.");
+    return false;
   }
 
   const tocHtml = buildTocHtml(config, chapters);
@@ -107,5 +144,6 @@ async function updateToc(bookDir, config, deploymentId, log) {
 module.exports = {
   buildTocHtml,
   buildBookJson,
+  writeLocalBookFeed,
   updateToc,
 };

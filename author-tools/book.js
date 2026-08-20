@@ -91,6 +91,27 @@ function listChapters(bookDir) {
 }
 
 /**
+ * Filenames directly inside a book's assessments/ folder, sorted.
+ * @param {string} bookDir - Absolute path to a book folder.
+ */
+function listAssessments(bookDir) {
+  const assessmentsDir = path.join(bookDir, "assessments");
+  let names;
+  try {
+    names = fs.readdirSync(assessmentsDir);
+  } catch {
+    return [];
+  }
+  return names.filter((name) => {
+    try {
+      return fs.statSync(path.join(assessmentsDir, name)).isFile();
+    } catch {
+      return false;
+    }
+  }).sort();
+}
+
+/**
  * Reads a book's config.json, or null if it cannot be parsed.
  * @param {string} bookDir - Absolute path to a book folder.
  */
@@ -106,5 +127,6 @@ function readConfig(bookDir) {
 module.exports = {
   findBooks,
   listChapters,
+  listAssessments,
   readConfig,
 };

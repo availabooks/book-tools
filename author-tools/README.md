@@ -36,17 +36,18 @@ open the "Availabooks" panel — a small wizard, not just a list:
 
 1. Pick a task: **Download from blog**, **Preview locally**, or **Publish to
    blog**.
-2. Pick a sub-mode where there's more than one (e.g. "Download everything"
-   vs. "Download one chapter"), and check off chapters when the task needs
-   them.
+2. Pick a sub-mode where there's more than one (e.g. "Publish changed
+   chapters" vs. "Publish selected chapters"), and check off chapters when
+   the task needs them.
 3. Click the run button. Output streams live into the panel's log pane, with
    a status line at the top of it.
 
 Task/mode reference:
 
-- **Download from blog** → *Download everything* mirrors the live blog's TOC
-  page, every chapter page, and all "data"-labeled posts into `local/`; or
-  *Download one chapter* re-downloads just one chapter's page.
+- **Download from blog** → downloads chapter 1's current live page, isolates
+  its template chrome (everything outside the `<!--postBegin-->`/
+  `<!--postEnd-->` markers) into `local/template.html`, and re-stamps that
+  same chrome onto every other local `<n>.html` chapter page.
 - **Preview locally** → *Preview selected chapters* converts the picked
   chapters' markdown and splices the result into `local/<n>.html`.
 - **Publish to blog** → *Publish changed chapters* compares local chapters to
@@ -59,7 +60,7 @@ Publishing always asks for confirmation in a dialog before anything goes
 live, with an extra warning when more than one chapter is about to go out in
 the same run.
 
-The same six actions are also available from the Command Palette
+The same five actions are also available from the Command Palette
 (Ctrl/Cmd+Shift+P, type "Availabooks") if you prefer that over the panel —
 both drive the same underlying code.
 
