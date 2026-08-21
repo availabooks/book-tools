@@ -44,6 +44,13 @@ function base64UrlEncode(bytes) {
 }
 
 /**
+ * @param {string} b64url
+ */
+function base64UrlToBytes(b64url) {
+  return new Uint8Array(Buffer.from(b64url, "base64url"));
+}
+
+/**
  * Derives the AES-KW key-encryption-key for an assessment/module id: a
  * BLAKE2b-256 digest of the id. Matches tools/api/assessment.js's getKek()
  * (the browser-side decryptor) and tools/crypt.py's generate_module_jwk(),
@@ -106,6 +113,55 @@ async function encryptJwe(data, moduleId) {
 }
 
 /**
+ * Decrypts a compact JWE produced by encryptJwe() — the inverse operation,
+ * and a Node port of tools/api/assessment.js's own decryptJwe() (the browser-
+ * side decryptor real assessment viewers use). Used here only to compare a
+ * currently-published assignment's content against what's about to be
+ * published, so it never needs the task-key re-encryption step that function
+ * does to avoid holding plaintext answers in a page's memory.
+ * @param {string} compact - protected.wrappedKey.iv.ciphertext.tag
+ * @param {string} moduleId - The assessment's id (its file base name).
+ */
+async function decryptJwe(compact, moduleId) {
+  const [protectedB64, encryptedKeyB64, ivB64, ciphertextB64, tagB64] = compact.split(".");
+
+  const encryptedKey = base64UrlToBytes(encryptedKeyB64);
+  const iv = base64UrlToBytes(ivB64);
+  const ciphertext = base64UrlToBytes(ciphertextB64);
+  const tag = base64UrlToBytes(tagB64);
+
+  const kek = await getKek(moduleId, ["unwrapKey"]);
+
+  const cekKey = await subtle.unwrapKey(
+    "raw",
+    encryptedKey,
+    kek,
+    { name: "AES-KW" },
+    { name: "HMAC", hash: "SHA-512", length: 512 },
+    true,
+    ["sign"],
+  );
+  const rawCek = new Uint8Array(await subtle.exportKey("raw", cekKey));
+  const macKeyBytes = rawCek.slice(0, 32);
+  const encKeyBytes = rawCek.slice(32, 64);
+
+  const macKey = await subtle.importKey("raw", macKeyBytes, { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
+  const aad = Buffer.from(protectedB64, "utf8");
+  const al = bigEndianBitLength(aad.length);
+  const macInput = concatBytes(aad, iv, ciphertext, al);
+  const computedMac = new Uint8Array(await subtle.sign("HMAC", macKey, macInput));
+  const computedTag = computedMac.slice(0, 32);
+
+  if (computedTag.length !== tag.length || !computedTag.every((b, i) => b === tag[i])) {
+    throw new Error("Authentication tag mismatch — assessment content may be corrupt or the key is wrong");
+  }
+
+  const encKey = await subtle.importKey("raw", encKeyBytes, { name: "AES-CBC" }, false, ["decrypt"]);
+  const plaintext = await subtle.decrypt({ name: "AES-CBC", iv }, encKey, ciphertext);
+  return JSON.parse(Buffer.from(plaintext).toString("utf8"));
+}
+
+/**
  * Builds the full encrypted post content for an assessment file, so the
  * graded data (answer keys, etc.) is never visible to a casual viewer of the
  * published post. Mirrors publish-assessment.py's encryptAssessment().
@@ -123,5 +179,6 @@ async function encryptAssessmentDoc(assessmentId, data) {
 
 module.exports = {
   encryptJwe,
+  decryptJwe,
   encryptAssessmentDoc,
 };

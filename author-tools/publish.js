@@ -1,11 +1,11 @@
 const vscode = require("vscode");
 
-const { listChapters } = require("./book");
 const { localChapterSourceHtml } = require("./markdown");
 const { getTitle, runPreProcess, htmlContentEquals } = require("./html");
-const { fetchChapterFeedEntries, remoteHtmlByChapter, getIdsFromFeed } = require("./blogger");
+const { getIdsFromFeed } = require("./blogger");
 const { postToPublishApi } = require("./deployment");
-const { updateToc } = require("./toc");
+const { updateToc, writeLocalBookFeed } = require("./toc");
+const { refreshLocalChapterPage } = require("./download");
 
 /**
  * Converts a local markdown chapter to HTML the same way a published post
@@ -18,7 +18,10 @@ async function localChapterHtml(bookDir, chapterBase) {
 }
 
 /**
- * Converts one chapter markdown file to HTML and publishes it to the blog.
+ * Converts one chapter markdown file to HTML and publishes it to the blog —
+ * unless the post already carries that exact content, in which case it's
+ * left alone. Resolving the post's ids and reading its current content are
+ * the same feed fetch, so this check costs no extra request.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {object} config - Parsed config.json.
  * @param {string} deploymentId - Apps Script deployment id.
@@ -28,9 +31,13 @@ async function localChapterHtml(bookDir, chapterBase) {
 async function process(bookDir, config, deploymentId, chapterBase, log) {
   const html = await localChapterHtml(bookDir, chapterBase);
   const title = getTitle(html, chapterBase);
-  const [blogId, postId] = await getIdsFromFeed(config.blogUrl, chapterBase, "chapter");
+  const [blogId, postId, remoteHtml] = await getIdsFromFeed(config.blogUrl, chapterBase, "chapter");
   if (!blogId || !postId) {
     log(`Could not resolve post ids for chapter ${chapterBase} — skipped.`);
+    return false;
+  }
+  if (remoteHtml !== undefined && htmlContentEquals(html, remoteHtml)) {
+    log(`Chapter ${chapterBase} is unchanged — not republished.`);
     return false;
   }
 
@@ -44,69 +51,6 @@ async function process(bookDir, config, deploymentId, chapterBase, log) {
 }
 
 /**
- * Returns chapter ids whose generated HTML differs from the blog feed.
- * @param {string} bookDir - Absolute path to the book folder.
- * @param {string[]} chapterBases - Local chapter ids to check.
- * @param {Record<string, string>} remoteByChapter - Published HTML keyed by chapter id.
- * @param {(text: string) => void} log - Output sink for progress lines.
- */
-async function changedChapters(bookDir, chapterBases, remoteByChapter, log) {
-  const changed = [];
-  for (const base of chapterBases) {
-    const localHtml = await localChapterHtml(bookDir, base);
-    const remoteHtml = remoteByChapter[base];
-    if (remoteHtml === undefined) {
-      log(`  ${base}: not on blog — will publish`);
-      changed.push(base);
-      continue;
-    }
-    if (htmlContentEquals(localHtml, remoteHtml)) {
-      log(`  ${base}: unchanged — skip`);
-    } else {
-      log(`  ${base}: content changed — will publish`);
-      changed.push(base);
-    }
-  }
-  return changed;
-}
-
-/**
- * Pulls the chapter feed and returns local chapter ids that differ from the blog.
- * @param {string} bookDir - Absolute path to the book folder.
- * @param {object} config - Parsed config.json.
- * @param {(text: string) => void} log - Output sink for progress lines.
- */
-async function discoverChangedChapters(bookDir, config, log) {
-  log("Fetching chapter feed from blog...");
-  const entries = await fetchChapterFeedEntries(config.blogUrl);
-  const remoteByChapter = remoteHtmlByChapter(entries);
-
-  const chapterBases = listChapters(bookDir);
-  if (chapterBases.length === 0) {
-    log("No numeric chapter .md files found.");
-    return [];
-  }
-
-  log("Comparing local markdown to published HTML...");
-  return changedChapters(bookDir, chapterBases, remoteByChapter, log);
-}
-
-/**
- * When chapters were picked explicitly, still skip any whose HTML matches the feed.
- * @param {string} bookDir - Absolute path to the book folder.
- * @param {object} config - Parsed config.json.
- * @param {string[]} chapters - Chapter ids requested for publishing.
- * @param {(text: string) => void} log - Output sink for progress lines.
- */
-async function filterToChanged(bookDir, config, chapters, log) {
-  log("Fetching chapter feed to compare content...");
-  const entries = await fetchChapterFeedEntries(config.blogUrl);
-  const remoteByChapter = remoteHtmlByChapter(entries);
-  log("Comparing requested chapters to published HTML...");
-  return changedChapters(bookDir, chapters, remoteByChapter, log);
-}
-
-/**
  * Asks the user to confirm before publishing the listed chapters, warning
  * loudly when more than one chapter is about to go out in one run.
  * @param {string[]} chapters - Chapter ids that will be published.
@@ -114,7 +58,10 @@ async function filterToChanged(bookDir, config, chapters, log) {
 async function confirmPublish(chapters) {
   const n = chapters.length;
   const chapterList = chapters.join(", ");
-  const tail = `Will publish ${n} chapter(s): ${chapterList}\nThe table of contents will be rebuilt afterward.`;
+  const tail =
+    `Will publish ${n} chapter(s): ${chapterList}\n` +
+    "Chapters whose content already matches the blog are skipped. " +
+    "The table of contents will be rebuilt afterward, and local previews refreshed for anything actually published.";
   const message =
     n > 1
       ? `Bulk publish warning\n\nYou're about to publish ${n} chapters in one run. Each chapter calls the blog publish API — only do this if you really mean to update the whole book. That endpoint is not meant for heavy or repeated use.\n\n${tail}`
@@ -124,7 +71,8 @@ async function confirmPublish(chapters) {
 }
 
 /**
- * Confirms, publishes each chapter, then rebuilds the TOC.
+ * Confirms, publishes each chapter that actually changed, refreshes that
+ * chapter's local mirror, then rebuilds the TOC and the local TOC feed.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {object} config - Parsed config.json.
  * @param {string} deploymentId - Apps Script deployment id.
@@ -143,12 +91,14 @@ async function publishChapters(bookDir, config, deploymentId, chapters, log) {
     log("");
     if (await process(bookDir, config, deploymentId, base, log)) {
       publishedAny = true;
+      await refreshLocalChapterPage(bookDir, config, base, log);
     }
   }
 
   if (publishedAny) {
     log("");
     await updateToc(bookDir, config, deploymentId, log);
+    await writeLocalBookFeed(bookDir, config);
   }
   return publishedAny;
 }
@@ -156,9 +106,6 @@ async function publishChapters(bookDir, config, deploymentId, chapters, log) {
 module.exports = {
   localChapterHtml,
   process,
-  changedChapters,
-  discoverChangedChapters,
-  filterToChanged,
   confirmPublish,
   publishChapters,
 };

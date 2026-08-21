@@ -2,7 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const vscode = require("vscode");
 
-const { encryptAssessmentDoc } = require("./assessmentCrypto");
+const { encryptAssessmentDoc, decryptJwe } = require("./assessmentCrypto");
 const { postToPublishApi } = require("./deployment");
 
 // Publish date for a brand-new assessment post. Assessment posts aren't
@@ -36,8 +36,10 @@ async function getAssessmentBlogId(blogUrl) {
 }
 
 /**
- * Resolves blog and post ids for the assessment post labeled with baseName.
- * Returns null when no matching post is found (a brand-new assessment).
+ * Resolves blog id, post id, and current published content for the
+ * assessment post labeled with baseName. Returns null when no matching post
+ * is found (a brand-new assessment). The content comes back from this same
+ * fetch, so a caller can decrypt-and-compare without a second request.
  * @param {string} blogUrl - Hostname from config, e.g. sql.availabooks.com.
  * @param {string} baseName - Assessment file base name (its post label/id).
  */
@@ -50,14 +52,71 @@ async function getAssessmentIdsFromFeed(blogUrl, baseName) {
   }
   const blogId = blogData.feed.id.$t.split("-")[1];
   const postId = entries[0].id.$t.split("-").pop();
-  return [blogId, postId];
+  const content = (entries[0].content && entries[0].content.$t) || "";
+  return { blogId, postId, content };
+}
+
+/**
+ * Deep structural equality for plain JSON-shaped values (objects, arrays,
+ * and primitives) — key order doesn't matter, unlike a naive JSON.stringify
+ * comparison.
+ * @param {*} a
+ * @param {*} b
+ */
+function deepEqual(a, b) {
+  if (a === b) {
+    return true;
+  }
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
+    return false;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+      return false;
+    }
+    return a.every((item, i) => deepEqual(item, b[i]));
+  }
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) {
+    return false;
+  }
+  return aKeys.every((key) => Object.prototype.hasOwnProperty.call(b, key) && deepEqual(a[key], b[key]));
+}
+
+/**
+ * Decrypts a currently-published assessment post's content and compares it
+ * to the local data about to be published. Returns true when they match
+ * (nothing to do), false when they differ or the remote content can't be
+ * decrypted (e.g. an older/incompatible format — treat as changed, so it
+ * gets republished rather than silently left stale).
+ * @param {string} remoteContent - The published post's raw content ($t).
+ * @param {string} baseName - Assessment file base name (its post label/id).
+ * @param {object} localData - Parsed local assessment JSON.
+ */
+async function assessmentUnchanged(remoteContent, baseName, localData) {
+  let remoteDoc;
+  try {
+    remoteDoc = JSON.parse(remoteContent);
+  } catch {
+    return false;
+  }
+  if (!remoteDoc || typeof remoteDoc.data !== "string") {
+    return false;
+  }
+  try {
+    const remoteData = await decryptJwe(remoteDoc.data, baseName);
+    return deepEqual(remoteData, localData);
+  } catch {
+    return false;
+  }
 }
 
 /**
  * Blog labels for an assessment post: its own id and 'assessment', plus any
  * fields named in its own "labels" property — each of *their* values (or
  * each item, if that value is itself a list) also becomes a label, so e.g. a
- * "schema"/"renderEngine" field can double as one. Mirrors
+ * "schema"/"assessmentType" field can double as one. Mirrors
  * publish-assessment.py's postLabels().
  * @param {string} baseName - Assessment file base name.
  * @param {object} data - Parsed assessment JSON.
@@ -84,7 +143,10 @@ function assessmentPostLabels(baseName, data) {
 
 /**
  * Encrypts and publishes one assessment file to the book's own blog: creates
- * a new post the first time, updates it after. Mirrors
+ * a new post the first time, updates it after — unless the currently-
+ * published post already decrypts to the same data, in which case it's left
+ * alone. Resolving the post's ids and reading its current content are the
+ * same feed fetch, so this check costs no extra request. Mirrors
  * publish-assessment.py's process(), but targeting config.blogUrl instead of
  * the fixed availabooks-assessments blog.
  * @param {string} bookDir - Absolute path to the book folder.
@@ -99,16 +161,16 @@ async function publishAssessmentFile(bookDir, config, deploymentId, fileName, lo
   const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
   const baseName = path.basename(fileName, path.extname(fileName));
 
-  const encryptedContent = await encryptAssessmentDoc(baseName, data);
-  const ids = await getAssessmentIdsFromFeed(config.blogUrl, baseName);
+  const existing = await getAssessmentIdsFromFeed(config.blogUrl, baseName);
 
-  if (!ids) {
+  if (!existing) {
     const proceed = await confirmCreate(baseName);
     if (!proceed) {
       log("Aborting.");
       return false;
     }
 
+    const encryptedContent = await encryptAssessmentDoc(baseName, data);
     const blogId = await getAssessmentBlogId(config.blogUrl);
     const payload = {
       mode: "make-post",
@@ -126,7 +188,13 @@ async function publishAssessmentFile(bookDir, config, deploymentId, fileName, lo
     return postToPublishApi(deploymentId, payload, log);
   }
 
-  const [blogId, postId] = ids;
+  if (await assessmentUnchanged(existing.content, baseName, data)) {
+    log(`Assignment ${baseName} is unchanged — not republished.`);
+    return false;
+  }
+
+  const encryptedContent = await encryptAssessmentDoc(baseName, data);
+  const { blogId, postId } = existing;
   const payload = { mode: "publish", content: encryptedContent, blogId, postId };
 
   log("Updating");

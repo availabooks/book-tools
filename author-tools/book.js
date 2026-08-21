@@ -69,6 +69,20 @@ function findBooks(workspaceFolderPaths) {
 }
 
 /**
+ * Absolute path to a book's local-preview folder: <root>/local/<bookName>,
+ * where <root> is the directory containing the "books" folder (or, for a
+ * book opened as its own workspace folder with no "books" wrapper, the
+ * book folder's own parent). "local" is a sister of "books", not nested
+ * inside the book folder.
+ * @param {string} bookDir - Absolute path to a book folder.
+ */
+function localDirFor(bookDir) {
+  const parent = path.dirname(bookDir);
+  const root = path.basename(parent) === "books" ? path.dirname(parent) : parent;
+  return path.join(root, "local", path.basename(bookDir));
+}
+
+/**
  * Numbered chapter bases (the "1" in 1.md) for a book folder, sorted numerically.
  * Chapters live in the book folder's "chapters" subdirectory.
  * @param {string} bookDir - Absolute path to a book folder.
@@ -126,6 +140,7 @@ function readConfig(bookDir) {
 
 module.exports = {
   findBooks,
+  localDirFor,
   listChapters,
   listAssessments,
   readConfig,

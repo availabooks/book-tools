@@ -13,6 +13,39 @@ const DIV_TAG = /<div\b[^>]*>|<\/div>/gi;
 const TITLE_SPAN_MARKER = "id='title'>";
 
 /**
+ * Reads the text currently inside a page's id='title' span, or null if the
+ * page has no such span.
+ * @param {string} html - Full page HTML.
+ */
+function getTitleSpanText(html) {
+  const markerIndex = html.indexOf(TITLE_SPAN_MARKER);
+  if (markerIndex === -1) {
+    return null;
+  }
+  const afterMarker = html.slice(markerIndex + TITLE_SPAN_MARKER.length);
+  const closingSpanIndex = afterMarker.indexOf("</span>");
+  return closingSpanIndex === -1 ? null : afterMarker.slice(0, closingSpanIndex);
+}
+
+/**
+ * Returns html with the text inside its id='title' span replaced by newTitle.
+ * No-op (returns html unchanged) if the page has no such span.
+ * @param {string} html - Full page HTML.
+ * @param {string} newTitle - Replacement title text.
+ */
+function setTitleSpanText(html, newTitle) {
+  const markerIndex = html.indexOf(TITLE_SPAN_MARKER);
+  if (markerIndex === -1) {
+    return html;
+  }
+  const before = html.slice(0, markerIndex);
+  const afterMarker = html.slice(markerIndex + TITLE_SPAN_MARKER.length);
+  const closingSpanIndex = afterMarker.indexOf("</span>");
+  const after = closingSpanIndex === -1 ? afterMarker : afterMarker.slice(closingSpanIndex + "</span>".length);
+  return `${before}${TITLE_SPAN_MARKER}${newTitle}</span>${after}`;
+}
+
+/**
  * Loads an HTML fragment the way BeautifulSoup('html.parser') would: no
  * auto-inserted <html>/<head>/<body> wrapper.
  * @param {string} html - HTML (a full chapter body, not a full document).
@@ -181,6 +214,8 @@ function replacePostBodyContent(postBodyBlock, newInnerHtml) {
 module.exports = {
   loadFragment,
   getTitle,
+  getTitleSpanText,
+  setTitleSpanText,
   chapterTitleForToc,
   sectionsFromChapterHtml,
   makeAiConversation,

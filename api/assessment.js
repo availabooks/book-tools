@@ -1,8 +1,10 @@
 
 
-function init2() {
+function initializeAssignments() {
+  addCss()
+
   // check to see if we have an id param, if so load that assessment
-const urlParams = new URLSearchParams(window.location.search);
+  const urlParams = new URLSearchParams(window.location.search);
 
   if(urlParams.has('id')){
     globals.assessment.id = urlParams.get('id')
@@ -11,16 +13,259 @@ const urlParams = new URLSearchParams(window.location.search);
   }
 
 
-  const {button, div, pre} = van.tags
+  const {button, div, details, summary} = van.tags
   console.log("i'm initializing!")
   for(const el of document.querySelectorAll("div.assessment-sql")){
     const data = JSON.parse(el.innerText)
     console.log("================================, data")
     console.log(data)
 
-    el.replaceChildren(div(button({onclick: () => startAssessment(data)},"Begin Assessment")," ",data.name,))
+    el.replaceChildren(
+      div({class:"assignment-pane", "data-assessment-id": data.assessment},
+        details({class:"assignment-details"},
+          summary({class:"assignment-header"}, data.name),
+          div({class:"assignment-body"}, button({class:"assignment-begin", onclick: () => startAssessment(data)},"Begin Assessment"))
+        )
+      )
+    )
     el.classList.remove("hidden")
   }
+
+  // get the assessment submission data for the current user
+  console.log("about to get assessment submission for user")
+  loadUserSubmissions()
+}
+
+// Depending on how this module got loaded (e.g. dev.js's local-dev
+// getSystemModule -> injectJs path), assessment.js's own script can start
+// running before system.js has finished defining `globals` - poll briefly
+// rather than assume it's already there. `typeof globals` is safe to read
+// even when `globals` was never declared at all (unlike `globals` itself,
+// which throws a ReferenceError).
+function waitForGlobals(timeoutMs = 3000){
+  return new Promise(resolve => {
+    const start = Date.now()
+    ;(function check(){
+      if(typeof globals !== "undefined"){ resolve(true); return }
+      if(Date.now() - start >= timeoutMs){
+        console.warn("waitForGlobals - globals never became available, giving up")
+        resolve(false)
+        return
+      }
+      setTimeout(check, 50)
+    })()
+  })
+}
+
+// globals.user is still its startup {} placeholder for a beat after page
+// scripts start running - system.js's getUserRecord() only fills it in once
+// its /api/auth/me fetch resolves. globals.userReady (see system.js) resolves
+// right after that first call settles, so await it here instead of checking
+// globals.user synchronously - otherwise this always sees the logged-out
+// placeholder no matter how fast the network actually responds.
+async function loadUserSubmissions(){
+  if(!(await waitForGlobals())){ return }
+  if(globals.userReady){ await globals.userReady }
+  if(!globals.user || !globals.user.id){ return }
+
+  console.log("getting assessment submission for user")
+  const options={
+    method: "GET",
+    credentials: "include",
+    headers: {
+      Accept: "application/json",
+      "X-Course-Id": sessionStorage.getItem("availabooks-course-id"),
+    },
+  }
+  fetch('https://app.availabooks.com/api/submissions', options)
+    .then(response => {
+      if (!response.ok) {
+        throw new Error(`HTTP error! Status: ${response.status}`);
+      }
+      return response.json();
+    })
+    .then(data => {
+      console.log('Success:', data);
+      renderUserSubmissions(data);
+    })
+    .catch(error => {
+      console.error('Error fetching data:', error);
+    });
+}
+
+// GET /api/submissions returns {courseId, assessmentId, drafts: [...], completed: [...]},
+// each completed record shaped {assessmentId, submittedAt, key, attempt, score} - score
+// as a 0-1 fraction, same as the {assessmentId, score, state} body sql.js's
+// submitGradeReport posts to /api/submissions/complete. Drafts aren't shown here yet.
+function renderUserSubmissions(data){
+  const submissions = Array.isArray(data?.completed) ? data.completed : []
+  if(!submissions.length){ return }
+
+  const byAssessment = new Map()
+  for(const sub of submissions){
+    if(!sub.assessmentId){ continue }
+    if(!byAssessment.has(sub.assessmentId)){ byAssessment.set(sub.assessmentId, []) }
+    byAssessment.get(sub.assessmentId).push(sub)
+  }
+
+  const {div} = van.tags
+  for(const [assessmentId, subs] of byAssessment){
+    const pane = document.querySelector('div.assignment-pane[data-assessment-id="' + assessmentId + '"]')
+    const body = pane && pane.querySelector('div.assignment-body')
+    if(!body){ continue }
+
+    const beginButton = body.querySelector('button.assignment-begin')
+    if(beginButton && subs.length){ beginButton.textContent = "Try Again" }
+
+    // Most recent attempt first.
+    subs.sort((a, b) => (parseSubmittedAt(b.submittedAt) ?? 0) - (parseSubmittedAt(a.submittedAt) ?? 0))
+    body.appendChild(div({class:"assignment-submissions"}, ...subs.map(submissionRow)))
+  }
+}
+
+// submittedAt looks like "2026-08-12T225153Z" - a date, then HHMMSS with no
+// colons, before the Z. new Date() won't parse that directly, so split it
+// apart and rebuild a normal ISO string. Returns null (not NaN) on anything
+// unrecognized, so callers can `??` a fallback.
+function parseSubmittedAt(value){
+  const match = typeof value === "string" && value.match(/^(\d{4}-\d{2}-\d{2})T(\d{2})(\d{2})(\d{2})Z$/)
+  if(!match){ return null }
+  const [, datePart, hh, mm, ss] = match
+  const date = new Date(`${datePart}T${hh}:${mm}:${ss}Z`)
+  return isNaN(date) ? null : date
+}
+
+// One submission as its own summary/details row - date and score in the
+// summary (always visible), detail fetched lazily. `loaded` makes sure that
+// fetch only happens the first time this particular row is opened, not on
+// every toggle.
+function submissionRow(sub){
+  const {details, summary, div} = van.tags
+  const when = parseSubmittedAt(sub.submittedAt)
+  const dateLabel = when ? when.toLocaleString() : "Unknown date"
+  const scoreLabel = typeof sub.score === "number" ? `${Math.round(sub.score * 100)}%` : "Score unavailable"
+
+  const body = div({class:"submission-body"})
+  const row = details({class:"submission-details"},
+    summary({class:"submission-header"}, `${dateLabel} — ${scoreLabel}`),
+    body
+  )
+
+  let loaded = false
+  row.addEventListener("toggle", () => {
+    if(!row.open || loaded){ return }
+    loaded = true
+    // TODO: replace with the real submission-detail fetch/render.
+    body.textContent = "getting submission detail"
+  })
+
+  return row
+}
+
+// Same collapsible summary/button pattern sql.js's sql-feedback-pane uses,
+// just a single medium-blue color instead of the credit-based palette -
+// the assignment title is the disclosure control and stays collapsed until
+// clicked, so "Begin Assessment" isn't visible on the page by default.
+function addCss(){
+  loadCss(`
+    div.assignment-pane {
+      margin-bottom: 1rem;
+      border-radius: 6px;
+      border: 1px solid #64b5f6;
+      overflow: hidden;
+    }
+    summary.assignment-header {
+      padding: 0.35rem 0.75rem;
+      font-weight: 600;
+      color: #fff;
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      background: #1976d2;
+    }
+    summary.assignment-header::marker { content: ""; }
+    summary.assignment-header::-webkit-details-marker { display: none; }
+    summary.assignment-header::after {
+      content: "";
+      width: 0;
+      height: 0;
+      flex: none;
+      border-left: 5px solid transparent;
+      border-right: 5px solid transparent;
+      border-top: 6px solid currentColor;
+      transition: transform 0.15s ease;
+    }
+    details.assignment-details[open] > summary.assignment-header::after {
+      transform: rotate(180deg);
+    }
+    div.assignment-body {
+      padding: 0.5rem 0.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    button.assignment-begin {
+      align-self: flex-end;
+      background: #001b88;
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      padding: 0.45rem 1rem;
+      font-weight: 600;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    button.assignment-begin:hover {
+      background: #125ea8;
+    }
+    div.assignment-submissions {
+      margin-top: 0.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+    details.submission-details {
+      border: 1px solid #bbdefb;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    summary.submission-header {
+      padding: 0.3rem 0.6rem;
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: #0d47a1;
+      background: #e3f2fd;
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    summary.submission-header::marker { content: ""; }
+    summary.submission-header::-webkit-details-marker { display: none; }
+    summary.submission-header::after {
+      content: "";
+      width: 0;
+      height: 0;
+      flex: none;
+      border-left: 4px solid transparent;
+      border-right: 4px solid transparent;
+      border-top: 5px solid currentColor;
+      transition: transform 0.15s ease;
+    }
+    details.submission-details[open] > summary.submission-header::after {
+      transform: rotate(180deg);
+    }
+    div.submission-body {
+      padding: 0.4rem 0.6rem;
+      font-size: 0.9rem;
+    }
+  `)
 }
 
 function startAssessment(data){
@@ -67,7 +312,7 @@ async function gotAssessment(x){
   // clear the current body
   document.querySelector("div.post-body").replaceChildren()
   // get the engine to render this assessment
-  const codeUrl = `${globals.systemUrl}/feeds/posts/default/-/${globals.systemVersion}/${globals.assessment.data.renderEngine}?alt=json-in-script&max-results=1&callback=loadCode`
+  const codeUrl = `${globals.systemUrl}/feeds/posts/default/-/${globals.systemVersion}/${globals.assessment.data.assessmentType}?alt=json-in-script&max-results=1&callback=loadCode`
   console.log(codeUrl)
   loadCrossOrigin(codeUrl);
 
@@ -486,4 +731,4 @@ function loadCss(cssString){
 }
 
 
-init2()                                             
+initializeAssignments()                                             

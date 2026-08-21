@@ -1,10 +1,12 @@
 const fs = require("fs");
 const path = require("path");
 
-const { splitAroundPost, joinAroundPost, TITLE_SPAN_MARKER } = require("./html");
+const { splitAroundPost, joinAroundPost, TITLE_SPAN_MARKER, getTitleSpanText, setTitleSpanText } = require("./html");
+const { localDirFor } = require("./book");
 
 /**
- * Fetches url as text and saves it to <bookDir>/local/<basename-of-url-path>.
+ * Fetches url as text and saves it to the book's local-preview folder
+ * (see localDirFor), named after the basename of url's path.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {string} url - Absolute URL of the page to mirror.
  */
@@ -15,7 +17,7 @@ async function saveOnePage(bookDir, url) {
   }
   const page = await response.text();
   const filename = path.basename(new URL(url).pathname);
-  const localDir = path.join(bookDir, "local");
+  const localDir = localDirFor(bookDir);
   fs.mkdirSync(localDir, { recursive: true });
   fs.writeFileSync(path.join(localDir, filename), page, "utf8");
   return page;
@@ -47,13 +49,14 @@ async function resolveChapterUrl(config, chapter) {
 }
 
 /**
- * Refreshes every local chapter page's template chrome from chapter 1's
- * current live page. Every chapter page on the blog shares the same site
- * template (nav, sidebar, footer, etc.) around a different post — only the
- * part between the <!--postBegin-->/<!--postEnd--> markers is chapter-
- * specific. Saves the chrome alone as local/template.html (with an empty gap
- * between the markers) and re-stamps that same chrome onto every other local
- * chapter page, leaving each page's own post content untouched.
+ * Refreshes every local chapter page's (and local/toc.html's) template
+ * chrome from chapter 1's current live page. Every page on the blog —
+ * chapters and the TOC alike — shares the same site template (nav, sidebar,
+ * footer, etc.) around a different post; only the part between the
+ * <!--postBegin-->/<!--postEnd--> markers is page-specific. Saves the chrome
+ * alone as local/template.html (with an empty gap between the markers) and
+ * re-stamps that same chrome onto every other local chapter page and the
+ * local TOC, leaving each page's own post content untouched.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {object} config - Parsed config.json.
  * @param {(text: string) => void} log - Output sink for progress lines.
@@ -79,24 +82,59 @@ async function refreshTemplate(bookDir, config, log) {
     return;
   }
 
-  const localDir = path.join(bookDir, "local");
+  const localDir = localDirFor(bookDir);
   fs.mkdirSync(localDir, { recursive: true });
   fs.writeFileSync(path.join(localDir, "template.html"), joinAroundPost(before, "", after), "utf8");
 
   const names = fs.readdirSync(localDir);
   for (const name of names) {
-    if (!/^\d+\.html$/i.test(name)) {
+    if (!/^\d+\.html$/i.test(name) && name.toLowerCase() !== "toc.html") {
       continue;
     }
     const filePath = path.join(localDir, name);
-    const existingSplit = splitAroundPost(fs.readFileSync(filePath, "utf8"));
+    const existingContents = fs.readFileSync(filePath, "utf8");
+    const existingSplit = splitAroundPost(existingContents);
     if (!existingSplit) {
       continue;
     }
-    fs.writeFileSync(filePath, joinAroundPost(before, existingSplit.content, after), "utf8");
+    // The refreshed chrome carries chapter 1's own title span; every other
+    // page keeps its own title instead of being overwritten by chapter 1's.
+    const existingTitle = getTitleSpanText(existingContents);
+    const refreshedPage = joinAroundPost(before, existingSplit.content, after);
+    const page = existingTitle === null ? refreshedPage : setTitleSpanText(refreshedPage, existingTitle);
+    fs.writeFileSync(filePath, page, "utf8");
   }
+}
+
+/**
+ * Re-fetches one chapter's current live page and overwrites its local mirror
+ * (see localDirFor), so the local copy stays in sync right after that
+ * chapter gets republished. Logs whether the page actually changed.
+ * @param {string} bookDir - Absolute path to the book folder.
+ * @param {object} config - Parsed config.json.
+ * @param {string} chapterBase - Chapter id without extension, e.g. '1'.
+ * @param {(text: string) => void} log - Output sink for progress lines.
+ */
+async function refreshLocalChapterPage(bookDir, config, chapterBase, log) {
+  const chapterUrl = await resolveChapterUrl(config, chapterBase);
+  if (!chapterUrl) {
+    log(`  Could not find chapter ${chapterBase}'s live page — local mirror not refreshed.`);
+    return;
+  }
+
+  const filePath = path.join(localDirFor(bookDir), `${chapterBase}.html`);
+  let existing;
+  try {
+    existing = fs.readFileSync(filePath, "utf8");
+  } catch {
+    existing = null;
+  }
+
+  const page = await saveOnePage(bookDir, chapterUrl);
+  log(page === existing ? `  Local mirror for chapter ${chapterBase} already up to date.` : `  Updated local mirror for chapter ${chapterBase}.`);
 }
 
 module.exports = {
   refreshTemplate,
+  refreshLocalChapterPage,
 };

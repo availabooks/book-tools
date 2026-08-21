@@ -1,0 +1,412 @@
+html:root,
+html:root:not([data-theme="dark"]),
+html:root:not([data-theme="light"]),
+html[data-theme="light"],
+html[data-theme="dark"] {
+  --pico-font-family: var(--vscode-font-family);
+  --pico-font-size: var(--vscode-font-size, 13px);
+  --pico-line-height: 1.4;
+  --pico-font-weight: 400;
+  --pico-border-radius: 0.55rem;
+  --pico-spacing: 0.55rem;
+  --pico-typography-spacing-vertical: 0.5rem;
+  --pico-form-element-spacing-vertical: 0.35rem;
+  --pico-form-element-spacing-horizontal: 0.65rem;
+  --pico-background-color: var(--vscode-editor-background);
+  --pico-color: var(--vscode-foreground);
+  --pico-h1-color: var(--vscode-foreground);
+  --pico-h2-color: var(--vscode-foreground);
+  --pico-h3-color: var(--vscode-foreground);
+  --pico-muted-color: var(--vscode-descriptionForeground, color-mix(in srgb, var(--vscode-foreground) 70%, transparent));
+  --pico-muted-border-color: var(--vscode-widget-border, var(--vscode-editorWidget-border, color-mix(in srgb, var(--vscode-foreground) 18%, transparent)));
+  --pico-primary: var(--vscode-button-background);
+  --pico-primary-background: var(--vscode-button-background);
+  --pico-primary-border: var(--vscode-button-background);
+  --pico-primary-hover: var(--vscode-button-hoverBackground);
+  --pico-primary-hover-background: var(--vscode-button-hoverBackground);
+  --pico-primary-hover-border: var(--vscode-button-hoverBackground);
+  --pico-primary-inverse: var(--vscode-button-foreground);
+  --pico-primary-focus: color-mix(in srgb, var(--vscode-focusBorder) 45%, transparent);
+  --pico-secondary: var(--vscode-button-secondaryBackground);
+  --pico-secondary-background: var(--vscode-button-secondaryBackground);
+  --pico-secondary-border: var(--vscode-button-secondaryBackground);
+  --pico-secondary-hover: var(--vscode-button-secondaryHoverBackground);
+  --pico-secondary-hover-background: var(--vscode-button-secondaryHoverBackground);
+  --pico-secondary-hover-border: var(--vscode-button-secondaryHoverBackground);
+  --pico-secondary-inverse: var(--vscode-button-secondaryForeground);
+  --pico-form-element-background-color: var(--vscode-input-background, var(--vscode-dropdown-background));
+  --pico-form-element-border-color: var(--vscode-input-border, var(--pico-muted-border-color));
+  --pico-form-element-color: var(--vscode-input-foreground, var(--vscode-foreground));
+  --pico-form-element-placeholder-color: var(--vscode-input-placeholderForeground, var(--pico-muted-color));
+  --pico-form-element-active-border-color: var(--vscode-focusBorder);
+  --pico-form-element-focus-color: var(--vscode-focusBorder);
+  --pico-card-background-color: var(--vscode-editor-background);
+  --pico-card-border-color: var(--pico-muted-border-color);
+  --pico-card-box-shadow: 0 8px 24px color-mix(in srgb, #000 18%, transparent);
+  --pico-code-background-color: var(--vscode-terminal-background, var(--vscode-editor-background));
+  --pico-code-color: var(--vscode-terminal-foreground, var(--vscode-foreground));
+  --pico-mark-background-color: var(--vscode-editor-findMatchHighlightBackground, #cca70055);
+  --gap: 0.55rem;
+}
+
+html, body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  background: var(--vscode-editor-background);
+  color: var(--vscode-foreground);
+}
+
+section {
+  margin-bottom: 0;
+}
+
+.icon {
+  width: 1.05rem;
+  height: 1.05rem;
+  flex-shrink: 0;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 1rem;
+  gap: 0.85rem;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--gap);
+  padding: 0.65rem 0.75rem;
+  background: var(--vscode-editor-background);
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: calc(var(--pico-border-radius) + 2px);
+  box-shadow: var(--pico-card-box-shadow);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.top h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
+}
+
+.top-actions button {
+  width: auto;
+  margin: 0;
+}
+
+button.icon-btn {
+  width: 2.1rem;
+  min-width: 2.1rem;
+  height: 2.1rem;
+  padding: 0;
+}
+
+.error,
+.save-message {
+  margin: 0;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--pico-border-radius);
+}
+
+.error {
+  background: var(--vscode-inputValidation-errorBackground);
+  border: 1px solid var(--vscode-inputValidation-errorBorder);
+  color: var(--vscode-errorForeground);
+}
+
+.save-message {
+  background: var(--vscode-inputValidation-infoBackground, var(--vscode-editor-background));
+  border: 1px solid var(--vscode-inputValidation-infoBorder, var(--pico-muted-border-color));
+}
+
+.card {
+  background: var(--vscode-editor-background);
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: calc(var(--pico-border-radius) + 2px);
+  padding: 0.9rem;
+  box-shadow: var(--pico-card-box-shadow);
+  color: var(--vscode-foreground);
+}
+
+.card > h2 {
+  margin: 0 0 0.75rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  margin-bottom: 0.65rem;
+}
+
+.card-head h2 {
+  margin: 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+.card-head .total-points {
+  margin-left: auto;
+  font-size: 0.85em;
+  opacity: 0.75;
+}
+
+.field {
+  display: block;
+  margin: 0 0 0.75rem;
+}
+
+.field:last-child {
+  margin-bottom: 0;
+}
+
+.field-label {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  opacity: 0.8;
+  margin-bottom: 0.25rem;
+}
+
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-end;
+}
+
+.inline-field {
+  width: auto;
+  margin: 0;
+}
+
+.inline-field input {
+  width: 6rem;
+}
+
+label.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 1rem 0 0;
+  cursor: pointer;
+}
+
+label.inline input {
+  width: auto;
+}
+
+.code-field {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.85em;
+  white-space: pre;
+}
+
+.rich-editor {
+  border: 1px solid var(--pico-form-element-border-color);
+  border-radius: var(--pico-border-radius);
+  overflow: hidden;
+}
+
+.rich-toolbar {
+  display: flex;
+  gap: 0.15rem;
+  padding: 0.3rem;
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  border-bottom: 1px solid var(--pico-muted-border-color);
+}
+
+.rich-btn {
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--pico-border-radius);
+  color: var(--vscode-foreground);
+  cursor: pointer;
+}
+
+.rich-btn:hover {
+  background: var(--vscode-list-hoverBackground);
+  border-color: var(--pico-muted-border-color);
+}
+
+.rich-content {
+  min-height: 4.5rem;
+  padding: 0.5rem 0.65rem;
+  background: var(--pico-form-element-background-color);
+  color: var(--pico-form-element-color);
+  font-size: var(--pico-font-size);
+  line-height: 1.45;
+  outline: none;
+  overflow-y: auto;
+}
+
+.rich-content:empty::before {
+  content: attr(data-placeholder);
+  color: var(--pico-form-element-placeholder-color);
+}
+
+.task-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.task-item {
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  overflow: hidden;
+}
+
+.task-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  padding: 0.5rem 0.65rem;
+  cursor: pointer;
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  list-style: none;
+}
+
+.task-header::marker,
+.task-header::-webkit-details-marker {
+  display: none;
+}
+
+.task-summary-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-points-badge {
+  flex-shrink: 0;
+  font-size: 0.78rem;
+  opacity: 0.7;
+  padding: 0.1rem 0.45rem;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
+}
+
+.task-body {
+  padding: 0.75rem;
+  border-top: 1px solid var(--pico-muted-border-color);
+}
+
+.row-actions {
+  display: flex;
+  gap: 0.3rem;
+  flex-shrink: 0;
+}
+
+.row-actions button {
+  width: auto;
+  margin: 0;
+}
+
+.key-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.key-item {
+  display: flex;
+  gap: 0.4rem;
+  align-items: flex-start;
+}
+
+.key-item .code-field {
+  flex: 1;
+}
+
+.log-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 160px;
+  background: var(--vscode-editor-background);
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: calc(var(--pico-border-radius) + 2px);
+  padding: 0.85rem;
+  box-shadow: var(--pico-card-box-shadow);
+}
+
+.log-card[hidden] {
+  display: none;
+}
+
+.log {
+  flex: 1;
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+  overflow: auto;
+  background: var(--vscode-terminal-background, #111);
+  color: var(--vscode-terminal-foreground, var(--vscode-foreground));
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-radius: var(--pico-border-radius);
+}
+
+.status {
+  font-size: 0.75rem;
+  opacity: 0.8;
+}
+
+.status.running {
+  color: var(--vscode-charts-yellow, #cca700);
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  margin-bottom: 0;
+}

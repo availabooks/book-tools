@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const { listChapters } = require("./book");
+const { listChapters, localDirFor } = require("./book");
 const { localChapterSourceHtml } = require("./markdown");
 const { chapterTitleForToc, sectionsFromChapterHtml } = require("./html");
 const { getIdsFromFeed } = require("./blogger");
@@ -78,7 +78,7 @@ async function writeLocalBookFeed(bookDir, config) {
   const chapters = await buildChaptersFromLocal(bookDir, config);
   const bookJson = buildBookJson(config, chapters);
   const feed = { feed: { entry: [{ content: { $t: bookJson } }] } };
-  const localDir = path.join(bookDir, "local");
+  const localDir = localDirFor(bookDir);
   fs.mkdirSync(localDir, { recursive: true });
   fs.writeFileSync(
     path.join(localDir, "book.js"),

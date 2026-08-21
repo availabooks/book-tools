@@ -1,4 +1,4 @@
-function sqlRenderEngineInit(){
+function sqlassessmentTypeInit(){
     const {button, div, p, h2,pre,code, span} = van.tags
     const parser = new DOMParser();
     ;
@@ -393,4 +393,4 @@ function renderAssessmentScoreSummary(report, totalEarned, totalPossible){
 
 
 
-sqlRenderEngineInit()
+sqlassessmentTypeInit()

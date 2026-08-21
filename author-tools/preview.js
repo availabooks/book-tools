@@ -4,6 +4,7 @@ const path = require("path");
 const { localChapterHtml } = require("./publish");
 const { getTitle, splitAroundPost, joinAroundPost, replacePostBodyContent, TITLE_SPAN_MARKER } = require("./html");
 const { writeLocalBookFeed } = require("./toc");
+const { localDirFor } = require("./book");
 
 /**
  * Converts a chapter's markdown to HTML and splices it into the local mirror
@@ -21,7 +22,7 @@ const { writeLocalBookFeed } = require("./toc");
 async function previewChapter(bookDir, config, chapterBase, log) {
   const html = await localChapterHtml(bookDir, chapterBase);
   const title = getTitle(html, chapterBase);
-  const filePath = path.join(bookDir, "local", `${chapterBase}.html`);
+  const filePath = path.join(localDirFor(bookDir), `${chapterBase}.html`);
 
   log("Updating...");
   log(`    Title: ${title}`);

@@ -1,13 +1,14 @@
 const vscode = require("vscode");
+const fs = require("fs");
 const path = require("path");
 
-const { findBooks, listChapters, listAssessments, readConfig } = require("./book");
+const { findBooks, localDirFor, listChapters, listAssessments, readConfig } = require("./book");
 const { resolveDeploymentId } = require("./deployment");
-const { discoverChangedChapters, filterToChanged, publishChapters } = require("./publish");
-const { updateToc } = require("./toc");
+const { publishChapters } = require("./publish");
 const { previewChapter } = require("./preview");
 const { refreshTemplate } = require("./download");
 const { publishAssessments } = require("./assessments");
+const { openAssessmentEditor } = require("./assessmentEditor");
 
 let outputChannel;
 let selectedBookPath;
@@ -137,6 +138,24 @@ async function pickAssessments(bookDir, { canPickMany }) {
 }
 
 /**
+ * QuickPick offering every existing assessment file plus a "new" entry.
+ * @param {string} bookDir
+ * @returns {Promise<{ action: "cancel" } | { action: "new" } | { action: "open", fileName: string }>}
+ */
+async function pickOrCreateAssessmentFile(bookDir) {
+  const NEW_ITEM = { label: "$(add) New Assignment…" };
+  const items = [NEW_ITEM, ...listAssessments(bookDir).map((file) => ({ label: file }))];
+  const picked = await vscode.window.showQuickPick(items, { title: "Edit Assignment" });
+  if (!picked) {
+    return { action: "cancel" };
+  }
+  if (picked === NEW_ITEM) {
+    return { action: "new" };
+  }
+  return { action: "open", fileName: picked.label };
+}
+
+/**
  * Native confirm dialog for "no post found — create it?", shown when an
  * assessment has never been published before.
  * @param {string} baseName
@@ -148,6 +167,32 @@ async function confirmCreateAssessment(baseName) {
     "Create",
   );
   return choice === "Create";
+}
+
+/**
+ * Opens the book's local-preview toc.html (see localDirFor) and starts the
+ * "Live Server" extension (ritwickdey.liveserver) on it — Live Server serves
+ * from the workspace root, so the local mirror's relative links (chapters,
+ * template chrome, book.js) behave the same as they would live.
+ * @param {string} bookDir - Absolute path to the book folder.
+ */
+async function openTocWithLiveServer(bookDir) {
+  const tocPath = path.join(localDirFor(bookDir), "toc.html");
+  if (!fs.existsSync(tocPath)) {
+    vscode.window.showWarningMessage(
+      `No local toc.html found for this book. Download or refresh the local mirror first.`,
+    );
+    return;
+  }
+  if (!vscode.extensions.getExtension("ritwickdey.liveserver")) {
+    vscode.window.showErrorMessage(
+      'The "Live Server" extension (ritwickdey.liveserver) isn\'t installed. Install it from the Extensions view, then try again.',
+    );
+    return;
+  }
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(tocPath));
+  await vscode.window.showTextDocument(doc, { preview: false });
+  await vscode.commands.executeCommand("extension.liveServer.goOnline");
 }
 
 /**
@@ -168,41 +213,17 @@ const WEBVIEW_ACTIONS = {
       }
     },
   },
-  publishChanged: {
-    description: "Checking for changed chapters",
-    run: async (bookDir, config, _selection, runLog) => {
-      const changed = await discoverChangedChapters(bookDir, config, runLog);
-      if (changed.length === 0) {
-        runLog("Nothing to publish — all chapters match the blog.");
-        return;
-      }
-      const deploymentId = await resolveDeploymentId(bookDir);
-      await publishChapters(bookDir, config, deploymentId, changed, runLog);
-    },
-  },
   publishSelected: {
     require: "chapters",
     description: (selection) => `Publishing chapters ${selection.chapters.join(", ")}`,
     run: async (bookDir, config, selection, runLog) => {
-      const changed = await filterToChanged(bookDir, config, selection.chapters, runLog);
-      if (changed.length === 0) {
-        runLog("Nothing to publish — all requested chapters match the blog.");
-        return;
-      }
       const deploymentId = await resolveDeploymentId(bookDir);
-      await publishChapters(bookDir, config, deploymentId, changed, runLog);
-    },
-  },
-  rebuildToc: {
-    description: "Rebuilding table of contents",
-    run: async (bookDir, config, _selection, runLog) => {
-      const deploymentId = await resolveDeploymentId(bookDir);
-      await updateToc(bookDir, config, deploymentId, runLog);
+      await publishChapters(bookDir, config, deploymentId, selection.chapters, runLog);
     },
   },
   publishAssessment: {
     require: "assessments",
-    description: (selection) => `Publishing assessment(s) ${selection.assessments.join(", ")}`,
+    description: (selection) => `Publishing assignment(s) ${selection.assessments.join(", ")}`,
     run: async (bookDir, config, selection, runLog) => {
       const deploymentId = await resolveDeploymentId(bookDir);
       await publishAssessments(bookDir, config, deploymentId, selection.assessments, runLog, confirmCreateAssessment);
@@ -375,9 +396,55 @@ class AuthorToolsController {
           assessments: message.assessments || [],
         });
         break;
+      case "editAssessment":
+        this.handleEditAssessment();
+        break;
+      case "openTocLiveServer":
+        this.handleOpenTocLiveServer();
+        break;
       default:
         break;
     }
+  }
+
+  /**
+   * Opens the active book's local table of contents with Live Server.
+   */
+  handleOpenTocLiveServer() {
+    const bookDir = this.selectedBookPath;
+    if (!bookDir) {
+      vscode.window.showWarningMessage("Choose a book folder first.");
+      return;
+    }
+    openTocWithLiveServer(bookDir);
+  }
+
+  /**
+   * Resolves the active book, then opens the assignment editor for a picked
+   * (or brand-new) assessment file.
+   */
+  async handleEditAssessment() {
+    const bookDir = this.selectedBookPath;
+    if (!bookDir) {
+      vscode.window.showWarningMessage("Choose a book folder first.");
+      return;
+    }
+    const config = readConfig(bookDir);
+    if (!config) {
+      vscode.window.showErrorMessage(`Could not read config.json in ${bookDir}.`);
+      return;
+    }
+    const choice = await pickOrCreateAssessmentFile(bookDir);
+    if (choice.action === "cancel") {
+      return;
+    }
+    openAssessmentEditor(
+      this.context,
+      bookDir,
+      config,
+      choice.action === "open" ? choice.fileName : undefined,
+      confirmCreateAssessment,
+    );
   }
 
   /**
@@ -613,21 +680,6 @@ function activate(context) {
       }),
     ),
 
-    vscode.commands.registerCommand("authorTools.publishChanged", () =>
-      withBookAndConfig((bookDir, config) =>
-        runWithProgress("Checking for changed chapters…", async () => {
-          log(`$ publish (in ${bookDir})\n`);
-          const changed = await discoverChangedChapters(bookDir, config, log);
-          if (changed.length === 0) {
-            log("Nothing to publish — all chapters match the blog.");
-            return;
-          }
-          const deploymentId = await resolveDeploymentId(bookDir);
-          await publishChapters(bookDir, config, deploymentId, changed, log);
-        }),
-      ),
-    ),
-
     vscode.commands.registerCommand("authorTools.publishSelected", () =>
       withBookAndConfig(async (bookDir, config) => {
         const chapters = await pickChapters(bookDir, { canPickMany: true });
@@ -636,25 +688,10 @@ function activate(context) {
         }
         await runWithProgress(`Publishing chapters ${chapters.join(", ")}…`, async () => {
           log(`$ publish ${chapters.join(" ")} (in ${bookDir})\n`);
-          const changed = await filterToChanged(bookDir, config, chapters, log);
-          if (changed.length === 0) {
-            log("Nothing to publish — all requested chapters match the blog.");
-            return;
-          }
           const deploymentId = await resolveDeploymentId(bookDir);
-          await publishChapters(bookDir, config, deploymentId, changed, log);
+          await publishChapters(bookDir, config, deploymentId, chapters, log);
         });
       }),
-    ),
-
-    vscode.commands.registerCommand("authorTools.rebuildToc", () =>
-      withBookAndConfig((bookDir, config) =>
-        runWithProgress("Rebuilding table of contents…", async () => {
-          log(`$ publish toc (in ${bookDir})\n`);
-          const deploymentId = await resolveDeploymentId(bookDir);
-          await updateToc(bookDir, config, deploymentId, log);
-        }),
-      ),
     ),
 
     vscode.commands.registerCommand("authorTools.publishAssessment", () =>
@@ -663,12 +700,32 @@ function activate(context) {
         if (!fileNames || fileNames.length === 0) {
           return;
         }
-        await runWithProgress(`Publishing assessment(s) ${fileNames.join(", ")}…`, async () => {
+        await runWithProgress(`Publishing assignment(s) ${fileNames.join(", ")}…`, async () => {
           log(`$ publish assessment ${fileNames.join(" ")} (in ${bookDir})\n`);
           const deploymentId = await resolveDeploymentId(bookDir);
           await publishAssessments(bookDir, config, deploymentId, fileNames, log, confirmCreateAssessment);
         });
       }),
+    ),
+
+    vscode.commands.registerCommand("authorTools.editAssessment", () =>
+      withBookAndConfig(async (bookDir, config) => {
+        const choice = await pickOrCreateAssessmentFile(bookDir);
+        if (choice.action === "cancel") {
+          return;
+        }
+        openAssessmentEditor(
+          context,
+          bookDir,
+          config,
+          choice.action === "open" ? choice.fileName : undefined,
+          confirmCreateAssessment,
+        );
+      }),
+    ),
+
+    vscode.commands.registerCommand("authorTools.openTocWithLiveServer", () =>
+      withBookAndConfig((bookDir) => openTocWithLiveServer(bookDir)),
     ),
   );
 }

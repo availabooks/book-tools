@@ -218,6 +218,21 @@ button.spinning .icon {
   margin: 0;
 }
 
+.mode-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.mode-group-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.65;
+  margin: 0 0 0.15rem 0.5rem;
+}
+
 .mode-list {
   display: flex;
   flex-direction: column;

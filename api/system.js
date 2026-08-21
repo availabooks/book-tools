@@ -23,7 +23,26 @@ const globals = {
     authSync: null,
     /** Publishes queued until authSync is ready. */
     authSyncPending: [],
+    /** @type {Promise<object>} Resolves once the first getUserRecord() call has settled globals.user - see resolveUserReady below. */
+    userReady: null,
 }
+
+// `const globals` only becomes a bare-identifier global, not a `window`
+// property - fine when every module runs as a plain <script>, but modules
+// loaded through an eval/Function-based injector (e.g. dev.js's local-dev
+// getSystemModule -> injectJs path) can end up in their own scope where a
+// bare `globals` reference never resolves. Mirroring it onto `window`
+// explicitly makes it visible however a module got injected.
+window.globals = globals
+
+// getUserRecord()'s /api/auth/me fetch is async, so globals.user is still its
+// {} placeholder for a beat after page scripts start running. Code that needs
+// to know whether the visitor is signed in (e.g. assessment.js fetching that
+// user's submissions) should `await globals.userReady` first instead of
+// checking globals.user directly - it resolves (to globals.user) the moment
+// the first getUserRecord() call settles, success or failure alike.
+let resolveUserReady
+globals.userReady = new Promise(resolve => { resolveUserReady = resolve })
 
 /**
  * Loads a script from the Pro app origin.
@@ -83,6 +102,13 @@ function getUserRecord(options) {
         }
         updateLoginButton()
         updateMenuCourses({ syncToBook })
+    }).catch(err => {
+        console.warn("getUserRecord - could not load user record:", err)
+    }).finally(() => {
+        if (resolveUserReady) {
+            resolveUserReady(globals.user)
+            resolveUserReady = null
+        }
     })
 
 }

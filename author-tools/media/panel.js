@@ -4,7 +4,7 @@ import { Icon } from "./icons.js";
 const vscode = acquireVsCodeApi();
 const { button, div, h2, header, input, label, option, p, pre, section, select, span, strong } = van.tags;
 
-/** @typedef {"choose" | "download" | "preview" | "publish" | "assessment"} WizardStep */
+/** @typedef {"choose" | "download" | "preview" | "publish"} WizardStep */
 
 /** @typedef {"none" | "one" | "many"} ItemNeed */
 
@@ -17,37 +17,45 @@ const { button, div, h2, header, input, label, option, p, pre, section, select, 
  *   runLabel: string,
  *   chapters?: ItemNeed,
  *   assessments?: ItemNeed,
+ *   group?: string,
  * }} TaskMode
  */
 
 const TASKS = [
   {
-    id: "download",
-    label: "Download from blog",
-    hint: "Refresh the shared template from chapter 1",
-    icon: "download",
-    tone: "download",
-  },
-  {
     id: "preview",
-    label: "Preview locally",
-    hint: "Build a local preview of selected chapters",
+    label: "Publish locally",
+    hint: "Generate HTML to preview selected chapters",
     icon: "eye",
     tone: "preview",
   },
   {
     id: "publish",
     label: "Publish to blog",
-    hint: "Push chapters live — confirm when asked",
+    hint: "Push chapters or assignments live — confirm when asked",
     icon: "upload",
     tone: "publish",
   },
   {
-    id: "assessment",
-    label: "Publish assessment",
-    hint: "Encrypt and push assessment files — confirm when asked",
+    id: "editAssessment",
+    label: "Edit Assignment",
+    hint: "Open a structured editor for an assignment file",
     icon: "package",
     tone: "assessment",
+  },
+  {
+    id: "openTocLiveServer",
+    label: "View Table of Contents",
+    hint: "Open the local table of contents with Live Server",
+    icon: "list",
+    tone: "preview",
+  },
+  {
+    id: "download",
+    label: "Admin Tools",
+    hint: "Tools authors seldom use",
+    icon: "download",
+    tone: "download",
   },
 ];
 
@@ -75,38 +83,22 @@ const TASK_MODES = {
   ],
   publish: [
     {
-      id: "publishChanged",
-      label: "Publish changed chapters",
-      hint: "Only files that differ from the blog",
-      icon: "upload",
-      runLabel: "Publish changed",
-      chapters: "none",
-    },
-    {
       id: "publishSelected",
       label: "Publish selected chapters",
-      hint: "Push the chapters you check below",
+      hint: "Skips any that already match the blog",
       icon: "file-up",
       runLabel: "Publish chapters",
       chapters: "many",
+      group: "Chapters",
     },
-    {
-      id: "rebuildToc",
-      label: "Rebuild table of contents only",
-      hint: "No chapter files are published",
-      icon: "list",
-      runLabel: "Rebuild table of contents",
-      chapters: "none",
-    },
-  ],
-  assessment: [
     {
       id: "publishAssessment",
-      label: "Publish assessment file(s)",
-      hint: "Encrypts each file, then publishes it to the availabooks-assessments blog",
-      icon: "upload",
-      runLabel: "Publish assessment(s)",
+      label: "Publish selected assignments",
+      hint: "Encrypts each file; skips any that already match the blog",
+      icon: "file-up",
+      runLabel: "Publish assignments",
       assessments: "many",
+      group: "Assignments",
     },
   ],
 };
@@ -114,8 +106,7 @@ const TASK_MODES = {
 const DEFAULT_MODE = {
   download: "downloadTemplate",
   preview: "previewSelected",
-  publish: "publishChanged",
-  assessment: "publishAssessment",
+  publish: "publishSelected",
 };
 
 const error = van.state("");
@@ -191,10 +182,25 @@ function setTaskMode(id) {
 }
 
 /**
- * Opens a wizard task, with a default sub-mode for chapter tools.
+ * Tasks that aren't a wizard step at all — clicking them just asks the
+ * extension to do something directly (open an editor tab, launch Live
+ * Server, ...) — keyed by task id, valued by the message type to send.
+ */
+const LAUNCHER_TASKS = {
+  editAssessment: "editAssessment",
+  openTocLiveServer: "openTocLiveServer",
+};
+
+/**
+ * Opens a wizard task, with a default sub-mode for chapter tools. Launcher
+ * tasks (see LAUNCHER_TASKS) stay on "choose" instead of navigating.
  * @param {WizardStep} id - Task to open.
  */
 function chooseTask(id) {
+  if (LAUNCHER_TASKS[id]) {
+    vscode.postMessage({ type: LAUNCHER_TASKS[id] });
+    return;
+  }
   step.val = id;
   taskMode.val = DEFAULT_MODE[id] || "";
   if (!running.val) {
@@ -360,29 +366,58 @@ function StepBar(title, icon) {
 }
 
 /**
- * Sub-mode radios for a chapter task (download / preview / publish).
+ * One radio option for a sub-mode.
+ * @param {TaskMode} mode
+ */
+function ModeOption(mode) {
+  return label(
+    { class: "mode-option" },
+    input({
+      type: "radio",
+      name: "task-mode",
+      checked: () => taskMode.val === mode.id,
+      onchange: () => setTaskMode(mode.id),
+    }),
+    span(
+      { class: "choice-copy" },
+      strong(mode.label),
+      span({ class: "choice-hint" }, mode.hint),
+    ),
+  );
+}
+
+/**
+ * Sub-mode radios for a task (download / preview / publish), grouped under a
+ * label (e.g. "Chapters" / "Assignments") when the modes declare one.
  * @param {TaskMode[]} modes - Modes for the current task.
  */
 function ModePicker(modes) {
   if (modes.length < 2) {
     return undefined;
   }
+  if (!modes.some((mode) => mode.group)) {
+    return div({ class: "mode-list" }, ...modes.map((mode) => ModeOption(mode)));
+  }
+
+  const groups = [];
+  const byName = new Map();
+  for (const mode of modes) {
+    const name = mode.group || "";
+    if (!byName.has(name)) {
+      const bucket = { name, modes: [] };
+      byName.set(name, bucket);
+      groups.push(bucket);
+    }
+    byName.get(name).modes.push(mode);
+  }
+
   return div(
-    { class: "mode-list" },
-    ...modes.map((mode) =>
-      label(
-        { class: "mode-option" },
-        input({
-          type: "radio",
-          name: "task-mode",
-          checked: () => taskMode.val === mode.id,
-          onchange: () => setTaskMode(mode.id),
-        }),
-        span(
-          { class: "choice-copy" },
-          strong(mode.label),
-          span({ class: "choice-hint" }, mode.hint),
-        ),
+    { class: "mode-groups" },
+    ...groups.map((group) =>
+      div(
+        { class: "mode-group" },
+        group.name ? div({ class: "mode-group-label" }, group.name) : undefined,
+        div({ class: "mode-list" }, ...group.modes.map((mode) => ModeOption(mode))),
       ),
     ),
   );
@@ -453,7 +488,7 @@ function ChapterSelectToggle() {
 function ChapterPicker() {
   return () => {
     const spec = currentSpec();
-    if (!spec || spec.chapters === "none") {
+    if (!spec || !spec.chapters || spec.chapters === "none") {
       return div({ hidden: true });
     }
     const single = spec.chapters === "one";
@@ -592,15 +627,17 @@ function ChooseStep() {
 }
 
 /**
- * Download, preview, publish, or assessment step: mode, an item picker when
- * needed, one run button.
+ * Download, preview, or publish step: mode, an item picker when needed, one
+ * run button. Each picker self-hides when the current mode doesn't need it,
+ * so a step can list more than one (e.g. publish needs both a chapter picker
+ * and an assignment picker, depending on which mode is selected).
  * @param {string} title - Task heading.
  * @param {string} icon - Title icon name.
  * @param {boolean} live - Whether to mark the actions as posting live.
  * @param {TaskMode[]} modes - Sub-modes for this task.
- * @param {() => Node} picker - Item picker for this task (ChapterPicker or AssessmentPicker).
+ * @param {(() => Node)[]} pickers - Item pickers available to this task's modes.
  */
-function TaskStep(title, icon, live, modes, picker) {
+function TaskStep(title, icon, live, modes, pickers) {
   return div(
     { class: "step" },
     StepBar(title, icon),
@@ -614,7 +651,7 @@ function TaskStep(title, icon, live, modes, picker) {
           )
         : undefined,
       ModePicker(modes),
-      picker(),
+      ...pickers.map((picker) => picker()),
       ModeRunButton(),
     ),
   );
@@ -629,13 +666,11 @@ function StepView() {
       case "choose":
         return ChooseStep();
       case "download":
-        return TaskStep("Download from blog", "download", false, TASK_MODES.download, ChapterPicker);
+        return TaskStep("Admin Tools", "download", false, TASK_MODES.download, [ChapterPicker]);
       case "preview":
-        return TaskStep("Preview locally", "eye", false, TASK_MODES.preview, ChapterPicker);
+        return TaskStep("Preview locally", "eye", false, TASK_MODES.preview, [ChapterPicker]);
       case "publish":
-        return TaskStep("Publish to blog", "upload", true, TASK_MODES.publish, ChapterPicker);
-      case "assessment":
-        return TaskStep("Publish assessment", "package", true, TASK_MODES.assessment, AssessmentPicker);
+        return TaskStep("Publish to blog", "upload", true, TASK_MODES.publish, [ChapterPicker, AssessmentPicker]);
       default: {
         const _exhaustive = step.val;
         return p({ class: "error" }, `Unknown step: ${_exhaustive}`);
