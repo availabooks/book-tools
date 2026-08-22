@@ -1,8 +1,9 @@
 function sqlassessmentTypeInit(){
+    console.log("at sqlassessmentTypeInit==============")
     const {button, div, p, h2,pre,code, span} = van.tags
     const parser = new DOMParser();
     ;
-    
+
     console.log("I'm rendering!")
     bodyTag = document.querySelector("div.post-body")
     //bodyTag.innerHTML = JSON.stringify(globals.assessment)
@@ -27,7 +28,8 @@ function sqlassessmentTypeInit(){
         }
         document.querySelector("div.post-body").appendChild(div({marginBottom:"2rem"},div({class:"sql-question"},span({class:"question-number"},qnum+". "),task.text),studio)
         )
-        
+        checkForSavedStudioWork(qnum, task, studio)
+
     }
     addAssessmentToolbar()
 
@@ -92,9 +94,209 @@ function sqlassessmentTypeInit(){
         color: #2e7d32;
         font-weight: 600;
       }
+      div.sql-restore-banner {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        margin-bottom: 0.5rem;
+        padding: 0.4rem 0.75rem;
+        border-radius: 4px;
+        border: 1px solid #90caf9;
+        background: #e3f2fd;
+        color: #0d47a1;
+        font-size: 0.9rem;
+      }
+      div.sql-restore-banner button.btn {
+        padding: 0.25rem 0.75rem;
+        font-size: 0.85rem;
+        font-weight: 600;
+        border-radius: 4px;
+        border: 1px solid #1976d2;
+        background: #1976d2;
+        color: #fff;
+        cursor: pointer;
+      }
+      div.sql-restore-banner button.icon-btn {
+        margin-left: auto;
+        border: none;
+        background: transparent;
+        cursor: pointer;
+        font-size: 0.9rem;
+        color: #0d47a1;
+      }
    `)
+   console.log("about to load cross origin----")
    loadCrossOrigin(`https://pglite.blogspot.com/feeds/posts/default/-/embed?alt=json-in-script&max-results=1&callback=loadCode`)
    loadCrossOrigin(`${globals.systemUrl}/feeds/posts/default/-/${globals.systemVersion}/sql-grader?alt=json-in-script&max-results=1&callback=loadCode`)
+   startStudioWorkAutosave()
+   console.log("about to restore prior attempt----")
+   restorePriorAttempt()
+}
+
+// ##############################################################################
+// ##### In-progress work autosave & restore banner                          #####
+// ##############################################################################
+
+// This used to live in tools/references/pglite/embed.js as its studioId
+// option (sessionStorage key "websql-studio-work:<id>", wired to
+// editor.onDidChangeModelContent and a banner baked into that module's own
+// template) - moved here because it's an assessment-specific concern
+// (remembering a student's in-progress SQL per task), not something the
+// generic editor widget should own. The widget's public API is just
+// getQuery()/setQuery()/runQuery() with no change event, so autosaving here
+// has to poll (see startStudioWorkAutosave) rather than react to keystrokes
+// the way the old in-module version did.
+function studioWorkKey(qnum){
+  return `sql-studio-work:${globals.assessment.id}-${qnum}`
+}
+
+const STUDIO_WORK_SAVE_INTERVAL_MS = 1000
+
+// Started once from sqlassessmentTypeInit. Only saves once window.pgliteStudios
+// exists, and simply no-ops per tick until it does.
+function startStudioWorkAutosave(){
+  setInterval(() => {
+    if(!window.pgliteStudios){ return }
+    let qnum = 0
+    for(const task of globals.assessment.data.tasks){
+      qnum++
+      const studio = window.pgliteStudios[qnum - 1]
+      if(!studio){ continue }
+      try{
+        sessionStorage.setItem(studioWorkKey(qnum), studio.getQuery())
+      }catch(err){
+        console.warn("startStudioWorkAutosave - could not save query studio work:", err)
+      }
+    }
+  }, STUDIO_WORK_SAVE_INTERVAL_MS)
+}
+
+// Called for each task right as its studio div is built (see
+// sqlassessmentTypeInit). Shows a small banner offering to restore
+// sessionStorage's saved text for that studio, same signal the old
+// embed.js feature showed inline in its own template - but skipped
+// entirely when restoring from a specific prior *submission* (?priorKey=,
+// see restorePriorAttempt below): that flow already sets the definitive
+// prior-submission SQL from the server, and this banner would just be a
+// second, conflicting "we found your prior work" prompt for the same studio.
+function checkForSavedStudioWork(qnum, task, studioEl){
+  if(new URLSearchParams(window.location.search).get('priorKey')){ return }
+
+  let saved
+  try{
+    saved = sessionStorage.getItem(studioWorkKey(qnum))
+  }catch{
+    saved = null
+  }
+  if(!saved || saved === (task.start || "")){ return }
+
+  const {div, span, button} = van.tags
+  const banner = div({class: "sql-restore-banner"},
+    span({}, "A previous version of this query was found."),
+    button({class: "btn", onclick: () => {
+      const studio = window.pgliteStudios && window.pgliteStudios[qnum - 1]
+      if(studio){ studio.setQuery(saved) }
+      banner.remove()
+    }}, "Restore"),
+    button({class: "icon-btn", "aria-label": "Dismiss", title: "Dismiss", onclick: () => banner.remove()}, "✕"),
+  )
+  studioEl.insertAdjacentElement("beforebegin", banner)
+}
+
+// ##############################################################################
+// ##### Restoring a prior submission (?priorKey= in the URL) into view      #####
+// ##############################################################################
+
+// assessment.js's "Try Again" link (see assessmentHref/renderUserSubmissions)
+// puts the most recent completed submission's key in ?priorKey= - fetch that
+// submission's detail straight from /api/submissions/item (same endpoint,
+// same way, that assessment.js's submissionRow uses to show it inline on the
+// assignment list), then replay the student's prior SQL into each studio and
+// show the per-task/overall score alongside it.
+async function restorePriorAttempt(){
+  const priorKey = new URLSearchParams(window.location.search).get('priorKey')
+  console.log("restorePriorAttempt - priorKey from URL:", priorKey)
+  if(!priorKey){ return }
+
+  if(!(await waitForGlobals())){
+    console.warn("restorePriorAttempt - globals never became available, giving up")
+    return
+  }
+  if(globals.userReady){ await globals.userReady }
+  if(!globals.user || !globals.user.id){
+    console.warn("restorePriorAttempt - no signed-in user, giving up. globals.user:", globals.user)
+    return
+  }
+
+  const options = {
+    credentials: "include",
+    headers: {
+      Accept: "application/json",
+      "X-Course-Id": sessionStorage.getItem("availabooks-course-id"),
+    },
+  }
+
+  let detail
+  try{
+    const url = `https://app.availabooks.com/api/submissions/item?key=${encodeURIComponent(priorKey)}`
+    console.log("restorePriorAttempt - fetching prior submission:", url)
+    const response = await fetch(url, options)
+    if(!response.ok){ throw new Error(`HTTP error! Status: ${response.status}`) }
+    detail = await response.json()
+  }catch(e){
+    console.error("restorePriorAttempt - could not load submission detail:", e)
+    return
+  }
+  console.log("restorePriorAttempt - got prior submission:", detail)
+
+  // /api/submissions/item nests the render engine's saved state under
+  // `submission.state` (see the sample payload this was diagnosed from -
+  // {kind, assessmentId, submittedAt, key, submission: {score, state}}),
+  // not at the top level.
+  const state = detail && detail.submission && detail.submission.state
+  const answers = Array.isArray(state?.answers) ? state.answers : null
+  if(!answers){
+    console.warn("restorePriorAttempt - prior submission has no state.answers to restore:", detail)
+    return
+  }
+
+  const studiosReady = await waitForStudios(globals.assessment.data.tasks.length)
+  console.log("restorePriorAttempt - studios ready:", studiosReady, "pgliteStudios:", window.pgliteStudios)
+  const studioEls = document.querySelectorAll("div.query-studio")
+  for(const answer of answers){
+    const studio = window.pgliteStudios && window.pgliteStudios[answer.index]
+    console.log("restorePriorAttempt - restoring answer", answer.index, "studio found:", !!studio, answer)
+    if(studio && typeof answer.studentSql === "string"){ studio.setQuery(answer.studentSql) }
+
+    const studioEl = studioEls[answer.index]
+    if(studioEl){
+      renderStoredTaskFeedback(answer)
+    }else{
+      console.warn("restorePriorAttempt - could not render feedback for answer", answer.index, "studioEl found:", !!studioEl)
+    }
+  }
+
+  if(typeof state.correct === "number" && typeof state.total === "number"){
+    renderAssessmentScoreSummary(null, state.correct, state.total)
+  }
+}
+
+// Same poll-until-ready pattern as assessment.js's waitForGlobals - the pglite
+// embed module (loaded via loadCrossOrigin above) builds window.pgliteStudios
+// asynchronously as its own script runs, with no ready event to hook into.
+function waitForStudios(count, timeoutMs = 15000){
+  return new Promise(resolve => {
+    const start = Date.now()
+    ;(function check(){
+      if(window.pgliteStudios && window.pgliteStudios.length >= count){ resolve(true); return }
+      if(Date.now() - start >= timeoutMs){
+        console.warn("waitForStudios - studios never became available, giving up")
+        resolve(false)
+        return
+      }
+      setTimeout(check, 100)
+    })()
+  })
 }
 
 // Called by assessment.js's Submit/Download toolbar buttons. window.pgliteStudios
@@ -194,8 +396,11 @@ async function gradeDocument(){
 // Same shape a-quiz.js's buildState() uses ({type, correct, total, answers}),
 // so Pro's submissions API sees one consistent state envelope regardless of
 // which render engine graded the assessment. `answers` carries the per-task
-// student SQL plus the same feedback classification/summary the on-page
-// sql-feedback-pane shows (see feedbackForGrade), not the answer key itself.
+// student SQL plus everything renderTaskFeedback's pane is built from (see
+// feedbackForGrade for className/label/percent/summary, and grade.path/
+// error_message for the mechanical trace) - not the answer key itself - so
+// restorePriorAttempt can hand it to buildSqlFeedbackPane and reproduce the
+// exact same pane the student saw when they originally submitted.
 function sqlSubmissionState(report, totalEarned, totalPossible){
   return {
     type: "sql",
@@ -213,6 +418,8 @@ function sqlSubmissionState(report, totalEarned, totalPossible){
         label,
         percent,
         feedback: summary,
+        steps: Array.isArray(r.grade.path) ? r.grade.path.slice() : [],
+        errorMessage: r.grade.error_message || null,
       }
     }),
   }
@@ -323,16 +530,43 @@ function randomIndex(length){
   return Math.floor(Math.random() * length)
 }
 
-function renderTaskFeedback(qnum, task, studentSql, grade, pointsEarned){
+// Builds the actual sql-feedback-pane DOM node from its raw ingredients -
+// shared by renderTaskFeedback (a fresh grade, just computed) and
+// renderStoredTaskFeedback (a past submission's saved answer, restored by
+// restorePriorAttempt) so a subsequent attempt shows the identical pane the
+// student saw the moment they originally submitted, not a lookalike.
+function buildSqlFeedbackPane(studioId, className, headerText, steps, errorMessage, summaryText, startOpen){
   const {div, details, summary, ol, li} = van.tags
+
+  // Every description of how the grade was reached lives in "How this was
+  // scored" now, not scattered across the pane - the mechanical trace
+  // (steps, plain professor-authored strings - never the answer key's SQL
+  // text or anything student-supplied, so plain text children are fine)
+  // followed by the raw database error (if the query failed to run) and
+  // finally the one-sentence human takeaway, in that order since that's the
+  // order a student would actually want to read them: what ran, why it
+  // failed (if it did), then what it means for their score.
+  const stepItems = steps.map(step => li(step))
+  if(errorMessage){ stepItems.push(li("Database error: " + errorMessage)) }
+  if(summaryText){ stepItems.push(li({innerHTML: summaryText})) }
+
+  // The header IS the disclosure control now (summary.sql-feedback-header,
+  // arrow drawn by CSS via ::after) - no separate "How this was scored"
+  // label.
+  return div({class: "sql-feedback-pane " + className, "data-studio-id": studioId},
+    details({class: "sql-feedback-steps", open: startOpen},
+      summary({class: "sql-feedback-header"}, headerText),
+      div({class: "sql-feedback-body"}, ol(...stepItems))
+    )
+  )
+}
+
+function renderTaskFeedback(qnum, task, studentSql, grade, pointsEarned){
   const studioId = globals.assessment.id + "-" + qnum
-  // Can't select on data-studio-id here - pglite's own createQueryStudio()
-  // reads that attribute during init and deletes it from the DOM right
-  // after (see delete root.dataset.studioId in embed-entry.js), so by the
-  // time grading runs it's already gone for every studio. window.pgliteStudios
-  // is built in the same DOM order as these .query-studio divs (see
-  // getDocument()/putDocument() above), so index by qnum - 1 instead, same
-  // as everywhere else in this file that maps a task to its studio.
+  // window.pgliteStudios is built in the same DOM order as these
+  // .query-studio divs (see getDocument()/putDocument() above), so index by
+  // qnum - 1 instead of selecting on data-studio-id, same as everywhere else
+  // in this file that maps a task to its studio.
   const studioEl = document.querySelectorAll("div.query-studio")[qnum - 1]
   if(!studioEl){ return }
 
@@ -341,31 +575,35 @@ function renderTaskFeedback(qnum, task, studentSql, grade, pointsEarned){
 
   const { className, label, percent, summary: summaryText } = feedbackForGrade(studentSql, grade)
   const headerText = label + " — Earned " + pointsEarned + " of " + task.points + " points" + (percent != null ? " (" + percent + "%)" : "")
-
-  // Every description of how the grade was reached lives in "How this was
-  // scored" now, not scattered across the pane - the mechanical trace
-  // (grade.path, plain professor-authored strings - never the answer key's
-  // SQL text or anything student-supplied, so plain text children are fine)
-  // followed by the raw database error (if the query failed to run) and
-  // finally the one-sentence human takeaway, in that order since that's the
-  // order a student would actually want to read them: what ran, why it
-  // failed (if it did), then what it means for their score.
   const steps = Array.isArray(grade.path) ? grade.path.slice() : []
-  const stepItems = steps.map(step => li(step))
-  if(grade.error_message){ stepItems.push(li("Database error: " + grade.error_message)) }
-  if(summaryText){ stepItems.push(li({innerHTML: summaryText})) }
 
-  // The header IS the disclosure control now (summary.sql-feedback-header,
-  // arrow drawn by CSS via ::after) - no separate "How this was scored"
-  // label. Full credit starts collapsed since there's nothing a student
-  // needs to dig into; anything less than full credit starts open since
-  // that detail is the whole point.
-  const pane = div({class: "sql-feedback-pane " + className, "data-studio-id": studioId},
-    details({class: "sql-feedback-steps", open: !grade.full_credit},
-      summary({class: "sql-feedback-header"}, headerText),
-      div({class: "sql-feedback-body"}, ol(...stepItems))
-    )
-  )
+  // Full credit starts collapsed since there's nothing a student needs to
+  // dig into; anything less than full credit starts open since that detail
+  // is the whole point.
+  const pane = buildSqlFeedbackPane(studioId, className, headerText, steps, grade.error_message, summaryText, !grade.full_credit)
+  studioEl.insertAdjacentElement("afterend", pane)
+}
+
+// Restores one answer from a past submission (see restorePriorAttempt) into
+// the same pane shape renderTaskFeedback builds for a fresh grade - `answer`
+// already carries everything needed (see sqlSubmissionState), so this is
+// just header text plus a straight pass-through to buildSqlFeedbackPane.
+function renderStoredTaskFeedback(answer){
+  const qnum = answer.index + 1
+  const studioId = globals.assessment.id + "-" + qnum
+  const studioEl = document.querySelectorAll("div.query-studio")[answer.index]
+  if(!studioEl){ return }
+
+  const existing = studioEl.parentElement && studioEl.parentElement.querySelector('div.sql-feedback-pane[data-studio-id="' + studioId + '"]')
+  if(existing){ existing.remove() }
+
+  const headerText = "Prior attempt: " + answer.label + " — Earned " + answer.pointsEarned + " of " + answer.points + " points" + (answer.percent != null ? " (" + answer.percent + "%)" : "")
+  const steps = Array.isArray(answer.steps) ? answer.steps : []
+
+  // Reviewing a prior attempt: start every pane collapsed regardless of
+  // credit, so the page reads as a summary the student can drill into
+  // rather than an already-exploded wall of past feedback.
+  const pane = buildSqlFeedbackPane(studioId, answer.credit, headerText, steps, answer.errorMessage, answer.feedback, false)
   studioEl.insertAdjacentElement("afterend", pane)
 }
 
@@ -378,16 +616,25 @@ function computeReportTotals(report){
 }
 
 function renderAssessmentScoreSummary(report, totalEarned, totalPossible){
-  const {div} = van.tags
   const pct = totalPossible ? Math.round((totalEarned / totalPossible) * 10000) / 100 : 0
+  renderScoreSummary(`Total Score: ${totalEarned} / ${totalPossible} (${pct}%)`)
+}
 
+// Used by both a freshly-graded attempt and a restored past attempt (see
+// restorePriorAttempt, which calls renderAssessmentScoreSummary directly with
+// the saved state's correct/total) so there's only one place that owns the
+// summary's placement/replace-on-rerun behavior, and a restored attempt shows
+// the exact same "Total Score" text the student saw originally.
+function renderScoreSummary(text){
+  const {div} = van.tags
   const bodyTag = document.querySelector("div.post-body")
   const existing = bodyTag.querySelector("div.assessment-score-summary")
   if(existing){ existing.remove() }
 
-  const summary = div({class: "assessment-score-summary"}, `Total Score: ${totalEarned} / ${totalPossible} (${pct}%)`)
+  const summary = div({class: "assessment-score-summary"}, text)
   const toolbar = bodyTag.querySelector("div.assessment-toolbar")
   if(toolbar){ toolbar.insertAdjacentElement("beforebegin", summary) }else{ bodyTag.appendChild(summary) }
+  return summary
 }
 
 

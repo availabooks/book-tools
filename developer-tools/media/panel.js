@@ -275,7 +275,7 @@ function App() {
     section(
       { class: "card" },
       h2("Build"),
-      p({ class: "choice-hint" }, "Runs npm install and npx vsce package in the extension's folder."),
+      p({ class: "choice-hint" }, "Runs npm install and npx vsce package, then installs the .vsix."),
       div(
         { class: "top-actions" },
         ghostButton(

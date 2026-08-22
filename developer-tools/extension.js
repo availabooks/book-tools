@@ -133,13 +133,27 @@ async function runPublishCommand(obfuscate) {
 }
 
 /**
+ * Installs a packaged .vsix via VS Code's own install command — works
+ * whether this is running in VS Code or a fork like Cursor, with no
+ * dependency on a `code`/`cursor` CLI being on PATH.
+ * @param {string} vsixPath
+ * @param {(text: string) => void} runLog
+ */
+async function installVsix(vsixPath, runLog) {
+  runLog(`Installing ${vsixPath}`);
+  await vscode.commands.executeCommand("workbench.extensions.installExtension", vscode.Uri.file(vsixPath));
+  runLog("Installed. Reload the window if the extension was already active.");
+}
+
+/**
  * Shared flow behind both "Build .vsix" Command Palette commands.
  * @param {'developer'|'author'} target
  */
 async function runBuildCommand(target) {
   await withRepoRoot(async (repoRoot) => {
     await runWithProgress(`Building ${target} extension…`, async () => {
-      await buildExtensionVsix(repoRoot, target, log);
+      const vsixPath = await buildExtensionVsix(repoRoot, target, log);
+      await installVsix(vsixPath, log);
     });
   });
 }
@@ -363,6 +377,7 @@ class DeveloperToolsController {
     this.setStatus(description, true);
 
     buildExtensionVsix(repoRoot, target, (text) => this.log(text))
+      .then((vsixPath) => installVsix(vsixPath, (text) => this.log(text)))
       .catch((error) => {
         this.log(`\nError: ${error.message || error}`);
         vscode.window.showErrorMessage(String(error.message || error));

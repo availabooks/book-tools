@@ -1,19 +1,23 @@
 
 
-function initializeAssignments() {
+async function initializeAssignments() {
   addCss()
 
   // check to see if we have an id param, if so load that assessment
   const urlParams = new URLSearchParams(window.location.search);
 
   if(urlParams.has('id')){
+    // A "Begin Assessment" link can land here as the very first script on the
+    // page, before system.js has defined `globals` - wait for it rather than
+    // assuming it's already there (see waitForGlobals below).
+    await waitForGlobals()
     globals.assessment.id = urlParams.get('id')
     getAssessmentJson(urlParams.get('id'))
     return
   }
 
 
-  const {button, div, details, summary} = van.tags
+  const {a, div, details, summary} = van.tags
   console.log("i'm initializing!")
   for(const el of document.querySelectorAll("div.assessment-sql")){
     const data = JSON.parse(el.innerText)
@@ -24,7 +28,7 @@ function initializeAssignments() {
       div({class:"assignment-pane", "data-assessment-id": data.assessment},
         details({class:"assignment-details"},
           summary({class:"assignment-header"}, data.name),
-          div({class:"assignment-body"}, button({class:"assignment-begin", onclick: () => startAssessment(data)},"Begin Assessment"))
+          div({class:"assignment-body"}, a({target: "_blank",class:"assignment-begin", href: assessmentHref(data.assessment)},"Begin Assessment"))
         )
       )
     )
@@ -114,11 +118,18 @@ function renderUserSubmissions(data){
     const body = pane && pane.querySelector('div.assignment-body')
     if(!body){ continue }
 
-    const beginButton = body.querySelector('button.assignment-begin')
-    if(beginButton && subs.length){ beginButton.textContent = "Try Again" }
-
     // Most recent attempt first.
     subs.sort((a, b) => (parseSubmittedAt(b.submittedAt) ?? 0) - (parseSubmittedAt(a.submittedAt) ?? 0))
+
+    const beginButton = body.querySelector('a.assignment-begin')
+    if(beginButton && subs.length){
+      beginButton.textContent = "Try Again"
+      // sql.js reads this back off the URL and fetches /api/submissions/item
+      // itself (same endpoint submissionRow's fetch below uses) to prefill the
+      // student's prior SQL and feedback - no attempt-number lookup needed.
+      beginButton.href = assessmentHref(assessmentId, subs[0].key)
+    }
+
     body.appendChild(div({class:"assignment-submissions"}, ...subs.map(submissionRow)))
   }
 }
@@ -146,7 +157,7 @@ function submissionRow(sub){
   const scoreLabel = typeof sub.score === "number" ? `${Math.round(sub.score * 100)}%` : "Score unavailable"
 
   const body = div({class:"submission-body"})
-  const row = details({class:"submission-details"},
+  const row = details({class:"submission-details", "data-key": sub.key},
     summary({class:"submission-header"}, `${dateLabel} — ${scoreLabel}`),
     body
   )
@@ -155,11 +166,100 @@ function submissionRow(sub){
   row.addEventListener("toggle", () => {
     if(!row.open || loaded){ return }
     loaded = true
-    // TODO: replace with the real submission-detail fetch/render.
     body.textContent = "getting submission detail"
+
+    const options={
+      credentials: "include",
+      headers: {
+        Accept: "application/json",
+        "X-Course-Id": sessionStorage.getItem("availabooks-course-id"),
+      },
+    }
+    fetch(`https://app.availabooks.com/api/submissions/item?key=${encodeURIComponent(sub.key)}`, options)
+      .then(response => {
+        if (!response.ok) {
+          throw new Error(`HTTP error! Status: ${response.status}`);
+        }
+        return response.json();
+      })
+      .then(data => {
+        renderSubmissionDetail(body, data)
+      })
+      .catch(error => {
+        console.error('Error fetching submission detail:', error);
+        body.textContent = "Error loading submission detail"
+      });
   })
 
   return row
+}
+
+// Renders the /api/submissions/item payload for one attempt. `state` is
+// whatever shape the render engine that graded this attempt saved
+// (sql.js's sqlSubmissionState() or a-quiz.js's buildState()-equivalent) -
+// switch on state.type and fall back to raw JSON for anything else so a
+// new/unrecognized assessment type never shows a blank pane.
+function renderSubmissionDetail(body, data){
+  const {div} = van.tags
+  body.replaceChildren()
+
+  // /api/submissions/item nests the render engine's saved state under
+  // `submission.state` ({kind, assessmentId, submittedAt, key, submission:
+  // {score, state}}), not at the top level.
+  const state = data && data.submission && data.submission.state
+  const answers = Array.isArray(state?.answers) ? state.answers : null
+  if(!answers){
+    body.appendChild(div({class:"submission-answer"}, JSON.stringify(data, null, 2)))
+    return
+  }
+
+  const renderAnswer = state.type === "sql" ? renderSqlAnswer
+    : state.type === "a-quiz" ? renderQuizAnswer
+    : renderUnknownAnswer
+
+  if(typeof state.correct === "number" && typeof state.total === "number"){
+    body.appendChild(div({class:"submission-detail-summary"}, `${state.correct} / ${state.total} correct`))
+  }
+  body.appendChild(div({class:"submission-answers"}, ...answers.map(renderAnswer)))
+}
+
+function renderSqlAnswer(answer){
+  const {div, details, summary, pre, code} = van.tags
+  const header = `Q${answer.index + 1}: ${answer.label} — ${answer.pointsEarned} / ${answer.points} points`
+    + (answer.percent != null ? ` (${answer.percent}%)` : "")
+
+  const children = [
+    div({class:"submission-answer-header"}, header),
+    div({class:"submission-answer-prompt"}, answer.prompt),
+  ]
+  if(answer.feedback){ children.push(div({class:"submission-answer-feedback", innerHTML: answer.feedback})) }
+  if(answer.studentSql){
+    children.push(
+      details({class:"submission-answer-sql"},
+        summary({}, "Your SQL"),
+        pre(code(answer.studentSql))
+      )
+    )
+  }
+  return div({class:`submission-answer ${answer.credit || ""}`}, ...children)
+}
+
+function renderQuizAnswer(answer){
+  const {div} = van.tags
+  const children = [
+    div({class:"submission-answer-header"}, `Q${answer.index + 1}: ${answer.correct ? "Correct" : "Incorrect"}`),
+    div({class:"submission-answer-prompt"}, answer.prompt),
+    div({class:"submission-answer-selection"}, `Your answer: ${answer.selectedKey ?? "(none)"}`),
+  ]
+  if(!answer.correct && answer.correctKey != null){
+    children.push(div({class:"submission-answer-selection"}, `Correct answer: ${answer.correctKey}`))
+  }
+  return div({class:`submission-answer ${answer.correct ? "full-credit" : "no-credit"}`}, ...children)
+}
+
+function renderUnknownAnswer(answer){
+  const {div} = van.tags
+  return div({class:"submission-answer"}, JSON.stringify(answer, null, 2))
 }
 
 // Same collapsible summary/button pattern sql.js's sql-feedback-pane uses,
@@ -207,8 +307,9 @@ function addCss(){
       flex-direction: column;
       gap: 0.75rem;
     }
-    button.assignment-begin {
+    a.assignment-begin {
       align-self: flex-end;
+      display: inline-block;
       background: #001b88;
       color: #fff;
       border: none;
@@ -216,10 +317,11 @@ function addCss(){
       padding: 0.45rem 1rem;
       font-weight: 600;
       font-size: 0.9rem;
+      text-decoration: none;
       cursor: pointer;
       transition: background 0.15s ease;
     }
-    button.assignment-begin:hover {
+    a.assignment-begin:hover {
       background: #125ea8;
     }
     div.assignment-submissions {
@@ -265,17 +367,63 @@ function addCss(){
       padding: 0.4rem 0.6rem;
       font-size: 0.9rem;
     }
+    div.submission-detail-summary {
+      font-weight: 600;
+      margin-bottom: 0.5rem;
+    }
+    div.submission-answers {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+    div.submission-answer {
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      padding: 0.4rem 0.6rem;
+    }
+    div.submission-answer.full-credit { border-color: #a5d6a7; background: #e8f5e9; }
+    div.submission-answer.partial-credit { border-color: #e0c04a; background: #fff8e1; }
+    div.submission-answer.no-credit { border-color: #ef9a9a; background: #ffebee; }
+    div.submission-answer-header {
+      font-weight: 600;
+      margin-bottom: 0.25rem;
+    }
+    div.submission-answer.full-credit div.submission-answer-header { color: #2e7d32; }
+    div.submission-answer.partial-credit div.submission-answer-header { color: #b8860b; }
+    div.submission-answer.no-credit div.submission-answer-header { color: #c62828; }
+    div.submission-answer-prompt {
+      margin-bottom: 0.25rem;
+    }
+    div.submission-answer-feedback {
+      font-style: italic;
+    }
+    div.submission-answer-sql pre {
+      margin: 0.25rem 0 0;
+      padding: 0.4rem;
+      background: #f5f5f5;
+      border-radius: 4px;
+      overflow-x: auto;
+    }
   `)
 }
 
-function startAssessment(data){
-  console.log("data--:", data)
-  window.history.pushState({}, "", location.origin + location.pathname + location.search + (location.search===""?"?":"&") + "id=" + data.assessment )
-  window.addEventListener("popstate", () => {window.location.reload()})
-  globals.assessment.id=data.assessment
-  console.log("getting", data.assessment)
-  getAssessmentJson(data.assessment) 
-
+// Builds the href for a "Begin Assessment"/"Try Again" link: the current
+// page's URL with its "id" query param set to this assignment's id, and (for
+// "Try Again") "priorKey" set to the most recent submission's key so the
+// render engine (e.g. sql.js) can fetch that submission's detail straight
+// from /api/submissions/item and prefill the student's prior work. A plain
+// link (rather than a JS-driven navigation) means the browser handles the
+// actual page load, and initializeAssignments' urlParams.has('id') branch
+// takes it from there.
+function assessmentHref(assessmentId, priorKey){
+  const url = new URL(location.href)
+  url.searchParams.set("id", assessmentId)
+  if(priorKey != null){
+    url.searchParams.set("priorKey", priorKey)
+  }else{
+    url.searchParams.delete("priorKey")
+  }
+  return url.toString()
 }
 
 function getAssessmentJson(id){
@@ -284,7 +432,7 @@ function getAssessmentJson(id){
   // Assessment posts now live on the current book's own blog (same as the
   // "book"/"toc" posts initialize() reads), not the separate assessments blog.
     if(location.hostname.startsWith("local.availabooks.com")){
-      fetch('../assessments/' + id + '.json')
+      fetch("/books/" + location.pathname.split("/").slice(2,3).join("/") + "/assessments/" + id + ".json")
         .then(response => {
           return response.text();
         })
@@ -311,10 +459,19 @@ async function gotAssessment(x){
   console.log("assessment", globals.assessment)
   // clear the current body
   document.querySelector("div.post-body").replaceChildren()
-  // get the engine to render this assessment
-  const codeUrl = `${globals.systemUrl}/feeds/posts/default/-/${globals.systemVersion}/${globals.assessment.data.assessmentType}?alt=json-in-script&max-results=1&callback=loadCode`
-  console.log(codeUrl)
-  loadCrossOrigin(codeUrl);
+  // get the engine to render this assessment - same local-dev vs. production
+  // branch as getAssessmentJson above (and dev.js's getSystemModule): local
+  // dev reads the render engine's own file straight off disk instead of
+  // round-tripping through the blog.
+  if(location.hostname.startsWith("local.availabooks.com")){
+    fetch(`${location.origin}/tools/api/${globals.assessment.data.assessmentType}.js`)
+      .then(response => response.text())
+      .then(code => injectJs(code))
+  }else{
+    const codeUrl = `${globals.systemUrl}/feeds/posts/default/-/${globals.systemVersion}/${globals.assessment.data.assessmentType}?alt=json-in-script&max-results=1&callback=loadCode`
+    console.log(codeUrl)
+    loadCrossOrigin(codeUrl);
+  }
 
 
 }
@@ -461,7 +618,13 @@ async function encryptTaskKeys(data, assessmentId){
   }
 }
 
+// task.key is only ever re-encrypted (see encryptTaskKeys) when the assessment doc
+// came through decryptAssessmentDoc. Local/dev testing loads assessment JSON straight
+// from disk (see gotAssessment's typeof x === "string" branch in this file) and never
+// calls encryptTaskKeys, so task.key there is still the plaintext answer key from the
+// JSON file - pass it through as-is rather than trying to decrypt it as a compact JWE.
 async function decryptTaskKey(task, assessmentId){
+  if(typeof task.key !== "string"){ return task.key }
   return decryptTaskSecret(task.key, assessmentId)
 }
 

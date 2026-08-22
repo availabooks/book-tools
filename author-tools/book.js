@@ -14,6 +14,17 @@ function isBookFolder(dir) {
 }
 
 /**
+ * Display label for a book folder: its config.json title, falling back to
+ * the folder name when there's no title (or no readable config.json).
+ * @param {string} dir - Absolute path to a book folder.
+ * @param {string} folderName - That folder's own basename, used as a fallback.
+ */
+function bookLabel(dir, folderName) {
+  const config = readConfig(dir);
+  return (config && config.title) || folderName;
+}
+
+/**
  * Book folders directly inside dir (its immediate subdirectories).
  * @param {string} dir - Absolute directory path.
  */
@@ -28,7 +39,7 @@ function booksDirectlyIn(dir) {
   for (const name of names.sort()) {
     const bookPath = path.join(dir, name);
     if (isBookFolder(bookPath)) {
-      books.push({ label: name, path: bookPath });
+      books.push({ label: bookLabel(bookPath, name), path: bookPath });
     }
   }
   return books;
@@ -42,7 +53,8 @@ function booksDirectlyIn(dir) {
  */
 function booksInWorkspaceFolder(workspaceFolderPath) {
   if (isBookFolder(workspaceFolderPath)) {
-    return [{ label: path.basename(workspaceFolderPath), path: workspaceFolderPath }];
+    const name = path.basename(workspaceFolderPath);
+    return [{ label: bookLabel(workspaceFolderPath, name), path: workspaceFolderPath }];
   }
   return [
     ...booksDirectlyIn(workspaceFolderPath),

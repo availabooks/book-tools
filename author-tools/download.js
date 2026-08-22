@@ -24,17 +24,18 @@ async function saveOnePage(bookDir, url) {
 }
 
 /**
- * Resolves the live page URL for a chapter, found by its Blogger labels.
- * Filters on both the chapter number and the 'chapter' label together —
- * a book can have more than one post labeled with just the chapter number
- * (e.g. an assessment post reuses '1' alongside 'assessment'), so the
- * chapter-number label alone is ambiguous. Returns null when no post
- * carries both labels.
+ * Resolves the live page URL for a labeled Blogger post. Optionally filters
+ * on a second label too — a book can have more than one post reusing a bare
+ * chapter-number label (e.g. an assessment post reuses '1' alongside
+ * 'assessment'), so the chapter-number label alone is ambiguous. Returns
+ * null when no post carries the required label(s).
  * @param {object} config - Parsed config.json.
- * @param {string} chapter - Chapter number label, e.g. '1'.
+ * @param {string} label - Primary Blogger label, e.g. '1' or 'toc'.
+ * @param {string} [extraLabel] - A second label the post must also carry, e.g. 'chapter'.
  */
-async function resolveChapterUrl(config, chapter) {
-  const labelUrl = `http://${config.blogUrl}/feeds/posts/default/-/${chapter}/chapter?alt=json&max-results=1`;
+async function resolvePostUrl(config, label, extraLabel) {
+  const labelPath = extraLabel ? `${label}/${extraLabel}` : label;
+  const labelUrl = `http://${config.blogUrl}/feeds/posts/default/-/${labelPath}?alt=json&max-results=1`;
   const response = await fetch(labelUrl);
   if (!response.ok) {
     throw new Error(`Fetching ${labelUrl} failed: ${response.status} ${response.statusText}`);
@@ -46,6 +47,16 @@ async function resolveChapterUrl(config, chapter) {
   }
   const altLink = entries[0].link.find((link) => link.rel === "alternate");
   return altLink ? altLink.href : null;
+}
+
+/**
+ * Resolves the live page URL for a chapter (see resolvePostUrl) — requires
+ * both the chapter number and the 'chapter' label together.
+ * @param {object} config - Parsed config.json.
+ * @param {string} chapter - Chapter number label, e.g. '1'.
+ */
+async function resolveChapterUrl(config, chapter) {
+  return resolvePostUrl(config, chapter, "chapter");
 }
 
 /**

@@ -2,9 +2,7 @@ import van from "./van.js";
 import { Icon } from "./icons.js";
 
 const vscode = acquireVsCodeApi();
-const { button, div, h2, header, input, label, option, p, pre, section, select, span, strong } = van.tags;
-
-/** @typedef {"choose" | "download" | "preview" | "publish"} WizardStep */
+const { button, details, div, h2, header, input, label, option, p, pre, section, select, span, strong, summary } = van.tags;
 
 /** @typedef {"none" | "one" | "many"} ItemNeed */
 
@@ -35,6 +33,7 @@ const TASKS = [
     hint: "Push chapters or assignments live — confirm when asked",
     icon: "upload",
     tone: "publish",
+    live: true,
   },
   {
     id: "editAssessment",
@@ -77,7 +76,7 @@ const TASK_MODES = {
       label: "Preview selected chapters",
       hint: "Build a local preview",
       icon: "eye",
-      runLabel: "Preview chapters",
+      runLabel: "Publish Locally",
       chapters: "many",
     },
   ],
@@ -103,10 +102,27 @@ const TASK_MODES = {
   ],
 };
 
+/** Item pickers each wizard task needs, in display order. */
+const TASK_PICKERS = {
+  download: ["chapters"],
+  preview: ["chapters"],
+  publish: ["chapters", "assessments"],
+};
+
 const DEFAULT_MODE = {
   download: "downloadTemplate",
   preview: "previewSelected",
   publish: "publishSelected",
+};
+
+/**
+ * Tasks that aren't a wizard at all — clicking them just asks the extension
+ * to do something directly (open an editor tab, launch Live Server, ...) —
+ * keyed by task id, valued by the message type to send.
+ */
+const LAUNCHER_TASKS = {
+  editAssessment: "editAssessment",
+  openTocLiveServer: "openTocLiveServer",
 };
 
 const error = van.state("");
@@ -120,10 +136,12 @@ const info = van.state("");
 const running = van.state(false);
 const statusText = van.state("Idle");
 const logText = van.state("");
-const step = van.state(/** @type {WizardStep} */ ("choose"));
-const taskMode = van.state("");
-const refreshing = van.state(false);
-let refreshSpinTimer;
+const expandedTasks = van.state(new Set());
+
+/** Currently selected sub-mode id for each wizard task, keyed by task id. */
+const taskModeState = Object.fromEntries(
+  Object.keys(TASK_MODES).map((id) => [id, van.state(DEFAULT_MODE[id])]),
+);
 
 /**
  * Keeps Pico's color scheme in sync with the VS Code theme.
@@ -134,47 +152,48 @@ function syncTheme() {
 }
 
 /**
- * Mode definition for the current wizard step.
+ * Mode definition currently selected for a wizard task.
+ * @param {string} taskId - Task id, e.g. 'publish'.
  */
-function currentSpec() {
-  const modes = TASK_MODES[step.val];
+function specFor(taskId) {
+  const modes = TASK_MODES[taskId];
   if (!modes) {
     return undefined;
   }
-  return modes.find((mode) => mode.id === taskMode.val) || modes[0];
+  return modes.find((mode) => mode.id === taskModeState[taskId].val) || modes[0];
 }
 
 /**
- * Whether the current mode has a valid chapter selection.
- * @param {TaskMode} [spec] - Mode to check; defaults to the current one.
+ * Whether a mode has a valid item selection to run.
+ * @param {TaskMode} [spec] - Mode to check.
  */
 function canRun(spec) {
-  const mode = spec || currentSpec();
-  if (!mode) {
+  if (!spec) {
     return false;
   }
-  if (mode.chapters === "one") {
+  if (spec.chapters === "one") {
     return checkedChapters.val.size === 1;
   }
-  if (mode.chapters === "many") {
+  if (spec.chapters === "many") {
     return checkedChapters.val.size > 0;
   }
-  if (mode.assessments === "one") {
+  if (spec.assessments === "one") {
     return checkedAssessments.val.size === 1;
   }
-  if (mode.assessments === "many") {
+  if (spec.assessments === "many") {
     return checkedAssessments.val.size > 0;
   }
   return true;
 }
 
 /**
- * Switches the sub-mode and trims chapter selection to one item when required.
+ * Switches a task's sub-mode and trims chapter selection to one item when required.
+ * @param {string} taskId - Task the mode belongs to.
  * @param {string} id - Action id for the selected mode.
  */
-function setTaskMode(id) {
-  taskMode.val = id;
-  const spec = currentSpec();
+function setTaskMode(taskId, id) {
+  taskModeState[taskId].val = id;
+  const spec = specFor(taskId);
   if (spec && spec.chapters === "one" && checkedChapters.val.size > 1) {
     const [first] = checkedChapters.val;
     checkedChapters.val = new Set([first]);
@@ -182,31 +201,22 @@ function setTaskMode(id) {
 }
 
 /**
- * Tasks that aren't a wizard step at all — clicking them just asks the
- * extension to do something directly (open an editor tab, launch Live
- * Server, ...) — keyed by task id, valued by the message type to send.
+ * Opens or closes a wizard task's details, clearing stale output the first
+ * time it's opened (so old output doesn't linger when switching tools).
+ * @param {string} taskId - Task to toggle.
  */
-const LAUNCHER_TASKS = {
-  editAssessment: "editAssessment",
-  openTocLiveServer: "openTocLiveServer",
-};
-
-/**
- * Opens a wizard task, with a default sub-mode for chapter tools. Launcher
- * tasks (see LAUNCHER_TASKS) stay on "choose" instead of navigating.
- * @param {WizardStep} id - Task to open.
- */
-function chooseTask(id) {
-  if (LAUNCHER_TASKS[id]) {
-    vscode.postMessage({ type: LAUNCHER_TASKS[id] });
-    return;
+function toggleTask(taskId) {
+  const next = new Set(expandedTasks.val);
+  if (next.has(taskId)) {
+    next.delete(taskId);
+  } else {
+    next.add(taskId);
+    if (!running.val) {
+      logText.val = "";
+      statusText.val = "Idle";
+    }
   }
-  step.val = id;
-  taskMode.val = DEFAULT_MODE[id] || "";
-  if (!running.val) {
-    logText.val = "";
-    statusText.val = "Idle";
-  }
+  expandedTasks.val = next;
 }
 
 /**
@@ -235,21 +245,6 @@ function runButton(action, text, icon, isReady) {
     disabled: () => running.val || (isReady ? !isReady() : false),
     onclick: () => runAction(action),
   }, Icon(icon), text);
-}
-
-/**
- * Reloads books and chapters, spinning the refresh icon briefly as feedback.
- */
-function refreshBooks() {
-  vscode.postMessage({ type: "refresh" });
-  refreshing.val = false;
-  requestAnimationFrame(() => {
-    refreshing.val = true;
-    clearTimeout(refreshSpinTimer);
-    refreshSpinTimer = setTimeout(() => {
-      refreshing.val = false;
-    }, 700);
-  });
 }
 
 /**
@@ -322,18 +317,6 @@ function appendLog(text, clear) {
 }
 
 /**
- * Returns to the task picker, clearing output once the current run finishes.
- */
-function goBack() {
-  step.val = "choose";
-  taskMode.val = "";
-  if (!running.val) {
-    logText.val = "";
-    statusText.val = "Idle";
-  }
-}
-
-/**
  * Book dropdown rebuilt when the book list or selection changes.
  */
 function BookSelect() {
@@ -353,30 +336,18 @@ function BookSelect() {
 }
 
 /**
- * Back button plus the current task title.
- * @param {string} title - Task heading.
- * @param {string} icon - Title icon name.
- */
-function StepBar(title, icon) {
-  return div(
-    { class: "step-bar" },
-    ghostButton("", goBack, { icon: "arrow-left", title: "Back" }),
-    h2(Icon(icon), title),
-  );
-}
-
-/**
- * One radio option for a sub-mode.
+ * One radio option for a task's sub-mode.
  * @param {TaskMode} mode
+ * @param {string} taskId - Task the mode belongs to.
  */
-function ModeOption(mode) {
+function ModeOption(mode, taskId) {
   return label(
     { class: "mode-option" },
     input({
       type: "radio",
-      name: "task-mode",
-      checked: () => taskMode.val === mode.id,
-      onchange: () => setTaskMode(mode.id),
+      name: `task-mode-${taskId}`,
+      checked: () => taskModeState[taskId].val === mode.id,
+      onchange: () => setTaskMode(taskId, mode.id),
     }),
     span(
       { class: "choice-copy" },
@@ -389,14 +360,15 @@ function ModeOption(mode) {
 /**
  * Sub-mode radios for a task (download / preview / publish), grouped under a
  * label (e.g. "Chapters" / "Assignments") when the modes declare one.
- * @param {TaskMode[]} modes - Modes for the current task.
+ * @param {TaskMode[]} modes - Modes for the task.
+ * @param {string} taskId - Task the modes belong to.
  */
-function ModePicker(modes) {
+function ModePicker(modes, taskId) {
   if (modes.length < 2) {
     return undefined;
   }
   if (!modes.some((mode) => mode.group)) {
-    return div({ class: "mode-list" }, ...modes.map((mode) => ModeOption(mode)));
+    return div({ class: "mode-list" }, ...modes.map((mode) => ModeOption(mode, taskId)));
   }
 
   const groups = [];
@@ -417,7 +389,7 @@ function ModePicker(modes) {
       div(
         { class: "mode-group" },
         group.name ? div({ class: "mode-group-label" }, group.name) : undefined,
-        div({ class: "mode-list" }, ...group.modes.map((mode) => ModeOption(mode))),
+        div({ class: "mode-list" }, ...group.modes.map((mode) => ModeOption(mode, taskId))),
       ),
     ),
   );
@@ -483,11 +455,14 @@ function ChapterSelectToggle() {
 }
 
 /**
- * Chapter list as radios (exactly one) or checkboxes (one or more).
+ * Chapter list as radios (exactly one) or checkboxes (one or more), for the
+ * given task's currently selected mode. Self-hides when that mode doesn't
+ * need a chapter selection.
+ * @param {string} taskId - Task this picker belongs to.
  */
-function ChapterPicker() {
+function ChapterPicker(taskId) {
   return () => {
-    const spec = currentSpec();
+    const spec = specFor(taskId);
     if (!spec || !spec.chapters || spec.chapters === "none") {
       return div({ hidden: true });
     }
@@ -500,7 +475,7 @@ function ChapterPicker() {
         single ? undefined : ChapterSelectToggle(),
       ),
       div(
-        { class: "checklist" },
+        { class: "checklist chapter-grid" },
         chapters.val.length === 0
           ? p({ class: "choice-hint" }, "No numbered chapter files in this book.")
           : chapters.val.map((item) => label(chapterInput(item, single), item)),
@@ -560,11 +535,12 @@ function AssessmentSelectToggle() {
 }
 
 /**
- * Assessment file checklist for the current mode.
+ * Assessment file checklist for the given task's currently selected mode.
+ * @param {string} taskId - Task this picker belongs to.
  */
-function AssessmentPicker() {
+function AssessmentPicker(taskId) {
   return () => {
-    const spec = currentSpec();
+    const spec = specFor(taskId);
     if (!spec || !spec.assessments || spec.assessments === "none") {
       return div({ hidden: true });
     }
@@ -586,11 +562,12 @@ function AssessmentPicker() {
 }
 
 /**
- * Run control for the selected sub-mode.
+ * Run control for a task's currently selected sub-mode.
+ * @param {string} taskId - Task this button belongs to.
  */
-function ModeRunButton() {
+function ModeRunButton(taskId) {
   return () => {
-    const spec = currentSpec();
+    const spec = specFor(taskId);
     if (!spec) {
       return div({ hidden: true });
     }
@@ -599,84 +576,90 @@ function ModeRunButton() {
 }
 
 /**
- * First wizard step: pick a task.
+ * One picker component for a named item kind.
+ * @param {"chapters" | "assessments"} name
+ * @param {string} taskId - Task this picker belongs to.
  */
-function ChooseStep() {
-  return section(
-    { class: "card choose" },
-    h2({ class: "choose-title" }, "What do you want to do?"),
-    div(
-      { class: "choice-list" },
-      ...TASKS.map((task, index) =>
-        button({
-          type: "button",
-          class: `choice tone-${task.tone}`,
-          onclick: () => chooseTask(/** @type {WizardStep} */ (task.id)),
-        },
-        span({ class: "choice-icon" }, Icon(task.icon)),
-        span(
-          { class: "choice-copy" },
-          strong(`${index + 1}. ${task.label}`),
-          span({ class: "choice-hint" }, task.hint),
-        ),
-        Icon("chevron-right", "choice-chevron"),
-        ),
-      ),
-    ),
-  );
+function pickerFor(name, taskId) {
+  return name === "chapters" ? ChapterPicker(taskId) : AssessmentPicker(taskId);
 }
 
 /**
- * Download, preview, or publish step: mode, an item picker when needed, one
- * run button. Each picker self-hides when the current mode doesn't need it,
- * so a step can list more than one (e.g. publish needs both a chapter picker
- * and an assignment picker, depending on which mode is selected).
- * @param {string} title - Task heading.
- * @param {string} icon - Title icon name.
- * @param {boolean} live - Whether to mark the actions as posting live.
- * @param {TaskMode[]} modes - Sub-modes for this task.
- * @param {(() => Node)[]} pickers - Item pickers available to this task's modes.
+ * A wizard task rendered as a collapsible <details>: the summary is always
+ * visible (icon, label, hint); expanding it reveals the mode picker, item
+ * picker(s), and run button in place — no page navigation.
+ * @param {{ id: string, label: string, hint: string, icon: string, tone: string, live?: boolean }} task
  */
-function TaskStep(title, icon, live, modes, pickers) {
-  return div(
-    { class: "step" },
-    StepBar(title, icon),
-    section(
-      { class: live ? "card live task-card" : "card task-card" },
-      live
+function WizardTaskDetails(task) {
+  const modes = TASK_MODES[task.id] || [];
+  const pickers = TASK_PICKERS[task.id] || [];
+  return details(
+    {
+      class: `task tone-${task.tone}`,
+      open: () => expandedTasks.val.has(task.id),
+    },
+    summary(
+      {
+        class: "task-summary",
+        onclick: (event) => {
+          event.preventDefault();
+          toggleTask(task.id);
+        },
+      },
+      span({ class: "choice-icon" }, Icon(task.icon)),
+      span(
+        { class: "choice-copy" },
+        strong(task.label),
+        span({ class: "choice-hint" }, task.hint),
+      ),
+      Icon("chevron-right", "choice-chevron"),
+    ),
+    div(
+      { class: "task-body" },
+      task.live
         ? p(
             { class: "warn" },
             Icon("alert-triangle"),
             "These post live to the blog — a confirmation dialog appears before anything is published.",
           )
         : undefined,
-      ModePicker(modes),
-      ...pickers.map((picker) => picker()),
-      ModeRunButton(),
+      ModePicker(modes, task.id),
+      ...pickers.map((name) => pickerFor(name, task.id)),
+      ModeRunButton(task.id),
     ),
   );
 }
 
 /**
- * Wizard body for the current step.
+ * A launcher task rendered as a plain row: clicking it asks the extension to
+ * do something directly, with nothing to expand.
+ * @param {{ id: string, label: string, hint: string, icon: string, tone: string }} task
  */
-function StepView() {
-  return () => {
-    switch (step.val) {
-      case "choose":
-        return ChooseStep();
-      case "download":
-        return TaskStep("Admin Tools", "download", false, TASK_MODES.download, [ChapterPicker]);
-      case "preview":
-        return TaskStep("Preview locally", "eye", false, TASK_MODES.preview, [ChapterPicker]);
-      case "publish":
-        return TaskStep("Publish to blog", "upload", true, TASK_MODES.publish, [ChapterPicker, AssessmentPicker]);
-      default: {
-        const _exhaustive = step.val;
-        return p({ class: "error" }, `Unknown step: ${_exhaustive}`);
-      }
-    }
-  };
+function LauncherRow(task) {
+  return button(
+    {
+      type: "button",
+      class: `choice tone-${task.tone}`,
+      onclick: () => vscode.postMessage({ type: LAUNCHER_TASKS[task.id] }),
+    },
+    span({ class: "choice-icon" }, Icon(task.icon)),
+    span(
+      { class: "choice-copy" },
+      strong(task.label),
+      span({ class: "choice-hint" }, task.hint),
+    ),
+    Icon("chevron-right", "choice-chevron"),
+  );
+}
+
+/**
+ * Full task list: wizard tasks expand in place, launcher tasks act immediately.
+ */
+function TaskList() {
+  return div(
+    { class: "tasks" },
+    ...TASKS.map((task) => (LAUNCHER_TASKS[task.id] ? LauncherRow(task) : WizardTaskDetails(task))),
+  );
 }
 
 /**
@@ -696,16 +679,8 @@ function App() {
     { class: "app" },
     header(
       { class: "top" },
-      label({ class: "book-label" }, Icon("book-open"), "Book", BookSelect()),
-      div(
-        { class: "top-actions" },
-        ghostButton("", refreshBooks, {
-          title: "Refresh books and chapters",
-          icon: "refresh-cw",
-          class: () => (refreshing.val ? "spinning" : ""),
-        }),
-      ),
-      p({ class: "info" }, info),
+      BookSelect(),
+      p({ class: "info", hidden: () => !info.val }, info),
     ),
     p(
       {
@@ -714,7 +689,7 @@ function App() {
       },
       error,
     ),
-    StepView(),
+    TaskList(),
     section(
       {
         class: "log-card",
@@ -773,6 +748,13 @@ window.addEventListener("message", (event) => {
     case "status":
       statusText.val = message.text;
       running.val = Boolean(message.running);
+      break;
+    case "selectItem":
+      if (message.kind === "chapter") {
+        checkedChapters.val = new Set([message.id]);
+      } else if (message.kind === "assessment") {
+        checkedAssessments.val = new Set([message.id]);
+      }
       break;
     default:
       break;

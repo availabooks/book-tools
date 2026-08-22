@@ -30,6 +30,26 @@ function workspaceFolderPaths() {
 }
 
 /**
+ * Whether filePath is a chapter or assessment file of the given book, and if
+ * so, which item it is — used to preselect that item in the webview's
+ * picker when it's the file currently open in the editor.
+ * @param {string} bookDir - Absolute path to a book folder.
+ * @param {string} filePath - Absolute path of the file to check.
+ */
+function activeItemInBook(bookDir, filePath) {
+  if (path.dirname(filePath) === path.join(bookDir, "chapters")) {
+    const match = /^(\d+)\.md$/i.exec(path.basename(filePath));
+    if (match) {
+      return { kind: "chapter", id: match[1] };
+    }
+  }
+  if (path.dirname(filePath) === path.join(bookDir, "assessments")) {
+    return { kind: "assessment", id: path.basename(filePath) };
+  }
+  return undefined;
+}
+
+/**
  * Resolves which book folder a command should act on: the only one found,
  * a remembered prior choice, or a fresh QuickPick when there's more than one.
  */
@@ -257,6 +277,7 @@ class AuthorToolsController {
     const subscription = webview.onDidReceiveMessage((message) => this.handleMessage(message));
     this.webviewListeners.set(webview, subscription);
     this.pushState();
+    this.syncActiveEditor();
   }
 
   /**
@@ -331,9 +352,7 @@ class AuthorToolsController {
 
     const bookDir = this.selectedBookPath;
     const config = readConfig(bookDir);
-    const info = config
-      ? `${config.title || path.basename(bookDir)}  (${config.blogUrl || "?"})`
-      : "(could not read config.json)";
+    const info = config ? "" : "(could not read config.json)";
 
     return {
       error: undefined,
@@ -376,13 +395,40 @@ class AuthorToolsController {
   }
 
   /**
+   * Checks the active editor against every known book's chapters and
+   * assessments; if it's one of them, switches to that book (if needed) and
+   * tells the webview to preselect that item. No-ops if the active file
+   * isn't a chapter or assessment file of any open book.
+   */
+  syncActiveEditor() {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) {
+      return;
+    }
+    const filePath = editor.document.uri.fsPath;
+    const books = findBooks(workspaceFolderPaths());
+    for (const book of books) {
+      const item = activeItemInBook(book.path, filePath);
+      if (!item) {
+        continue;
+      }
+      if (this.selectedBookPath !== book.path) {
+        this.selectedBookPath = book.path;
+        this.watchBook(book.path);
+        this.pushState();
+      }
+      this.broadcast({ type: "selectItem", kind: item.kind, id: item.id });
+      return;
+    }
+  }
+
+  /**
    * Handles a message from the webview.
    * @param {{ type: string, bookPath?: string, action?: string, chapters?: string[], assessments?: string[] }} message
    */
   handleMessage(message) {
     switch (message.type) {
       case "ready":
-      case "refresh":
         this.pushState();
         break;
       case "selectBook":
@@ -652,6 +698,7 @@ function activate(context) {
     vscode.window.registerWebviewViewProvider("authorTools.menu", provider, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
+    vscode.window.onDidChangeActiveTextEditor(() => controller.syncActiveEditor()),
   );
 
   context.subscriptions.push(

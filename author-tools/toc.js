@@ -3,7 +3,13 @@ const path = require("path");
 
 const { listChapters, localDirFor } = require("./book");
 const { localChapterSourceHtml } = require("./markdown");
-const { chapterTitleForToc, sectionsFromChapterHtml } = require("./html");
+const {
+  chapterTitleForToc,
+  sectionsFromChapterHtml,
+  splitAroundPost,
+  joinAroundPost,
+  replacePostBodyContent,
+} = require("./html");
 const { getIdsFromFeed } = require("./blogger");
 const { postToPublishApi } = require("./deployment");
 
@@ -88,6 +94,47 @@ async function writeLocalBookFeed(bookDir, config) {
 }
 
 /**
+ * Rebuilds local toc.html's post-body content from local chapter markdown,
+ * leaving the rest of that page's template chrome untouched — mirrors how
+ * previewChapter splices a chapter's own content into its local mirror page.
+ * If there's no local toc.html yet, fallbackPageHtml (any other already-local
+ * page, e.g. the chapter page previewChapter just wrote) is used as the
+ * chrome/post-body shell to build it from instead — no network fetch needed,
+ * since a toc page is just this same theme chrome around different content.
+ * @param {string} bookDir - Absolute path to the book folder.
+ * @param {object} config - Parsed config.json.
+ * @param {(text: string) => void} log - Output sink for progress lines.
+ * @param {string} [fallbackPageHtml] - Full HTML of an existing local page to
+ *   use as the template when toc.html doesn't exist yet.
+ */
+async function writeLocalToc(bookDir, config, log, fallbackPageHtml) {
+  const filePath = path.join(localDirFor(bookDir), "toc.html");
+  let contents;
+  try {
+    contents = fs.readFileSync(filePath, "utf8");
+  } catch {
+    if (!fallbackPageHtml) {
+      log(`  No local toc.html and no local page to build one from — toc.html not created.`);
+      return false;
+    }
+    log(`  Local toc.html not found — creating it from a local page's template.`);
+    contents = fallbackPageHtml;
+  }
+
+  const split = splitAroundPost(contents);
+  if (!split) {
+    log(`  Could not find the post-body div in '${filePath}' — toc.html not rebuilt.`);
+    return false;
+  }
+
+  const chapters = await buildChaptersFromLocal(bookDir, config);
+  const tocHtml = buildTocHtml(config, chapters);
+  const updated = joinAroundPost(split.before, replacePostBodyContent(split.content, tocHtml), split.after);
+  fs.writeFileSync(filePath, updated, "utf8");
+  return true;
+}
+
+/**
  * Rebuilds the blog TOC from local chapter markdown and publishes the toc post.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {object} config - Parsed config.json.
@@ -145,5 +192,6 @@ module.exports = {
   buildTocHtml,
   buildBookJson,
   writeLocalBookFeed,
+  writeLocalToc,
   updateToc,
 };

@@ -1,3 +1,4 @@
+const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
 
@@ -43,7 +44,9 @@ function runCommand(command, cwd, log) {
 
 /**
  * Runs `npm install` and `npx vsce package` inside tools/<target>/, matching
- * the manual packaging steps in each extension's README.
+ * the manual packaging steps in each extension's README. Returns the path to
+ * the generated .vsix, computed from package.json's name/version — vsce's
+ * own default output naming.
  * @param {string} repoRoot - Absolute path to the monorepo root.
  * @param {'developer'|'author'} target
  * @param {(text: string) => void} log
@@ -59,6 +62,13 @@ async function buildExtensionVsix(repoRoot, target, log) {
   await runCommand("npm install", cwd, log);
   await runCommand("npx vsce package", cwd, log);
   log(`\n${info.label} packaged. Check tools/${info.dir}/ for the generated .vsix.`);
+
+  const { name, version } = JSON.parse(fs.readFileSync(path.join(cwd, "package.json"), "utf8"));
+  const vsixPath = path.join(cwd, `${name}-${version}.vsix`);
+  if (!fs.existsSync(vsixPath)) {
+    throw new Error(`Expected vsce to produce '${vsixPath}', but it wasn't found.`);
+  }
+  return vsixPath;
 }
 
 module.exports = {
