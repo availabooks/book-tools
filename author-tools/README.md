@@ -60,32 +60,6 @@ Publishing always asks for confirmation in a dialog before anything goes
 live, with an extra warning when more than one chapter is about to go out in
 the same run.
 
-## Local HTTPS preview (first-time setup)
-
-Book pages redirect to `https://local.availabooks.com` so auth cookies work
-across Availabooks subdomains. Live Server must serve HTTPS with a trusted
-local certificate.
-
-From the repo root:
-
-```bash
-node tools/setup-local-preview.js --install-mkcert --install-ca
-```
-
-That script is idempotent — safe to re-run. It:
-
-1. Creates mkcert TLS certificates in `~/.local/share/live-server-certs/`
-2. Adds `local.availabooks.com` and `dev.availabooks.com` to your hosts file
-3. Writes Live Server HTTPS settings into `.vscode/settings.json`
-
-When you click **View Table of Contents** in the Availabooks panel, the
-extension runs a quick check and offers to run this setup if anything is
-missing.
-
-You also need the **Live Server** extension (`ritwickdey.liveserver`). After
-setup, open a book's `toc.html` and choose **Go Live**, then browse
-`https://local.availabooks.com:5500/local/<book>/toc.html`.
-
 The same five actions are also available from the Command Palette
 (Ctrl/Cmd+Shift+P, type "Availabooks") if you prefer that over the panel —
 both drive the same underlying code.
