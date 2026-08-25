@@ -129,6 +129,7 @@ function sqlassessmentTypeInit(){
    loadCrossOrigin(`https://pglite.blogspot.com/feeds/posts/default/-/embed?alt=json-in-script&max-results=1&callback=loadCode`)
    loadCrossOrigin(`${globals.systemUrl}/feeds/posts/default/-/${globals.systemVersion}/sql-grader?alt=json-in-script&max-results=1&callback=loadCode`)
    startStudioWorkAutosave()
+   startDraftAutosave()
    console.log("about to restore prior attempt----")
    restorePriorAttempt()
 }
@@ -208,11 +209,12 @@ function checkForSavedStudioWork(qnum, task, studioEl){
 // ##############################################################################
 
 // assessment.js's "Try Again" link (see assessmentHref/renderUserSubmissions)
-// puts the most recent completed submission's key in ?priorKey= - fetch that
-// submission's detail straight from /api/submissions/item (same endpoint,
-// same way, that assessment.js's submissionRow uses to show it inline on the
-// assignment list), then replay the student's prior SQL into each studio and
-// show the per-task/overall score alongside it.
+// puts either the most recent completed submission's key, or an in-progress
+// draft's key when one exists, in ?priorKey= - fetch that item's detail
+// straight from /api/submissions/item (same endpoint, same way, that
+// assessment.js's submissionRow uses to show a completed attempt inline on
+// the assignment list), then replay the student's prior SQL into each studio
+// and show whatever feedback/score goes with it.
 async function restorePriorAttempt(){
   const priorKey = new URLSearchParams(window.location.search).get('priorKey')
   console.log("restorePriorAttempt - priorKey from URL:", priorKey)
@@ -249,6 +251,18 @@ async function restorePriorAttempt(){
   }
   console.log("restorePriorAttempt - got prior submission:", detail)
 
+  // A draft's item payload is shaped {kind: "draft", assessmentId, key, draft:
+  // {assessmentId, state}} - draft.state is exactly what saveDraft() posted -
+  // rather than a completed submission's {kind, assessmentId, submittedAt,
+  // key, submission: {score, state}}. Draft answers also carry raw displayed
+  // feedback (see buildDraftState), not a structured grade, so they need
+  // their own restore path rather than renderStoredTaskFeedback's
+  // steps/percent/label handling.
+  if(detail && detail.kind === "draft"){
+    restoreDraftAttempt(detail)
+    return
+  }
+
   // /api/submissions/item nests the render engine's saved state under
   // `submission.state` (see the sample payload this was diagnosed from -
   // {kind, assessmentId, submittedAt, key, submission: {score, state}}),
@@ -281,6 +295,32 @@ async function restorePriorAttempt(){
   }
 }
 
+// Restores a draft: student SQL for every task, plus whatever feedback pane
+// (if any) was on screen for that task the moment it was last autosaved -
+// there's no score to show, since a draft is never graded on its own.
+async function restoreDraftAttempt(detail){
+  const state = detail && detail.draft && detail.draft.state
+  const answers = Array.isArray(state?.answers) ? state.answers : null
+  if(!answers){
+    console.warn("restoreDraftAttempt - draft has no state.answers to restore:", detail)
+    return
+  }
+
+  const studiosReady = await waitForStudios(globals.assessment.data.tasks.length)
+  console.log("restoreDraftAttempt - studios ready:", studiosReady, "pgliteStudios:", window.pgliteStudios)
+  const studioEls = document.querySelectorAll("div.query-studio")
+  for(const answer of answers){
+    const studio = window.pgliteStudios && window.pgliteStudios[answer.index]
+    console.log("restoreDraftAttempt - restoring answer", answer.index, "studio found:", !!studio, answer)
+    if(studio && typeof answer.studentSql === "string"){ studio.setQuery(answer.studentSql) }
+
+    const studioEl = studioEls[answer.index]
+    if(studioEl && answer.feedbackHtml){
+      renderStoredDraftFeedback(answer)
+    }
+  }
+}
+
 // Same poll-until-ready pattern as assessment.js's waitForGlobals - the pglite
 // embed module (loaded via loadCrossOrigin above) builds window.pgliteStudios
 // asynchronously as its own script runs, with no ready event to hook into.
@@ -297,6 +337,148 @@ function waitForStudios(count, timeoutMs = 15000){
       setTimeout(check, 100)
     })()
   })
+}
+
+// ##############################################################################
+// ##### Draft autosave to Pro (POST/PUT /api/submissions/drafts)            #####
+// ##### Saves the student's current SQL for every task, plus whatever      #####
+// ##### feedback pane is currently on screen for each task, each time a    #####
+// ##### studio actually runs a query - i.e. the student clicked that       #####
+// ##### studio's own "Play" button. The pglite embed widget dispatches a   #####
+// ##### bubbling "pglite-query" CustomEvent on its .query-studio container  #####
+// ##### after every run (detail: {instanceId, sql, ok, ...}) - listening   #####
+// ##### on document catches it for every studio on the page without       #####
+// ##### needing a reference to each container. gradeDocument() calls the   #####
+// ##### exact same studio.runQuery() internally - many times per task,     #####
+// ##### against solution SQL the student never typed - so it still fires   #####
+// ##### this event; draftAutosaveSuppressed gates those calls out so only  #####
+// ##### an event that lands while grading is NOT in progress triggers a    #####
+// ##### save.                                                              #####
+// ##############################################################################
+
+let draftAutosaveSuppressed = false
+let draftSaveInFlight = false
+
+function startDraftAutosave(){
+  document.addEventListener("pglite-query", () => {
+    if(draftAutosaveSuppressed){ return }
+    saveDraft()
+  })
+}
+
+// One answer per task, in the same {index, prompt, studentSql, points, ...}
+// shape sqlSubmissionState()'s answers use, so a draft and a completed
+// submission read the same way. credit/feedback/steps/errorMessage come from
+// whatever feedback pane (if any) is currently on screen for that task -
+// rendered either by a fresh gradeDocument() run or by restorePriorAttempt -
+// not recomputed here, since a draft has no grade of its own.
+function buildDraftState(){
+  const answers = []
+  let qnum = 0
+  for(const task of globals.assessment.data.tasks){
+    qnum++
+    const studioId = globals.assessment.id + "-" + qnum
+    const studio = window.pgliteStudios && window.pgliteStudios[qnum - 1]
+    const studentSql = studio ? studio.getQuery() : (task.start || "")
+    const displayed = readDisplayedFeedback(studioId)
+    answers.push({
+      index: qnum - 1,
+      prompt: task.text,
+      studentSql,
+      points: task.points,
+      credit: displayed.credit,
+      headerText: displayed.headerText,
+      feedbackHtml: displayed.feedbackHtml,
+    })
+  }
+  return {type: "sql", answers}
+}
+
+// Reads whatever renderTaskFeedback/renderStoredTaskFeedback already put on
+// screen for this studio - draft autosave never grades on its own, it only
+// records what's currently displayed.
+function readDisplayedFeedback(studioId){
+  const pane = document.querySelector('div.sql-feedback-pane[data-studio-id="' + studioId + '"]')
+  if(!pane){ return {credit: null, headerText: null, feedbackHtml: null} }
+  const header = pane.querySelector("summary.sql-feedback-header")
+  const body = pane.querySelector("div.sql-feedback-body")
+  const credit = ["full-credit", "partial-credit", "no-credit"].find(c => pane.classList.contains(c)) || null
+  return {
+    credit,
+    headerText: header ? header.textContent : null,
+    feedbackHtml: body ? body.innerHTML : null,
+  }
+}
+
+async function sha256Hex(text){
+  const bytes = new TextEncoder().encode(text)
+  const digest = await crypto.subtle.digest("SHA-256", bytes)
+  return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, "0")).join("")
+}
+
+function draftHashStorageKey(assessmentId){
+  return `sql-draft-hash:${assessmentId}`
+}
+
+function draftCreatedStorageKey(assessmentId){
+  return `sql-draft-created:${assessmentId}`
+}
+
+// Skips the network round-trip entirely when nothing has changed since the
+// last saved draft - compares a SHA-256 of the draft state against the hash
+// stashed in localStorage the last time a save actually succeeded, so a
+// failed save leaves the old hash in place and the next run retries it.
+// draftSaveInFlight is a simple non-queuing guard: if a save is already in
+// flight when another Play click comes in, this call is dropped rather than
+// stacked - the studio's next run (or a state-changing edit) will trigger
+// another attempt with the now-current hash anyway.
+async function saveDraft(){
+  if(draftSaveInFlight){ return }
+  const assessmentId = globals.assessment.id
+  if(!assessmentId){ return }
+  if(!(await waitForGlobals())){ return }
+  if(globals.userReady){ await globals.userReady }
+  if(!globals.user || !globals.user.id){ return }
+
+  const state = buildDraftState()
+  const hash = await sha256Hex(JSON.stringify(state))
+  const hashKey = draftHashStorageKey(assessmentId)
+  let lastHash
+  try{ lastHash = localStorage.getItem(hashKey) }catch{ lastHash = null }
+  if(hash === lastHash){ return }
+
+  draftSaveInFlight = true
+  try{
+    const createdKey = draftCreatedStorageKey(assessmentId)
+    let created
+    try{ created = localStorage.getItem(createdKey) === "1" }catch{ created = false }
+
+    const url = created
+      ? `${globals.appUrl}/api/submissions/drafts/${encodeURIComponent(assessmentId)}`
+      : `${globals.appUrl}/api/submissions/drafts`
+    const method = created ? "PUT" : "POST"
+
+    const response = await courseFetch(url, {
+      method,
+      headers: SQL_SUBMIT_HEADERS,
+      body: JSON.stringify({assessmentId, state}),
+    })
+    if(!response.ok){
+      console.warn("saveDraft - could not save draft:", response.status)
+      return
+    }
+
+    try{
+      localStorage.setItem(hashKey, hash)
+      localStorage.setItem(createdKey, "1")
+    }catch(err){
+      console.warn("saveDraft - could not persist draft hash:", err)
+    }
+  }catch(e){
+    console.warn("saveDraft - draft save failed:", e)
+  }finally{
+    draftSaveInFlight = false
+  }
 }
 
 // Called by assessment.js's Submit/Download toolbar buttons. window.pgliteStudios
@@ -350,47 +532,57 @@ async function gradeDocument(){
     return
   }
 
-  const report = []
-  let qnum = 0
-  for(const task of globals.assessment.data.tasks){
-    qnum++
-    // gradeQuery() already degrades a student query that fails to execute
-    // into partial credit on its own - this try/catch is for everything
-    // outside that (decryption failing, the studio never having loaded,
-    // anything unforeseen), so one task's trouble can't stop the rest of
-    // the assessment from being graded or hide the total score at the end.
-    try{
-      const studio = window.pgliteStudios && window.pgliteStudios[qnum - 1]
-      const studentSql = studio ? studio.getQuery() : (task.start || "")
-      const key = await decryptTaskKey(task, globals.assessment.id)
-      const solutionSqlSet = Array.isArray(key) ? key : [key]
+  // Grading calls each studio's (wrapped, see installDraftAutosave) runQuery()
+  // many times per task against solution SQL the student never typed - none of
+  // that is "the student ran a query", so suppress draft autosave for the
+  // duration. submitGradeReport below deletes any existing draft on success
+  // anyway, so there's nothing for autosave to usefully save here even on failure.
+  draftAutosaveSuppressed = true
+  try{
+    const report = []
+    let qnum = 0
+    for(const task of globals.assessment.data.tasks){
+      qnum++
+      // gradeQuery() already degrades a student query that fails to execute
+      // into partial credit on its own - this try/catch is for everything
+      // outside that (decryption failing, the studio never having loaded,
+      // anything unforeseen), so one task's trouble can't stop the rest of
+      // the assessment from being graded or hide the total score at the end.
+      try{
+        const studio = window.pgliteStudios && window.pgliteStudios[qnum - 1]
+        const studentSql = studio ? studio.getQuery() : (task.start || "")
+        const key = await decryptTaskKey(task, globals.assessment.id)
+        const solutionSqlSet = Array.isArray(key) ? key : [key]
 
-      const runQuery = async (sql) => {
-        if(!studio){ return { error: "This question's SQL studio isn't loaded." } }
-        try{
-          const result = await studio.runQuery(sql)
-          return { fields: result.fields, rows: result.rows }
-        }catch(e){
-          return { error: (e && e.message) ? e.message : String(e) }
+        const runQuery = async (sql) => {
+          if(!studio){ return { error: "This question's SQL studio isn't loaded." } }
+          try{
+            const result = await studio.runQuery(sql)
+            return { fields: result.fields, rows: result.rows }
+          }catch(e){
+            return { error: (e && e.message) ? e.message : String(e) }
+          }
         }
+
+        const grade = await window.sql_grader.gradeQuery(solutionSqlSet, studentSql, task.requiredTerms, runQuery)
+        const pointsEarned = pointsEarnedForTask(task, grade)
+        report.push({ task, qnum, studentSql, grade, pointsEarned })
+        renderTaskFeedback(qnum, task, studentSql, grade, pointsEarned)
+      }catch(e){
+        const message = (e && e.message) ? e.message : String(e)
+        const grade = { zero_credit: true, complexity_index: -1, error_message: message, path: [`Grading could not be completed for this question: ${message}`] }
+        report.push({ task, qnum, studentSql: "", grade, pointsEarned: 0 })
+        renderTaskFeedback(qnum, task, "", grade, 0)
       }
-
-      const grade = await window.sql_grader.gradeQuery(solutionSqlSet, studentSql, task.requiredTerms, runQuery)
-      const pointsEarned = pointsEarnedForTask(task, grade)
-      report.push({ task, qnum, studentSql, grade, pointsEarned })
-      renderTaskFeedback(qnum, task, studentSql, grade, pointsEarned)
-    }catch(e){
-      const message = (e && e.message) ? e.message : String(e)
-      const grade = { zero_credit: true, complexity_index: -1, error_message: message, path: [`Grading could not be completed for this question: ${message}`] }
-      report.push({ task, qnum, studentSql: "", grade, pointsEarned: 0 })
-      renderTaskFeedback(qnum, task, "", grade, 0)
     }
-  }
 
-  const { totalEarned, totalPossible } = computeReportTotals(report)
-  renderAssessmentScoreSummary(report, totalEarned, totalPossible)
-  await submitGradeReport(report, totalEarned, totalPossible)
-  return report
+    const { totalEarned, totalPossible } = computeReportTotals(report)
+    renderAssessmentScoreSummary(report, totalEarned, totalPossible)
+    await submitGradeReport(report, totalEarned, totalPossible)
+    return report
+  }finally{
+    draftAutosaveSuppressed = false
+  }
 }
 
 // Same shape a-quiz.js's buildState() uses ({type, correct, total, answers}),
@@ -604,6 +796,33 @@ function renderStoredTaskFeedback(answer){
   // credit, so the page reads as a summary the student can drill into
   // rather than an already-exploded wall of past feedback.
   const pane = buildSqlFeedbackPane(studioId, answer.credit, headerText, steps, answer.errorMessage, answer.feedback, false)
+  studioEl.insertAdjacentElement("afterend", pane)
+}
+
+// Restores one answer from a draft (see restoreDraftAttempt). Draft answers
+// carry raw display strings from buildDraftState/readDisplayedFeedback
+// (headerText, feedbackHtml already rendered - feedbackHtml is literally a
+// past div.sql-feedback-body's innerHTML) rather than a completed
+// submission's structured grade, so this replays them directly instead of
+// going through buildSqlFeedbackPane's steps/errorMessage/summary assembly.
+function renderStoredDraftFeedback(answer){
+  const qnum = answer.index + 1
+  const studioId = globals.assessment.id + "-" + qnum
+  const studioEl = document.querySelectorAll("div.query-studio")[answer.index]
+  if(!studioEl){ return }
+
+  const existing = studioEl.parentElement && studioEl.parentElement.querySelector('div.sql-feedback-pane[data-studio-id="' + studioId + '"]')
+  if(existing){ existing.remove() }
+
+  const {div, details, summary} = van.tags
+  // Same collapsed-by-default convention renderStoredTaskFeedback uses for
+  // reviewing past work.
+  const pane = div({class: "sql-feedback-pane " + (answer.credit || ""), "data-studio-id": studioId},
+    details({class: "sql-feedback-steps"},
+      summary({class: "sql-feedback-header"}, answer.headerText || "Feedback"),
+      div({class: "sql-feedback-body", innerHTML: answer.feedbackHtml})
+    )
+  )
   studioEl.insertAdjacentElement("afterend", pane)
 }
 

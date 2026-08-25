@@ -100,10 +100,18 @@ async function loadUserSubmissions(){
 // GET /api/submissions returns {courseId, assessmentId, drafts: [...], completed: [...]},
 // each completed record shaped {assessmentId, submittedAt, key, attempt, score} - score
 // as a 0-1 fraction, same as the {assessmentId, score, state} body sql.js's
-// submitGradeReport posts to /api/submissions/complete. Drafts aren't shown here yet.
+// submitGradeReport posts to /api/submissions/complete. Each drafts entry is
+// just {assessmentId, key} - the API only ever keeps one draft per
+// assessmentId per student (see sql.js's saveDraft), so a lookup by
+// assessmentId is enough; drafts aren't listed as their own rows here yet.
 function renderUserSubmissions(data){
   const submissions = Array.isArray(data?.completed) ? data.completed : []
   if(!submissions.length){ return }
+
+  const draftKeyByAssessment = new Map()
+  for(const draft of Array.isArray(data?.drafts) ? data.drafts : []){
+    if(draft.assessmentId && draft.key){ draftKeyByAssessment.set(draft.assessmentId, draft.key) }
+  }
 
   const byAssessment = new Map()
   for(const sub of submissions){
@@ -127,7 +135,12 @@ function renderUserSubmissions(data){
       // sql.js reads this back off the URL and fetches /api/submissions/item
       // itself (same endpoint submissionRow's fetch below uses) to prefill the
       // student's prior SQL and feedback - no attempt-number lookup needed.
-      beginButton.href = assessmentHref(assessmentId, subs[0].key)
+      // Prefer an in-progress draft over the last completed attempt: sql.js
+      // keeps autosaving a draft after a submission (submitGradeReport only
+      // deletes it on the *next* successful submission), so a draft present
+      // here means the student kept working past subs[0] and it's stale.
+      const draftKey = draftKeyByAssessment.get(assessmentId)
+      beginButton.href = assessmentHref(assessmentId, draftKey || subs[0].key)
     }
 
     body.appendChild(div({class:"assignment-submissions"}, ...subs.map(submissionRow)))

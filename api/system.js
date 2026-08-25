@@ -688,10 +688,12 @@ function buildMenu() {
     `)
     // make a place to receive the tools here 
     console.log("book info tools", globals.bookInfo.tools)
-    for (const tool of globals.bookInfo.tools) {
-        console.log(tool)
-        html.push(`<div id="menu-tool-${tool}"></div>`)
+    if(globals.bookInfo.tools){
+        for (const tool of globals.bookInfo.tools) {
+            console.log(tool)
+            html.push(`<div id="menu-tool-${tool}"></div>`)
 
+        }
     }
 
 
@@ -707,13 +709,14 @@ function buildMenu() {
     tag("menu").innerHTML = html.join("\n")
     bindMenuCourses()
     updateMenuCourses()
-    for (const tool of globals.bookInfo.tools) {
-        console.log(tool)
-        const toolUrl = `${globals.systemUrl}/feeds/posts/default/-/${tool}?alt=json-in-script&max-results=1&callback=loadMenuTool`
-        loadCrossOrigin(toolUrl);
+    if(globals.bookInfo.tools){
+        for (const tool of globals.bookInfo.tools) {
+            console.log(tool)
+            const toolUrl = `${globals.systemUrl}/feeds/posts/default/-/${tool}?alt=json-in-script&max-results=1&callback=loadMenuTool`
+            loadCrossOrigin(toolUrl);
 
+        }
     }
-
 
 }
 

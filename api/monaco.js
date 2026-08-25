@@ -6,6 +6,18 @@
                     syntax: "javascript",
                 }
             },
+            "browser": {
+                language: {
+                    label: "JavaScript",
+                    syntax: "javascript",
+                }
+            },
+            "none": {
+                language: {
+                    label: "JavaScript",
+                    syntax: "javascript",
+                }
+            },
             "html": {
                 language: {
                     label: "HTML",
@@ -127,11 +139,11 @@
 
             }
 
-            function insertMonaco(pre, x){
+            function insertMonaco(pre, x, forcedEnvironment){
 
                 const classData = pre.classList[0].split("-")
-                const environment = classData[0]  
-                const example = classData[1]==="example"  
+                const environment = forcedEnvironment || classData[0]
+                const example = classData[1]==="example"
 
                 const container = document.createElement("div")
                 container.className = "monaco"
