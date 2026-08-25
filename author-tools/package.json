@@ -57,6 +57,10 @@
       {
         "command": "authorTools.openTocWithLiveServer",
         "title": "Availabooks: Open Table of Contents with Live Server"
+      },
+      {
+        "command": "authorTools.setupLocalPreview",
+        "title": "Availabooks: Set Up Local HTTPS Preview"
       }
     ]
   },

@@ -9,6 +9,7 @@ const { previewChapter } = require("./preview");
 const { refreshTemplate } = require("./download");
 const { publishAssessments } = require("./assessments");
 const { openAssessmentEditor } = require("./assessmentEditor");
+const { ensureLocalPreviewReady, findSetupScript, runLocalPreviewSetup, certsExist } = require("./localPreviewSetup");
 
 let outputChannel;
 let selectedBookPath;
@@ -210,9 +211,58 @@ async function openTocWithLiveServer(bookDir) {
     );
     return;
   }
+  const ready = await ensureLocalPreviewReady(bookDir, log);
+  if (!ready) {
+    return;
+  }
   const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(tocPath));
   await vscode.window.showTextDocument(doc, { preview: false });
   await vscode.commands.executeCommand("extension.liveServer.goOnline");
+}
+
+/**
+ * Runs the local HTTPS preview setup script from the Command Palette.
+ */
+async function setupLocalPreview() {
+  const folders = workspaceFolderPaths();
+  let found;
+  for (const folder of folders) {
+    found = findSetupScript(folder);
+    if (found) {
+      break;
+    }
+  }
+  if (!found) {
+    vscode.window.showErrorMessage(
+      "Open the Availabooks monorepo root in your workspace, then try again.",
+    );
+    return;
+  }
+
+  const installCa = !certsExist();
+
+  const choice = await vscode.window.showInformationMessage(
+    installCa
+      ? "Set up local HTTPS preview? This installs mkcert (if needed) and configures Live Server."
+      : "Refresh local HTTPS preview settings?",
+    { modal: true },
+    "Run setup",
+    "Cancel",
+  );
+  if (choice !== "Run setup") {
+    return;
+  }
+
+  const ok = await runLocalPreviewSetup(
+    found.repoRoot,
+    { installMkcert: installCa, installCa: installCa },
+    log,
+  );
+  if (ok) {
+    vscode.window.showInformationMessage("Local preview setup complete.");
+  } else {
+    vscode.window.showErrorMessage("Local preview setup failed. See the Availabooks output panel.");
+  }
 }
 
 /**
@@ -774,6 +824,8 @@ function activate(context) {
     vscode.commands.registerCommand("authorTools.openTocWithLiveServer", () =>
       withBookAndConfig((bookDir) => openTocWithLiveServer(bookDir)),
     ),
+
+    vscode.commands.registerCommand("authorTools.setupLocalPreview", () => setupLocalPreview()),
   );
 }
 

@@ -4,7 +4,7 @@ Native publishing for `tools/api/` modules — no Python required. This is a
 from-scratch JS reimplementation of `tools/publish-api.py` and
 `tools/obfuscate-api.py`, unified into one function with an `obfuscate` flag
 (the two Python scripts are ~95% duplicated otherwise). It does not cover
-`publish-assessment.py`, `publish-system-pages.py`, or `create-cert.py`.
+`publish-assessment.py`, `publish-system-pages.py`, or `create-cert.js`.
 
 This is the developer-facing counterpart to `author-tools/`: where that
 extension deliberately can't reach `tools/api/`, this one is only about
