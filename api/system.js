@@ -2,7 +2,7 @@ const globals = {
     systemUrl: "https://system.availabooks.com",
     appUrl:
         "https://app.availabooks.com",
-        // "https://dev.availabooks.com:2732",
+        // "https://local.availabooks.com:2732",
     bookInfo: null,
     pageData: {},
     variables: {},

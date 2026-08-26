@@ -100,18 +100,14 @@ async function loadUserSubmissions(){
 // GET /api/submissions returns {courseId, assessmentId, drafts: [...], completed: [...]},
 // each completed record shaped {assessmentId, submittedAt, key, attempt, score} - score
 // as a 0-1 fraction, same as the {assessmentId, score, state} body sql.js's
-// submitGradeReport posts to /api/submissions/complete. Each drafts entry is
-// just {assessmentId, key} - the API only ever keeps one draft per
-// assessmentId per student (see sql.js's saveDraft), so a lookup by
-// assessmentId is enough; drafts aren't listed as their own rows here yet.
+// submitGradeReport posts to /api/submissions/complete. This function only
+// reads `completed`, to list past attempts and decide "Begin Assessment" vs
+// "Try Again" - the render engine checks for existing work itself (see
+// sql.js's restoreCurrentSubmission) via GET /api/submissions/current, so
+// drafts aren't needed here.
 function renderUserSubmissions(data){
   const submissions = Array.isArray(data?.completed) ? data.completed : []
   if(!submissions.length){ return }
-
-  const draftKeyByAssessment = new Map()
-  for(const draft of Array.isArray(data?.drafts) ? data.drafts : []){
-    if(draft.assessmentId && draft.key){ draftKeyByAssessment.set(draft.assessmentId, draft.key) }
-  }
 
   const byAssessment = new Map()
   for(const sub of submissions){
@@ -132,15 +128,6 @@ function renderUserSubmissions(data){
     const beginButton = body.querySelector('a.assignment-begin')
     if(beginButton && subs.length){
       beginButton.textContent = "Try Again"
-      // sql.js reads this back off the URL and fetches /api/submissions/item
-      // itself (same endpoint submissionRow's fetch below uses) to prefill the
-      // student's prior SQL and feedback - no attempt-number lookup needed.
-      // Prefer an in-progress draft over the last completed attempt: sql.js
-      // keeps autosaving a draft after a submission (submitGradeReport only
-      // deletes it on the *next* successful submission), so a draft present
-      // here means the student kept working past subs[0] and it's stale.
-      const draftKey = draftKeyByAssessment.get(assessmentId)
-      beginButton.href = assessmentHref(assessmentId, draftKey || subs[0].key)
     }
 
     body.appendChild(div({class:"assignment-submissions"}, ...subs.map(submissionRow)))
@@ -420,22 +407,18 @@ function addCss(){
   `)
 }
 
-// Builds the href for a "Begin Assessment"/"Try Again" link: the current
-// page's URL with its "id" query param set to this assignment's id, and (for
-// "Try Again") "priorKey" set to the most recent submission's key so the
-// render engine (e.g. sql.js) can fetch that submission's detail straight
-// from /api/submissions/item and prefill the student's prior work. A plain
-// link (rather than a JS-driven navigation) means the browser handles the
-// actual page load, and initializeAssignments' urlParams.has('id') branch
-// takes it from there.
-function assessmentHref(assessmentId, priorKey){
+// Builds the href for a "Begin Assessment"/"Try Again" link: just the current
+// page's URL with its "id" query param set to this assignment's id. No other
+// state is passed along - the render engine (e.g. sql.js) always checks for
+// existing work itself via GET /api/submissions/current once it loads, so
+// "Begin Assessment" and "Try Again" only ever need to differ in label, not
+// in href. A plain link (rather than a JS-driven navigation) means the
+// browser handles the actual page load, and initializeAssignments'
+// urlParams.has('id') branch takes it from there.
+function assessmentHref(assessmentId){
   const url = new URL(location.href)
   url.searchParams.set("id", assessmentId)
-  if(priorKey != null){
-    url.searchParams.set("priorKey", priorKey)
-  }else{
-    url.searchParams.delete("priorKey")
-  }
+  url.searchParams.delete("priorKey")
   return url.toString()
 }
 
@@ -498,13 +481,18 @@ async function gotAssessment(x){
 // #####                            engine likes (sql.js uses studio ids)   #####
 // #####   putDocument(answers)   - same shape back into the engine's UI    #####
 // ##### A render engine may optionally also define a third global:         #####
-// #####   gradeDocument()        - grades the current answers in place     #####
-// #####                            (feedback/scoring is the engine's own   #####
-// #####                            business - see sql.js's gradeDocument   #####
-// #####                            for the only implementation today).     #####
-// ##### submitAssessment() below calls it if present and awaits it before  #####
-// ##### continuing; render engines that have nothing to grade (e.g. a      #####
-// ##### future a-quiz-style engine) simply don't define it.                #####
+// #####   gradeDocument()        - grades the current answers in place AND #####
+// #####                            persists the result itself (feedback,   #####
+// #####                            scoring, and the POST to Pro's          #####
+// #####                            /api/submissions/complete are all the   #####
+// #####                            engine's own business - see sql.js's    #####
+// #####                            gradeDocument -> submitGradeReport for  #####
+// #####                            the only implementation today).         #####
+// ##### submitAssessment() below just calls it if present and awaits it.   #####
+// ##### a-quiz.js does NOT use this toolbar contract at all - it mounts    #####
+// ##### itself as a self-contained embed (see tools/modules-builder) with  #####
+// ##### its own Submit button and its own direct calls to                  #####
+// ##### /api/submissions/drafts and /api/submissions/complete.             #####
 // ##### Render engine modules must call addAssessmentToolbar() themselves   #####
 // ##### once they're done building their DOM into post-body - calling it   #####
 // ##### any earlier means a later replaceChildren()/innerHTML in the       #####
@@ -527,12 +515,9 @@ function addAssessmentToolbar(){
 }
 
 async function submitAssessment(){
-  const submission = getDocument()
-  console.log("submitAssessment - document from render engine:", submission)
   if(typeof gradeDocument === "function"){
     await gradeDocument()
   }
-  // TODO: send `submission` somewhere once a submission endpoint exists
 }
 
 function downloadAssessment(){

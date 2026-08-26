@@ -130,8 +130,8 @@ function sqlassessmentTypeInit(){
    loadCrossOrigin(`${globals.systemUrl}/feeds/posts/default/-/${globals.systemVersion}/sql-grader?alt=json-in-script&max-results=1&callback=loadCode`)
    startStudioWorkAutosave()
    startDraftAutosave()
-   console.log("about to restore prior attempt----")
-   restorePriorAttempt()
+   console.log("about to restore current submission----")
+   restoreCurrentSubmission()
 }
 
 // ##############################################################################
@@ -172,17 +172,18 @@ function startStudioWorkAutosave(){
   }, STUDIO_WORK_SAVE_INTERVAL_MS)
 }
 
+// Banner elements from checkForSavedStudioWork, keyed by qnum, so
+// restoreCurrentSubmission/restoreDraftAttempt can dismiss one once server
+// data has overwritten that same studio (see dismissSavedWorkBanner).
+const savedWorkBanners = new Map()
+
 // Called for each task right as its studio div is built (see
 // sqlassessmentTypeInit). Shows a small banner offering to restore
 // sessionStorage's saved text for that studio, same signal the old
-// embed.js feature showed inline in its own template - but skipped
-// entirely when restoring from a specific prior *submission* (?priorKey=,
-// see restorePriorAttempt below): that flow already sets the definitive
-// prior-submission SQL from the server, and this banner would just be a
-// second, conflicting "we found your prior work" prompt for the same studio.
+// embed.js feature showed inline in its own template. restoreCurrentSubmission
+// dismisses this banner if it later overwrites the same studio with
+// authoritative server data - see dismissSavedWorkBanner.
 function checkForSavedStudioWork(qnum, task, studioEl){
-  if(new URLSearchParams(window.location.search).get('priorKey')){ return }
-
   let saved
   try{
     saved = sessionStorage.getItem(studioWorkKey(qnum))
@@ -197,36 +198,46 @@ function checkForSavedStudioWork(qnum, task, studioEl){
     button({class: "btn", onclick: () => {
       const studio = window.pgliteStudios && window.pgliteStudios[qnum - 1]
       if(studio){ studio.setQuery(saved) }
-      banner.remove()
+      dismissSavedWorkBanner(qnum)
     }}, "Restore"),
-    button({class: "icon-btn", "aria-label": "Dismiss", title: "Dismiss", onclick: () => banner.remove()}, "✕"),
+    button({class: "icon-btn", "aria-label": "Dismiss", title: "Dismiss", onclick: () => dismissSavedWorkBanner(qnum)}, "✕"),
   )
   studioEl.insertAdjacentElement("beforebegin", banner)
+  savedWorkBanners.set(qnum, banner)
+}
+
+// Removes a still-showing "previous version found" banner for one task, if
+// any - called when the student dismisses/restores it themselves, and by
+// restoreCurrentSubmission/restoreDraftAttempt once server data (a draft or
+// completed attempt) has overwritten that same studio, since offering to
+// restore the now-superseded local browser copy at that point would just be
+// a second, conflicting prompt.
+function dismissSavedWorkBanner(qnum){
+  const banner = savedWorkBanners.get(qnum)
+  if(!banner){ return }
+  banner.remove()
+  savedWorkBanners.delete(qnum)
 }
 
 // ##############################################################################
-// ##### Restoring a prior submission (?priorKey= in the URL) into view      #####
+// ##### Restoring existing work (GET /api/submissions/current) into view    #####
 // ##############################################################################
 
-// assessment.js's "Try Again" link (see assessmentHref/renderUserSubmissions)
-// puts either the most recent completed submission's key, or an in-progress
-// draft's key when one exists, in ?priorKey= - fetch that item's detail
-// straight from /api/submissions/item (same endpoint, same way, that
-// assessment.js's submissionRow uses to show a completed attempt inline on
-// the assignment list), then replay the student's prior SQL into each studio
-// and show whatever feedback/score goes with it.
-async function restorePriorAttempt(){
-  const priorKey = new URLSearchParams(window.location.search).get('priorKey')
-  console.log("restorePriorAttempt - priorKey from URL:", priorKey)
-  if(!priorKey){ return }
-
+// Every render of this assessment checks the server for existing work on it -
+// an in-progress draft if the student kept working past a submission,
+// otherwise their most recent completed attempt - and replays it into the
+// studios. This runs unconditionally, regardless of how the student got to
+// this page (a fresh "Begin Assessment" click included): GET
+// /api/submissions/current is keyed only on assessmentId, so there's no URL
+// state to check first.
+async function restoreCurrentSubmission(){
   if(!(await waitForGlobals())){
-    console.warn("restorePriorAttempt - globals never became available, giving up")
+    console.warn("restoreCurrentSubmission - globals never became available, giving up")
     return
   }
   if(globals.userReady){ await globals.userReady }
   if(!globals.user || !globals.user.id){
-    console.warn("restorePriorAttempt - no signed-in user, giving up. globals.user:", globals.user)
+    console.warn("restoreCurrentSubmission - no signed-in user, giving up. globals.user:", globals.user)
     return
   }
 
@@ -238,55 +249,57 @@ async function restorePriorAttempt(){
     },
   }
 
-  let detail
+  let current
   try{
-    const url = `https://app.availabooks.com/api/submissions/item?key=${encodeURIComponent(priorKey)}`
-    console.log("restorePriorAttempt - fetching prior submission:", url)
+    const url = `https://app.availabooks.com/api/submissions/current?assessmentId=${encodeURIComponent(globals.assessment.id)}`
+    console.log("restoreCurrentSubmission - fetching current submission:", url)
     const response = await fetch(url, options)
     if(!response.ok){ throw new Error(`HTTP error! Status: ${response.status}`) }
-    detail = await response.json()
+    current = await response.json()
   }catch(e){
-    console.error("restorePriorAttempt - could not load submission detail:", e)
+    console.error("restoreCurrentSubmission - could not load current submission:", e)
     return
   }
-  console.log("restorePriorAttempt - got prior submission:", detail)
+  console.log("restoreCurrentSubmission - got current submission:", current)
 
-  // A draft's item payload is shaped {kind: "draft", assessmentId, key, draft:
+  if(!current || current.kind === "none"){ return }
+
+  // A draft's payload is shaped {kind: "draft", assessmentId, key, draft:
   // {assessmentId, state}} - draft.state is exactly what saveDraft() posted -
   // rather than a completed submission's {kind, assessmentId, submittedAt,
-  // key, submission: {score, state}}. Draft answers also carry raw displayed
-  // feedback (see buildDraftState), not a structured grade, so they need
-  // their own restore path rather than renderStoredTaskFeedback's
+  // key, attempt, submission: {score, state}}. Draft answers also carry raw
+  // displayed feedback (see buildDraftState), not a structured grade, so
+  // they need their own restore path rather than renderStoredTaskFeedback's
   // steps/percent/label handling.
-  if(detail && detail.kind === "draft"){
-    restoreDraftAttempt(detail)
+  if(current.kind === "draft"){
+    restoreDraftAttempt(current)
     return
   }
 
-  // /api/submissions/item nests the render engine's saved state under
-  // `submission.state` (see the sample payload this was diagnosed from -
-  // {kind, assessmentId, submittedAt, key, submission: {score, state}}),
-  // not at the top level.
-  const state = detail && detail.submission && detail.submission.state
+  // A completed submission nests the render engine's saved state under
+  // `submission.state` ({kind, assessmentId, submittedAt, key, attempt,
+  // submission: {score, state}}), not at the top level.
+  const state = current.submission && current.submission.state
   const answers = Array.isArray(state?.answers) ? state.answers : null
   if(!answers){
-    console.warn("restorePriorAttempt - prior submission has no state.answers to restore:", detail)
+    console.warn("restoreCurrentSubmission - current submission has no state.answers to restore:", current)
     return
   }
 
   const studiosReady = await waitForStudios(globals.assessment.data.tasks.length)
-  console.log("restorePriorAttempt - studios ready:", studiosReady, "pgliteStudios:", window.pgliteStudios)
+  console.log("restoreCurrentSubmission - studios ready:", studiosReady, "pgliteStudios:", window.pgliteStudios)
   const studioEls = document.querySelectorAll("div.query-studio")
   for(const answer of answers){
     const studio = window.pgliteStudios && window.pgliteStudios[answer.index]
-    console.log("restorePriorAttempt - restoring answer", answer.index, "studio found:", !!studio, answer)
+    console.log("restoreCurrentSubmission - restoring answer", answer.index, "studio found:", !!studio, answer)
     if(studio && typeof answer.studentSql === "string"){ studio.setQuery(answer.studentSql) }
+    dismissSavedWorkBanner(answer.index + 1)
 
     const studioEl = studioEls[answer.index]
     if(studioEl){
       renderStoredTaskFeedback(answer)
     }else{
-      console.warn("restorePriorAttempt - could not render feedback for answer", answer.index, "studioEl found:", !!studioEl)
+      console.warn("restoreCurrentSubmission - could not render feedback for answer", answer.index, "studioEl found:", !!studioEl)
     }
   }
 
@@ -298,11 +311,11 @@ async function restorePriorAttempt(){
 // Restores a draft: student SQL for every task, plus whatever feedback pane
 // (if any) was on screen for that task the moment it was last autosaved -
 // there's no score to show, since a draft is never graded on its own.
-async function restoreDraftAttempt(detail){
-  const state = detail && detail.draft && detail.draft.state
+async function restoreDraftAttempt(current){
+  const state = current && current.draft && current.draft.state
   const answers = Array.isArray(state?.answers) ? state.answers : null
   if(!answers){
-    console.warn("restoreDraftAttempt - draft has no state.answers to restore:", detail)
+    console.warn("restoreDraftAttempt - draft has no state.answers to restore:", current)
     return
   }
 
@@ -313,6 +326,7 @@ async function restoreDraftAttempt(detail){
     const studio = window.pgliteStudios && window.pgliteStudios[answer.index]
     console.log("restoreDraftAttempt - restoring answer", answer.index, "studio found:", !!studio, answer)
     if(studio && typeof answer.studentSql === "string"){ studio.setQuery(answer.studentSql) }
+    dismissSavedWorkBanner(answer.index + 1)
 
     const studioEl = studioEls[answer.index]
     if(studioEl && answer.feedbackHtml){
@@ -370,7 +384,7 @@ function startDraftAutosave(){
 // shape sqlSubmissionState()'s answers use, so a draft and a completed
 // submission read the same way. credit/feedback/steps/errorMessage come from
 // whatever feedback pane (if any) is currently on screen for that task -
-// rendered either by a fresh gradeDocument() run or by restorePriorAttempt -
+// rendered either by a fresh gradeDocument() run or by restoreCurrentSubmission -
 // not recomputed here, since a draft has no grade of its own.
 function buildDraftState(){
   const answers = []
@@ -591,8 +605,8 @@ async function gradeDocument(){
 // student SQL plus everything renderTaskFeedback's pane is built from (see
 // feedbackForGrade for className/label/percent/summary, and grade.path/
 // error_message for the mechanical trace) - not the answer key itself - so
-// restorePriorAttempt can hand it to buildSqlFeedbackPane and reproduce the
-// exact same pane the student saw when they originally submitted.
+// restoreCurrentSubmission can hand it to buildSqlFeedbackPane and reproduce
+// the exact same pane the student saw when they originally submitted.
 function sqlSubmissionState(report, totalEarned, totalPossible){
   return {
     type: "sql",
@@ -725,8 +739,8 @@ function randomIndex(length){
 // Builds the actual sql-feedback-pane DOM node from its raw ingredients -
 // shared by renderTaskFeedback (a fresh grade, just computed) and
 // renderStoredTaskFeedback (a past submission's saved answer, restored by
-// restorePriorAttempt) so a subsequent attempt shows the identical pane the
-// student saw the moment they originally submitted, not a lookalike.
+// restoreCurrentSubmission) so a subsequent attempt shows the identical pane
+// the student saw the moment they originally submitted, not a lookalike.
 function buildSqlFeedbackPane(studioId, className, headerText, steps, errorMessage, summaryText, startOpen){
   const {div, details, summary, ol, li} = van.tags
 
@@ -776,8 +790,8 @@ function renderTaskFeedback(qnum, task, studentSql, grade, pointsEarned){
   studioEl.insertAdjacentElement("afterend", pane)
 }
 
-// Restores one answer from a past submission (see restorePriorAttempt) into
-// the same pane shape renderTaskFeedback builds for a fresh grade - `answer`
+// Restores one answer from a past submission (see restoreCurrentSubmission)
+// into the same pane shape renderTaskFeedback builds for a fresh grade - `answer`
 // already carries everything needed (see sqlSubmissionState), so this is
 // just header text plus a straight pass-through to buildSqlFeedbackPane.
 function renderStoredTaskFeedback(answer){
@@ -840,8 +854,8 @@ function renderAssessmentScoreSummary(report, totalEarned, totalPossible){
 }
 
 // Used by both a freshly-graded attempt and a restored past attempt (see
-// restorePriorAttempt, which calls renderAssessmentScoreSummary directly with
-// the saved state's correct/total) so there's only one place that owns the
+// restoreCurrentSubmission, which calls renderAssessmentScoreSummary directly
+// with the saved state's correct/total) so there's only one place that owns the
 // summary's placement/replace-on-rerun behavior, and a restored attempt shows
 // the exact same "Total Score" text the student saw originally.
 function renderScoreSummary(text){
