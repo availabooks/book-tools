@@ -2,7 +2,7 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 
-const { findBooks, staticOutDirFor, listChapters, listAssessments, readConfig } = require("./book");
+const { findBooks, staticOutDirFor, listChapters, listAssessments, readConfig, versionNames } = require("./book");
 const { openAssessmentEditor } = require("./assessmentEditor");
 const { buildAndDeployPreview, deployPreview } = require("./staticDeploy");
 const { buildStaticSite } = require("./staticSite");
@@ -36,7 +36,7 @@ function workspaceFolderPaths() {
  */
 function activeItemInBook(bookDir, filePath) {
   if (path.dirname(filePath) === path.join(bookDir, "chapters")) {
-    const match = /^(\d+)\.md$/i.exec(path.basename(filePath));
+    const match = /^(.+)\.md$/i.exec(path.basename(filePath));
     if (match) {
       return { kind: "chapter", id: match[1] };
     }
@@ -114,14 +114,14 @@ function runWithProgress(title, task) {
 }
 
 /**
- * QuickPick over a book's numeric chapters.
+ * QuickPick over a book's chapters.
  * @param {string} bookDir
  * @param {{ canPickMany: boolean }} options
  */
 async function pickChapters(bookDir, { canPickMany }) {
   const chapters = listChapters(bookDir);
   if (chapters.length === 0) {
-    vscode.window.showWarningMessage("No numeric chapter .md files found in this book.");
+    vscode.window.showWarningMessage("No chapter .md files found in this book.");
     return undefined;
   }
   const picked = await vscode.window.showQuickPick(
@@ -153,17 +153,21 @@ async function pickOrCreateAssessmentFile(bookDir) {
 }
 
 /**
- * Opens the book's built dist/toc.html (see staticOutDirFor) and starts the
- * "Live Server" extension (ritwickdey.liveserver) on it — Live Server serves
- * from the workspace root, so the built site's relative links (chapters,
- * template chrome, book.js) behave the same as they would live.
+ * Opens a book's built toc.html (see staticOutDirFor) and starts the "Live
+ * Server" extension (ritwickdey.liveserver) on it — Live Server serves from
+ * the workspace root, so the built site's relative links (chapters, template
+ * chrome, book.js) behave the same as they would live.
  * @param {string} bookDir - Absolute path to the book folder.
+ * @param {string} [version] - When the book publishes more than one version,
+ *   which one to preview (its own dist/<book>/<version>/toc.html). Omit for a
+ *   book with zero or one version, whose site is built flat into dist/<book>.
  */
-async function openTocWithLiveServer(bookDir) {
-  const tocPath = path.join(staticOutDirFor(bookDir), "toc.html");
+async function openTocWithLiveServer(bookDir, version) {
+  const versionDir = version ? path.join(staticOutDirFor(bookDir), version) : staticOutDirFor(bookDir);
+  const tocPath = path.join(versionDir, "toc.html");
   if (!fs.existsSync(tocPath)) {
     vscode.window.showWarningMessage(
-      `No dist/toc.html found for this book. Run "Publish locally" to build it first.`,
+      `No built preview found at ${tocPath}. Run "Build Local Preview" first.`,
     );
     return;
   }
@@ -362,6 +366,7 @@ class AuthorToolsController {
         selectedBookPath: undefined,
         chapters: [],
         assessments: [],
+        versions: [],
         info: "",
         running: this.running,
         signedInEmail: authClient.signedInEmail(),
@@ -383,6 +388,7 @@ class AuthorToolsController {
       selectedBookPath: bookDir,
       chapters: config ? listChapters(bookDir) : [],
       assessments: config ? listAssessments(bookDir) : [],
+      versions: config ? versionNames(config) : [],
       info,
       running: this.running,
       signedInEmail: authClient.signedInEmail(),
@@ -469,8 +475,14 @@ class AuthorToolsController {
       case "editAssessment":
         this.handleEditAssessment();
         break;
+      case "openChapterFile":
+        this.handleOpenChapterFile(message.fileName);
+        break;
+      case "addChapter":
+        this.handleAddChapter();
+        break;
       case "openTocLiveServer":
-        this.handleOpenTocLiveServer();
+        this.handleOpenTocLiveServer(message.version);
         break;
       case "signIn":
         this.handleSignIn();
@@ -529,14 +541,16 @@ class AuthorToolsController {
 
   /**
    * Opens the active book's built (dist/) table of contents with Live Server.
+   * @param {string} [version] - Which version to preview, when the book
+   *   publishes more than one — see openTocWithLiveServer.
    */
-  handleOpenTocLiveServer() {
+  handleOpenTocLiveServer(version) {
     const bookDir = this.selectedBookPath;
     if (!bookDir) {
       vscode.window.showWarningMessage("Choose a book folder first.");
       return;
     }
-    openTocWithLiveServer(bookDir);
+    openTocWithLiveServer(bookDir, version);
   }
 
   /**
@@ -564,6 +578,66 @@ class AuthorToolsController {
       config,
       choice.action === "open" ? choice.fileName : undefined,
     );
+  }
+
+  /**
+   * Opens one of the active book's chapter markdown files for editing.
+   * @param {string} fileName - Chapter file name, e.g. "01-welcome.md".
+   */
+  async handleOpenChapterFile(fileName) {
+    const bookDir = this.selectedBookPath;
+    if (!bookDir) {
+      vscode.window.showWarningMessage("Choose a book folder first.");
+      return;
+    }
+    const filePath = path.join(bookDir, "chapters", fileName);
+    try {
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
+      await vscode.window.showTextDocument(doc, { preview: false });
+    } catch (error) {
+      vscode.window.showErrorMessage(`Could not open ${filePath}: ${error.message || error}`);
+    }
+  }
+
+  /**
+   * Prompts for a new chapter file name, creates it (with a placeholder
+   * heading) in the active book's chapters/ folder, and opens it for editing.
+   */
+  async handleAddChapter() {
+    const bookDir = this.selectedBookPath;
+    if (!bookDir) {
+      vscode.window.showWarningMessage("Choose a book folder first.");
+      return;
+    }
+    const existing = new Set(listChapters(bookDir));
+    const name = await vscode.window.showInputBox({
+      title: "New chapter file name",
+      prompt: "File name for the new chapter, without the .md extension",
+      placeHolder: "e.g. 10-new-topic",
+      ignoreFocusOut: true,
+      validateInput: (value) => {
+        const trimmed = (value || "").trim();
+        if (!trimmed) {
+          return "Enter a file name.";
+        }
+        if (!/^[a-zA-Z0-9._-]+$/.test(trimmed)) {
+          return "Use only letters, numbers, dots, hyphens, and underscores.";
+        }
+        if (existing.has(trimmed)) {
+          return "A chapter with that name already exists.";
+        }
+        return null;
+      },
+    });
+    if (!name) {
+      return;
+    }
+    const chaptersDir = path.join(bookDir, "chapters");
+    const filePath = path.join(chaptersDir, `${name.trim()}.md`);
+    fs.mkdirSync(chaptersDir, { recursive: true });
+    fs.writeFileSync(filePath, "# New Chapter\n\n", "utf8");
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
+    await vscode.window.showTextDocument(doc, { preview: false });
   }
 
   /**
@@ -817,7 +891,17 @@ function activate(context) {
     ),
 
     vscode.commands.registerCommand("authorTools.openTocWithLiveServer", () =>
-      withBookAndConfig((bookDir) => openTocWithLiveServer(bookDir)),
+      withBookAndConfig(async (bookDir, config) => {
+        const names = versionNames(config);
+        if (names.length <= 1) {
+          return openTocWithLiveServer(bookDir);
+        }
+        const picked = await vscode.window.showQuickPick(names, { title: "Preview which version?" });
+        if (!picked) {
+          return;
+        }
+        return openTocWithLiveServer(bookDir, picked);
+      }),
     ),
 
     vscode.commands.registerCommand("authorTools.signIn", async () => {

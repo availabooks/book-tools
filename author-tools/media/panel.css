@@ -156,6 +156,16 @@ section {
   margin: 0;
 }
 
+.task-body .extra-buttons {
+  display: contents;
+}
+
+.task-body .extra-buttons > button {
+  width: auto;
+  align-self: flex-start;
+  margin: 0;
+}
+
 .mode-groups {
   display: flex;
   flex-direction: column;
@@ -257,6 +267,7 @@ button.choice:focus {
 .tone-preview { --tone: var(--vscode-charts-green, #22c55e); }
 .tone-publish { --tone: var(--vscode-charts-orange, #f59e0b); }
 .tone-assessment { --tone: var(--vscode-charts-purple, #8b5cf6); }
+.tone-edit { --tone: var(--vscode-charts-yellow, #eab308); }
 
 .choice-icon {
   display: grid;
@@ -295,6 +306,8 @@ button.choice:focus {
 }
 
 .choice-chevron {
+  margin-left: auto;
+  flex-shrink: 0;
   opacity: 0.45;
   width: 1.15rem;
   height: 1.15rem;
@@ -343,16 +356,22 @@ button.choice:focus {
   background: var(--vscode-list-hoverBackground);
 }
 
-.chapter-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(3.4rem, 1fr));
-  gap: 0.25rem;
+.checklist .file-row {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0.28rem 0.4rem;
+  border: none;
+  background: transparent;
+  color: var(--vscode-foreground);
+  font: inherit;
+  text-align: left;
+  border-radius: var(--pico-border-radius);
+  cursor: pointer;
 }
 
-.chapter-grid label {
-  justify-content: center;
-  gap: 0.1rem;
-  padding: 0.35rem 0.3rem;
+.checklist .file-row:hover {
+  background: var(--vscode-list-hoverBackground);
 }
 
 .btn-row {

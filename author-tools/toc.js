@@ -5,7 +5,9 @@ const { chapterTitleForToc, sectionsFromChapterHtml } = require("./html");
 /**
  * Builds the toc post HTML (visible book title, author and chapter list).
  * @param {object} bookInfo - Parsed config.json.
- * @param {object[]} chapters - TOC chapter objects with label, id, text, sections.
+ * @param {object[]} chapters - TOC chapter objects with label, id, text, sections,
+ *   and optionally href (the chapter's page filename, when it differs from
+ *   the classic `${id}.html` convention — see the versioned build in staticSite.js).
  */
 function buildTocHtml(bookInfo, chapters) {
   const authors = bookInfo.authors || [];
@@ -18,8 +20,8 @@ function buildTocHtml(bookInfo, chapters) {
   ];
   for (const chapter of chapters) {
     lines.push(
-      `<div class="book-chapter">${chapter.label}:` +
-        `<a href="${chapter.id}.html">${chapter.text}</a></div>`,
+      `<div class="book-chapter">${chapter.label}: ` +
+        `<a href="${chapter.href || `${chapter.id}.html`}">${chapter.text}</a></div>`,
     );
   }
   lines.push("</div></div>");

@@ -21,6 +21,13 @@ const { button, details, div, h2, header, input, label, option, p, pre, section,
 
 const TASKS = [
   {
+    id: "editChapters",
+    label: "Edit",
+    hint: "Open a chapter file for editing, or add a new chapter",
+    icon: "book-open",
+    tone: "edit",
+  },
+  {
     id: "preview",
     label: "Publish",
     hint: "Build selected chapters into dist/<book> as a static site",
@@ -62,15 +69,52 @@ const TASK_MODES = {
  * for actions that belong to the task but don't share its chapter/assessment
  * picker: a "launcher" posts a message straight to the extension (no run-action
  * plumbing), a "run" goes through the normal run-action flow but never needs a
- * selection.
- * @type {Record<string, { kind: "launcher" | "run", id: string, label: string, icon: string }[]>}
+ * selection. The preview task's own "View Local Preview" launcher(s) are
+ * computed dynamically (see previewLaunchers) since a book with more than one
+ * published version needs one per version instead.
+ * @type {Record<string, { kind: "launcher" | "run", id: string, label: string, icon: string, version?: string }[]>}
  */
 const TASK_EXTRA_BUTTONS = {
   preview: [
-    { kind: "launcher", id: "openTocLiveServer", label: "View Local Preview", icon: "list" },
     { kind: "run", id: "deployStaticPreview", label: "Deploy preview to production", icon: "upload" },
   ],
 };
+
+/**
+ * Capitalized display label for a version name, e.g. "alpha" -> "Alpha".
+ * @param {string} name
+ */
+function versionLabel(name) {
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/**
+ * "View Local Preview" launcher(s) for the preview task: one per declared
+ * version, each opening that version's own dist/<book>/<version>/toc.html,
+ * when the active book publishes more than one version; a single generic
+ * launcher otherwise (dist/<book>/toc.html).
+ */
+function previewLaunchers() {
+  if (versions.val.length > 1) {
+    return versions.val.map((name) => ({
+      kind: "launcher",
+      id: "openTocLiveServer",
+      version: name,
+      label: `Preview ${versionLabel(name)}`,
+      icon: "list",
+    }));
+  }
+  return [{ kind: "launcher", id: "openTocLiveServer", label: "View Local Preview", icon: "list" }];
+}
+
+/**
+ * Every extra action button for a wizard task, in display order.
+ * @param {string} taskId - Task the buttons belong to.
+ */
+function extraButtonsFor(taskId) {
+  const extras = TASK_EXTRA_BUTTONS[taskId] || [];
+  return taskId === "preview" ? [...previewLaunchers(), ...extras] : extras;
+}
 
 /** Item pickers each wizard task needs, in display order. */
 const TASK_PICKERS = {
@@ -98,6 +142,7 @@ const chapters = van.state(/** @type {string[]} */ ([]));
 const checkedChapters = van.state(new Set());
 const assessments = van.state(/** @type {string[]} */ ([]));
 const checkedAssessments = van.state(new Set());
+const versions = van.state(/** @type {string[]} */ ([]));
 const info = van.state("");
 const signedInEmail = van.state(/** @type {string | null} */ (null));
 const running = van.state(false);
@@ -258,7 +303,7 @@ function runAction(action) {
 
 /**
  * Applies a state snapshot from the extension.
- * @param {{ error?: string, books: { path: string, label: string }[], selectedBookPath?: string, chapters: string[], assessments: string[], info: string, running?: boolean, signedInEmail?: string | null }} state
+ * @param {{ error?: string, books: { path: string, label: string }[], selectedBookPath?: string, chapters: string[], assessments: string[], versions?: string[], info: string, running?: boolean, signedInEmail?: string | null }} state
  */
 function applyState(state) {
   error.val = state.error || "";
@@ -266,6 +311,7 @@ function applyState(state) {
   selectedBookPath.val = state.selectedBookPath;
   chapters.val = state.chapters || [];
   assessments.val = state.assessments || [];
+  versions.val = state.versions || [];
   info.val = state.info || "";
   signedInEmail.val = state.signedInEmail || null;
   pruneChecked(checkedChapters, chapters.val);
@@ -459,9 +505,9 @@ function ChapterPicker(taskId) {
         single ? undefined : ChapterSelectToggle(),
       ),
       div(
-        { class: "checklist chapter-grid" },
+        { class: "checklist chapter-list" },
         chapters.val.length === 0
-          ? p({ class: "choice-hint" }, "No numbered chapter files in this book.")
+          ? p({ class: "choice-hint" }, "No chapter files in this book.")
           : chapters.val.map((item) => label(chapterInput(item, single), item)),
       ),
     );
@@ -572,7 +618,7 @@ function pickerFor(name, taskId) {
  * One of a wizard task's extra action buttons (see TASK_EXTRA_BUTTONS): a
  * launcher posts a message straight to the extension, a run goes through the
  * normal run-action flow — neither needs the task's chapter/assessment picker.
- * @param {{ kind: "launcher" | "run", id: string, label: string, icon: string }} extra
+ * @param {{ kind: "launcher" | "run", id: string, label: string, icon: string, version?: string }} extra
  */
 function ExtraButton(extra) {
   if (extra.kind === "launcher") {
@@ -580,7 +626,9 @@ function ExtraButton(extra) {
       {
         type: "button",
         disabled: () => running.val,
-        onclick: () => vscode.postMessage({ type: extra.id }),
+        onclick: () => vscode.postMessage(
+          extra.version ? { type: extra.id, version: extra.version } : { type: extra.id },
+        ),
       },
       Icon(extra.icon),
       extra.label,
@@ -631,8 +679,82 @@ function WizardTaskDetails(task) {
       ModePicker(modes, task.id),
       ...pickers.map((name) => pickerFor(name, task.id)),
       ModeRunButton(task.id),
-      ...(TASK_EXTRA_BUTTONS[task.id] || []).map(ExtraButton),
+      () => div({ class: "extra-buttons" }, ...extraButtonsFor(task.id).map(ExtraButton)),
     ),
+  );
+}
+
+/**
+ * One row in the Edit task's chapter file list — clicking it asks the
+ * extension to open that chapter's markdown file for editing.
+ * @param {string} base - Chapter file base (without ".md"), from the chapters state.
+ */
+function ChapterFileRow(base) {
+  const fileName = `${base}.md`;
+  return button(
+    {
+      type: "button",
+      class: "file-row",
+      onclick: () => vscode.postMessage({ type: "openChapterFile", fileName }),
+    },
+    fileName,
+  );
+}
+
+/**
+ * The Edit task's body: every chapter markdown file (clickable to open, see
+ * ChapterFileRow) plus an "Add Chapter" button that creates a new one.
+ */
+function EditChaptersBody() {
+  return () =>
+    div(
+      { class: "task-body" },
+      div(
+        { class: "checklist chapter-list" },
+        chapters.val.length === 0
+          ? p({ class: "choice-hint" }, "No chapter files in this book.")
+          : chapters.val.map((base) => ChapterFileRow(base)),
+      ),
+      button(
+        {
+          type: "button",
+          onclick: () => vscode.postMessage({ type: "addChapter" }),
+        },
+        Icon("plus"),
+        "Add Chapter",
+      ),
+    );
+}
+
+/**
+ * The "Edit" task rendered as a collapsible <details>, listing chapter
+ * markdown files (see EditChaptersBody) instead of the mode/picker/run-button
+ * layout other wizard tasks use.
+ * @param {{ id: string, label: string, hint: string, icon: string, tone: string }} task
+ */
+function EditChaptersDetails(task) {
+  return details(
+    {
+      class: `task tone-${task.tone}`,
+      open: () => expandedTasks.val.has(task.id),
+    },
+    summary(
+      {
+        class: "task-summary",
+        onclick: (event) => {
+          event.preventDefault();
+          toggleTask(task.id);
+        },
+      },
+      span({ class: "choice-icon" }, Icon(task.icon)),
+      span(
+        { class: "choice-copy" },
+        strong(task.label),
+        span({ class: "choice-hint" }, task.hint),
+      ),
+      Icon("chevron-right", "choice-chevron"),
+    ),
+    EditChaptersBody(),
   );
 }
 
@@ -664,7 +786,12 @@ function LauncherRow(task) {
 function TaskList() {
   return div(
     { class: "tasks" },
-    ...TASKS.map((task) => (LAUNCHER_TASKS[task.id] ? LauncherRow(task) : WizardTaskDetails(task))),
+    ...TASKS.map((task) => {
+      if (task.id === "editChapters") {
+        return EditChaptersDetails(task);
+      }
+      return LAUNCHER_TASKS[task.id] ? LauncherRow(task) : WizardTaskDetails(task);
+    }),
   );
 }
 

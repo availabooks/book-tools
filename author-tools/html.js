@@ -1,3 +1,4 @@
+const path = require("path");
 const cheerio = require("cheerio");
 const { decodeHTML } = require("entities");
 
@@ -138,6 +139,69 @@ function runPreProcess(html) {
 }
 
 /**
+ * Removes every <div> whose class list includes any of classNames. Used by
+ * the versioned static-site build (see staticSite.js) to drop content meant
+ * only for a sibling version — e.g. a `<div class="beta">` block is stripped
+ * out when building the "alpha" version.
+ * @param {string} html - Chapter HTML.
+ * @param {string[]} classNames - Class names to strip divs for.
+ */
+function removeDivsWithAnyClass(html, classNames) {
+  if (classNames.length === 0) {
+    return html;
+  }
+  const $ = loadFragment(html);
+  $("div").each((_, el) => {
+    const $div = $(el);
+    if (classNames.some((name) => $div.hasClass(name))) {
+      $div.remove();
+    }
+  });
+  return $.html();
+}
+
+/**
+ * A version chapter's display number, derived from its own published
+ * filename rather than its position in the list, e.g. "2.html" -> "2".
+ * @param {string} filename - A version chapter's filename, from config.json.
+ */
+function chapterNumberFromFilename(filename) {
+  return path.basename(filename, path.extname(filename));
+}
+
+/**
+ * Rewrites each `class="book-link"` anchor for one built version of a book.
+ * Such a link comes out of pandoc as `<a class="book-link" href="chapter-id">
+ * link text</a>` (from markdown `[link text](chapter-id){.book-link}`) — its
+ * href is a bare chapter id, not a real filename. This replaces that href
+ * with the target chapter's filename plus a "#"-anchor generated from the
+ * link's own text, and prefixes the link text with the target chapter's
+ * number (its published filename, e.g. "2.html" -> "2"), label and title,
+ * e.g. "Chapter 2. Your First Lines of Code: link text". Anchors whose href
+ * doesn't match any chapter in versionChapters are left untouched.
+ * @param {string} html - Chapter HTML.
+ * @param {string} chapterLabel - config.json's chapterLabel (e.g. "Chapter").
+ * @param {{id: string, title: string, filename: string}[]} versionChapters - This version's chapter list, from config.json.
+ */
+function rewriteBookLinks(html, chapterLabel, versionChapters) {
+  const $ = loadFragment(html);
+  $("a.book-link").each((_, el) => {
+    const $link = $(el);
+    const targetId = ($link.attr("href") || "").trim();
+    const target = versionChapters.find((chapter) => chapter.id === targetId);
+    if (!target) {
+      return;
+    }
+    const linkText = $link.text();
+    const anchor = linkText.trim().toLowerCase().replace(/\s+/g, "-");
+    const chapterNumber = chapterNumberFromFilename(target.filename);
+    $link.attr("href", `${target.filename}#${anchor}`);
+    $link.text(`${chapterLabel} ${chapterNumber}. ${target.title}: ${linkText}`);
+  });
+  return $.html();
+}
+
+/**
  * Normalizes HTML so local generation can be compared to the Blogger feed's content.
  * @param {string} htmlText - Raw HTML string.
  */
@@ -220,6 +284,9 @@ module.exports = {
   sectionsFromChapterHtml,
   makeAiConversation,
   runPreProcess,
+  removeDivsWithAnyClass,
+  chapterNumberFromFilename,
+  rewriteBookLinks,
   normalizeHtmlForCompare,
   htmlContentEquals,
   splitAroundPost,

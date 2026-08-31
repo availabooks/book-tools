@@ -95,7 +95,8 @@ function staticOutDirFor(bookDir) {
 }
 
 /**
- * Numbered chapter bases (the "1" in 1.md) for a book folder, sorted numerically.
+ * Chapter bases (the "1" in 1.md, or "01-welcome" in 01-welcome.md) for a
+ * book folder, sorted naturally (numeric-aware, so "2" sorts before "10").
  * Chapters live in the book folder's "chapters" subdirectory.
  * @param {string} bookDir - Absolute path to a book folder.
  */
@@ -108,12 +109,12 @@ function listChapters(bookDir) {
   }
   const bases = [];
   for (const name of names) {
-    const match = /^(\d+)\.md$/i.exec(name);
+    const match = /^(.+)\.md$/i.exec(name);
     if (match) {
       bases.push(match[1]);
     }
   }
-  return bases.sort((a, b) => Number(a) - Number(b));
+  return bases.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
 }
 
 /**
@@ -150,10 +151,21 @@ function readConfig(bookDir) {
   }
 }
 
+/**
+ * Names of a book's published versions (config.json's "versions" object
+ * keys), in declaration order — empty for a book with no "versions"
+ * property, which still builds/publishes as a single flat site.
+ * @param {object} config - Parsed config.json.
+ */
+function versionNames(config) {
+  return config.versions ? Object.keys(config.versions) : [];
+}
+
 module.exports = {
   findBooks,
   staticOutDirFor,
   listChapters,
   listAssessments,
   readConfig,
+  versionNames,
 };
