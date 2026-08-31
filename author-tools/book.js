@@ -81,17 +81,17 @@ function findBooks(workspaceFolderPaths) {
 }
 
 /**
- * Absolute path to a book's local-preview folder: <root>/local/<bookName>,
+ * Absolute path to a book's static-site build output: <root>/dist/<bookName>,
  * where <root> is the directory containing the "books" folder (or, for a
  * book opened as its own workspace folder with no "books" wrapper, the
- * book folder's own parent). "local" is a sister of "books", not nested
+ * book folder's own parent). "dist" is a sister of "books", not nested
  * inside the book folder.
  * @param {string} bookDir - Absolute path to a book folder.
  */
-function localDirFor(bookDir) {
+function staticOutDirFor(bookDir) {
   const parent = path.dirname(bookDir);
   const root = path.basename(parent) === "books" ? path.dirname(parent) : parent;
-  return path.join(root, "local", path.basename(bookDir));
+  return path.join(root, "dist", path.basename(bookDir));
 }
 
 /**
@@ -152,7 +152,7 @@ function readConfig(bookDir) {
 
 module.exports = {
   findBooks,
-  localDirFor,
+  staticOutDirFor,
   listChapters,
   listAssessments,
   readConfig,

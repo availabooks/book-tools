@@ -1,0 +1,164 @@
+const { spawn } = require("child_process");
+
+let wranglerChecked = false;
+
+/**
+ * Error from a non-zero wrangler exit, carrying its captured output so
+ * callers can pattern-match on it (e.g. "project already exists").
+ */
+class WranglerError extends Error {
+  constructor(message, stdout, stderr) {
+    super(message);
+    this.stdout = stdout;
+    this.stderr = stderr;
+  }
+}
+
+/**
+ * Quotes one argument for cmd.exe: wraps in double quotes and doubles any
+ * embedded double quotes, leaving args with no special characters bare.
+ * Needed because spawning with shell:true does NOT escape an args array —
+ * Node just concatenates it raw — so an outDir under a path with spaces
+ * (a common Windows user-profile pattern) would otherwise split into
+ * multiple arguments.
+ * @param {string} arg
+ */
+function quoteForCmd(arg) {
+  const text = String(arg);
+  if (!/[\s"^&|<>()%]/.test(text)) {
+    return text;
+  }
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Runs the wrangler CLI with args, streaming stdout/stderr to log as it
+ * arrives and returning the full captured stdout on success. Wrangler's
+ * global npm install is a .cmd/.ps1 shim on Windows, not a plain .exe, so
+ * this needs shell:true to be found via PATH — the whole command is quoted
+ * into one string first (see quoteForCmd) rather than handing spawn an args
+ * array, since shell:true does not escape those.
+ * @param {string[]} args - CLI arguments for wrangler.
+ * @param {(text: string) => void} [log] - Output sink for live progress lines.
+ * @param {object} [env] - Extra environment variables for the child (e.g.
+ *   CLOUDFLARE_ACCOUNT_ID), merged over process.env.
+ */
+function runWranglerProcess(args, log, env) {
+  return new Promise((resolve, reject) => {
+    const command = ["wrangler", ...args].map(quoteForCmd).join(" ");
+    const child = spawn(command, { windowsHide: true, shell: true, env: { ...process.env, ...env } });
+    const stdoutChunks = [];
+    const stderrChunks = [];
+
+    child.stdout.on("data", (chunk) => {
+      stdoutChunks.push(chunk);
+      if (log) {
+        log(chunk.toString("utf8").replace(/\r?\n$/, ""));
+      }
+    });
+    child.stderr.on("data", (chunk) => {
+      stderrChunks.push(chunk);
+      if (log) {
+        log(chunk.toString("utf8").replace(/\r?\n$/, ""));
+      }
+    });
+
+    child.on("error", (error) => {
+      if (error.code === "ENOENT") {
+        reject(
+          new Error(
+            "wrangler was not found on PATH. Install it with `npm install -g wrangler`, run `wrangler login` once in a real terminal, then reload the window.",
+          ),
+        );
+        return;
+      }
+      reject(error);
+    });
+
+    child.on("close", (code) => {
+      const stdout = Buffer.concat(stdoutChunks).toString("utf8");
+      const stderr = Buffer.concat(stderrChunks).toString("utf8");
+      if (code !== 0) {
+        reject(new WranglerError(`wrangler exited with code ${code}`, stdout, stderr));
+        return;
+      }
+      resolve(stdout);
+    });
+  });
+}
+
+/**
+ * Confirms wrangler is on PATH, throwing a friendly error once if it is not.
+ * Cached after the first successful check.
+ */
+async function resolveWrangler() {
+  if (wranglerChecked) {
+    return;
+  }
+  await runWranglerProcess(["--version"]);
+  wranglerChecked = true;
+}
+
+/**
+ * Creates a Cloudflare Pages project if it doesn't already exist, tolerating
+ * an "already exists" failure as success so this is safe to call on every
+ * deploy. Uses `pages project create` rather than relying on `pages deploy`'s
+ * implicit auto-create, which can prompt interactively for project name/
+ * production branch when run without a TTY.
+ * @param {string} projectName - Cloudflare Pages project name.
+ * @param {(text: string) => void} log - Output sink for progress lines.
+ * @param {string} [accountId] - Cloudflare account id, when the logged-in
+ *   token has access to more than one account (see CLOUDFLARE_ACCOUNT_ID) —
+ *   without it, an ambiguous account would otherwise prompt interactively.
+ */
+async function ensurePagesProject(projectName, log, accountId) {
+  await resolveWrangler();
+  const env = accountId ? { CLOUDFLARE_ACCOUNT_ID: accountId } : undefined;
+  try {
+    await runWranglerProcess(
+      ["pages", "project", "create", projectName, "--production-branch", "main"],
+      log,
+      env,
+    );
+    log(`Created Cloudflare Pages project '${projectName}'.`);
+  } catch (error) {
+    if (error instanceof WranglerError && /already exists/i.test(`${error.stdout}\n${error.stderr}`)) {
+      log(`Cloudflare Pages project '${projectName}' already exists — reusing it.`);
+      return;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Direct-uploads outDir to a Cloudflare Pages project and returns its
+ * *.pages.dev URL. Deploys straight to production by default (no --branch)
+ * — unlike a per-book preview, nothing depends on this project before this
+ * deploy exists, so there's no "avoid touching something live" concern here.
+ * @param {string} outDir - Absolute path to the built static site.
+ * @param {string} projectName - Cloudflare Pages project name.
+ * @param {(text: string) => void} log - Output sink for progress lines.
+ * @param {string} [accountId] - Cloudflare account id, see ensurePagesProject.
+ * @param {string} [branch] - Optional --branch value, for a non-production deploy.
+ */
+async function deployToPages(outDir, projectName, log, accountId, branch) {
+  await resolveWrangler();
+  const env = accountId ? { CLOUDFLARE_ACCOUNT_ID: accountId } : undefined;
+  const args = ["pages", "deploy", outDir, "--project-name", projectName];
+  if (branch) {
+    args.push(`--branch=${branch}`);
+  }
+  const stdout = await runWranglerProcess(args, log, env);
+  const match = stdout.match(/https:\/\/[a-z0-9.-]*\.pages\.dev\S*/i);
+  if (!match) {
+    throw new Error("wrangler pages deploy succeeded but no *.pages.dev URL was found in its output.");
+  }
+  return match[0];
+}
+
+module.exports = {
+  WranglerError,
+  resolveWrangler,
+  ensurePagesProject,
+  deployToPages,
+};

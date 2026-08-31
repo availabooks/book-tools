@@ -3,6 +3,7 @@ const path = require("path");
 const yaml = require("js-yaml");
 
 const { convertMarkdownToHtml } = require("./pandoc");
+const { runPreProcess } = require("./html");
 
 /**
  * Pulls "_$_"-prefixed pre-process params out of a chapter's YAML frontmatter.
@@ -56,8 +57,21 @@ async function localChapterSourceHtml(bookDir, chapterBase) {
   return processDocument(fileContents, chapterBase);
 }
 
+/**
+ * Converts a local markdown chapter to HTML the same way a published post
+ * would render, including the ai-conversation preprocessing pass. Pure (no
+ * vscode dependency) so it's usable from both the vscode-aware publish path
+ * and the static-site build path.
+ * @param {string} bookDir - Absolute path to the book folder.
+ * @param {string} chapterBase - Chapter id without extension, e.g. '1'.
+ */
+async function localChapterHtml(bookDir, chapterBase) {
+  return runPreProcess(await localChapterSourceHtml(bookDir, chapterBase));
+}
+
 module.exports = {
   getPreProcessArgs,
   processDocument,
   localChapterSourceHtml,
+  localChapterHtml,
 };

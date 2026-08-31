@@ -1,0 +1,330 @@
+const vscode = require("vscode");
+const https = require("https");
+const { URL } = require("url");
+
+const APP_BASE_URL = "https://app.availabooks.com";
+const SESSION_SECRET_KEY = "availabooks.session";
+const SESSION_EMAIL_KEY = "availabooks.sessionEmail";
+
+// `app`'s completeSignIn (app/src/auth/complete.ts) writes the sealed
+// session under one of two cookie names depending on whether the signed-in
+// user has an organization membership WorkOS auto-selected (see
+// setSessionCookie/sessionCookieNameForCourse in app/src/auth/session.ts):
+// the plain legacy name for an identity with no org, or a per-course name
+// when one was selected. This extension has no notion of "which course" —
+// book-publish access is independent of course orgs — so it must accept
+// whichever name the server actually issued rather than assuming one.
+const LEGACY_SESSION_COOKIE = "availabooks-app-session";
+const COURSE_COOKIE_PREFIX = "availabook-course-";
+
+let extensionContext;
+
+/**
+ * Stores the extension context so the rest of this module can reach
+ * SecretStorage/globalState without every call site threading it through —
+ * mirrors extension.js's own module-level `outputChannel`/`selectedBookPath`.
+ * @param {vscode.ExtensionContext} context
+ */
+function init(context) {
+  extensionContext = context;
+}
+
+/**
+ * Posts/gets JSON against `app` using Node's `https` module directly rather
+ * than the global `fetch` — deliberately, not out of habit: WHATWG fetch's
+ * Set-Cookie handling is inconsistent across runtimes (some hide it like a
+ * browser, some collapse several Set-Cookie headers into one ambiguous
+ * comma-joined string), and `app`'s setSessionCookie (app/src/auth/session.ts)
+ * always sends *multiple* Set-Cookie headers for the same cookie name (it
+ * clears old variants before writing the real one). Node's raw
+ * `IncomingMessage.headers["set-cookie"]` is always a plain array of the
+ * literal header lines, with no such ambiguity.
+ * @param {string} path
+ * @param {{ method?: string, body?: object, cookiePair?: { name: string, value: string } }} [options]
+ * @returns {Promise<{ status: number, json: object, setCookie: string[] }>}
+ */
+function requestJson(path, options = {}) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(`${APP_BASE_URL}${path}`);
+    const payload = options.body ? JSON.stringify(options.body) : undefined;
+    const headers = {
+      Origin: "http://localhost",
+      ...(payload
+        ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) }
+        : {}),
+      ...(options.cookiePair
+        ? { Cookie: `${options.cookiePair.name}=${options.cookiePair.value}` }
+        : {}),
+    };
+    const req = https.request(
+      {
+        hostname: url.hostname,
+        path: `${url.pathname}${url.search}`,
+        method: options.method || "GET",
+        headers,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          let json;
+          try {
+            json = text ? JSON.parse(text) : {};
+          } catch {
+            json = {};
+          }
+          const setCookieHeader = res.headers["set-cookie"];
+          resolve({
+            status: res.statusCode,
+            json,
+            setCookie: Array.isArray(setCookieHeader) ? setCookieHeader : setCookieHeader ? [setCookieHeader] : [],
+          });
+        });
+      },
+    );
+    req.on("error", reject);
+    if (payload) {
+      req.write(payload);
+    }
+    req.end();
+  });
+}
+
+/**
+ * Finds our session cookie (legacy or per-course name — see the constants'
+ * doc comment above) among several Set-Cookie header lines, ignoring
+ * attributes (Path/Domain/Secure/...) since this module only ever resends
+ * the bare name=value pair, always against APP_BASE_URL. `app` clears older
+ * cookie variants (empty value) *before* writing the real one, so several
+ * headers can share the same name — the last one is the one that actually
+ * took effect (RFC 6265 last-write-wins), so this keeps scanning rather than
+ * returning on the first match.
+ * @param {string[]} setCookieHeaders
+ * @returns {{ name: string, value: string } | null}
+ */
+function findSessionCookie(setCookieHeaders) {
+  let found = null;
+  for (const entry of setCookieHeaders) {
+    const [pair] = entry.split(";");
+    const eq = pair.indexOf("=");
+    if (eq === -1) {
+      continue;
+    }
+    const name = pair.slice(0, eq).trim();
+    if (name === LEGACY_SESSION_COOKIE || name.startsWith(COURSE_COOKIE_PREFIX)) {
+      found = { name, value: pair.slice(eq + 1).trim() };
+    }
+  }
+  return found;
+}
+
+/**
+ * @returns {Promise<{ name: string, value: string } | null>}
+ */
+async function getStoredSession() {
+  const raw = await extensionContext.secrets.get(SESSION_SECRET_KEY);
+  if (!raw) {
+    return null;
+  }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * @param {{ name: string, value: string }} cookiePair
+ */
+async function storeSession(cookiePair) {
+  await extensionContext.secrets.store(SESSION_SECRET_KEY, JSON.stringify(cookiePair));
+}
+
+async function clearStoredSession() {
+  await extensionContext.secrets.delete(SESSION_SECRET_KEY);
+}
+
+/**
+ * Signed-in email for display (e.g. the sidebar panel), or null when signed out.
+ */
+function signedInEmail() {
+  return extensionContext.globalState.get(SESSION_EMAIL_KEY) || null;
+}
+
+/**
+ * Prompts email + emailed one-time code via VS Code's native input boxes and
+ * exchanges them for a sealed WorkOS session (Magic Auth: two JSON POSTs, no
+ * browser redirect needed — see app/src/routes/api/auth.ts). Stores the
+ * resulting session cookie in SecretStorage. Loops on a wrong/expired code
+ * rather than failing the whole flow on one typo.
+ * @param {(text: string) => void} [log]
+ */
+async function signIn(log) {
+  const email = await vscode.window.showInputBox({
+    prompt: "Sign in to Availabooks — email address",
+    placeHolder: "you@example.com",
+    ignoreFocusOut: true,
+    validateInput: (value) => (value && value.includes("@") ? null : "Enter a valid email address"),
+  });
+  if (!email) {
+    throw new Error("Sign-in cancelled.");
+  }
+
+  const sendResult = await requestJson("/api/auth/magic/send", { method: "POST", body: { email } });
+  if (sendResult.status < 200 || sendResult.status >= 300) {
+    throw new Error(`Could not send a sign-in code: ${sendResult.json.error || `HTTP ${sendResult.status}`}`);
+  }
+  if (log) {
+    log(`Sent a sign-in code to ${email}.`);
+  }
+
+  for (;;) {
+    const code = await vscode.window.showInputBox({
+      prompt: `Enter the sign-in code emailed to ${email}`,
+      placeHolder: "123456",
+      ignoreFocusOut: true,
+    });
+    if (!code) {
+      throw new Error("Sign-in cancelled.");
+    }
+
+    const verifyResult = await requestJson("/api/auth/magic/verify", { method: "POST", body: { email, code } });
+    if (verifyResult.status >= 200 && verifyResult.status < 300) {
+      const session = findSessionCookie(verifyResult.setCookie);
+      if (!session) {
+        throw new Error("Signed in, but no session cookie was returned. Please try again.");
+      }
+      await storeSession(session);
+      await extensionContext.globalState.update(SESSION_EMAIL_KEY, email);
+      if (log) {
+        log(`Signed in as ${email}.`);
+      }
+      return email;
+    }
+
+    const retry = await vscode.window.showErrorMessage(
+      `Sign-in failed: ${verifyResult.json.error || `HTTP ${verifyResult.status}`}`,
+      "Try Again",
+    );
+    if (retry !== "Try Again") {
+      throw new Error("Sign-in cancelled.");
+    }
+  }
+}
+
+/**
+ * Clears the stored session. Does not revoke it server-side (WorkOS sealed
+ * sessions have no revocation endpoint used elsewhere in this codebase) —
+ * it simply expires on its own and is no longer sent by this extension.
+ */
+async function signOut() {
+  await clearStoredSession();
+  await extensionContext.globalState.update(SESSION_EMAIL_KEY, undefined);
+}
+
+/**
+ * Calls one `app` API endpoint with the stored session cookie, transparently
+ * handling session rotation (refreshSealedSession issues a new cookie on an
+ * expired-but-refreshable session) and a one-time sign-in retry on 401.
+ * @param {string} path - e.g. "/api/books/js/publish-token".
+ * @param {{ method?: string, body?: object }} [options]
+ * @param {(text: string) => void} [log]
+ */
+async function apiRequest(path, options = {}, log) {
+  let session = await getStoredSession();
+  if (!session) {
+    await signIn(log);
+    session = await getStoredSession();
+  }
+
+  const doRequest = async () => {
+    const result = await requestJson(path, { ...options, cookiePair: session });
+    const rotated = findSessionCookie(result.setCookie);
+    if (rotated) {
+      await storeSession(rotated);
+      session = rotated;
+    }
+    return result;
+  };
+
+  let result = await doRequest();
+
+  if (result.status === 401) {
+    await clearStoredSession();
+    await signIn(log);
+    session = await getStoredSession();
+    result = await doRequest();
+    if (result.status === 401) {
+      throw new Error("Sign-in failed — please try the command again.");
+    }
+  }
+
+  if (result.status === 403) {
+    throw new Error(
+      `You don't have publish access to this book (${result.json.error || "forbidden"}). Ask a superuser to grant you access.`,
+    );
+  }
+
+  if (result.status < 200 || result.status >= 300) {
+    throw new Error(result.json.error || `Availabooks API request failed: HTTP ${result.status}`);
+  }
+
+  return result.json;
+}
+
+/**
+ * Mints a short-lived Cloudflare Pages-deploy token for `slug`, gated by the
+ * signed-in user's book-publish authorization (see app/src/book-access.ts).
+ * @param {string} slug - The book's app-catalog slug (config.json's appSlug).
+ * @param {(text: string) => void} [log]
+ */
+async function requestPublishToken(slug, log) {
+  if (log) {
+    log(`Requesting a publish token for '${slug}'...`);
+  }
+  return apiRequest(`/api/books/${slug}/publish-token`, { method: "POST" }, log);
+}
+
+/**
+ * Lists current owners of a book, each as { id, label } — label is a
+ * display name/email resolved server-side when available, falling back to
+ * the bare WorkOS user id.
+ * @param {string} slug
+ * @param {(text: string) => void} [log]
+ * @returns {Promise<{ slug: string, owners: { id: string, label: string }[] }>}
+ */
+async function getBookAccess(slug, log) {
+  return apiRequest(`/api/books/${slug}/access`, {}, log);
+}
+
+/**
+ * Grants publish access by email, returning the updated owner list.
+ * @param {string} slug
+ * @param {string} email
+ * @param {(text: string) => void} [log]
+ */
+async function addBookOwner(slug, email, log) {
+  return apiRequest(`/api/books/${slug}/access`, { method: "POST", body: { addOwnerEmail: email } }, log);
+}
+
+/**
+ * Revokes publish access by WorkOS user id, returning the updated owner list.
+ * @param {string} slug
+ * @param {string} ownerId
+ * @param {(text: string) => void} [log]
+ */
+async function removeBookOwner(slug, ownerId, log) {
+  return apiRequest(`/api/books/${slug}/access`, { method: "POST", body: { removeOwnerId: ownerId } }, log);
+}
+
+module.exports = {
+  init,
+  signIn,
+  signOut,
+  signedInEmail,
+  requestPublishToken,
+  getBookAccess,
+  addBookOwner,
+  removeBookOwner,
+};

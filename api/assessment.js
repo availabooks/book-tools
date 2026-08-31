@@ -436,20 +436,32 @@ function getAssessmentJson(id){
           gotAssessment(data)
         })
       
-    }else{ 
+    }else if(window.SYSTEM_FILES_BASE){
+      // Cloudflare-hosted: a plain static JSON file, no Blogger feed wrapper.
+      // Relative (not root-relative) so it still resolves correctly when
+      // served under a path prefix (e.g. availabooks.com/js/).
+      fetch(`assessments/${id}.json`)
+        .then(response => response.json())
+        .then(doc => gotAssessment(doc))
+    }else{
       loadCrossOrigin(`${location.origin}/feeds/posts/default/-/${id}?alt=json-in-script&max-results=1&callback=gotAssessment`)
     }
 
   }
-  
+
 
 async function gotAssessment(x){
   console.log("at got assessment",x)
   if(typeof x === "string"){
     globals.assessment.data = JSON.parse(x)
-  }else{
+  }else if(x && x.feed){
     const doc = JSON.parse(x.feed.entry[0].content.$t)
     globals.assessment.data = await decryptAssessmentDoc(doc, globals.assessment.id)
+  }else{
+    // Cloudflare-hosted: x is already the encrypted-doc envelope
+    // (`{crypt, published, data}`) that used to live inside a Blogger post's
+    // content — no feed wrapper to unwrap first.
+    globals.assessment.data = await decryptAssessmentDoc(x, globals.assessment.id)
   }
   globals.assessment.name = globals.assessment.data.title
   console.log("assessment", globals.assessment)
@@ -463,6 +475,9 @@ async function gotAssessment(x){
     fetch(`${location.origin}/tools/api/${globals.assessment.data.assessmentType}.js`)
       .then(response => response.text())
       .then(code => injectJs(code))
+  }else if(window.SYSTEM_FILES_BASE){
+    // Cloudflare-hosted: plain static file, no JSONP wrapper needed.
+    loadCrossOrigin(`${window.SYSTEM_FILES_BASE}/${window.SYSTEM_VERSION}/${globals.assessment.data.assessmentType}.js`)
   }else{
     const codeUrl = `${globals.systemUrl}/feeds/posts/default/-/${globals.systemVersion}/${globals.assessment.data.assessmentType}?alt=json-in-script&max-results=1&callback=loadCode`
     console.log(codeUrl)

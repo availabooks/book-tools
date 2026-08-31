@@ -4,8 +4,7 @@ const path = require("path");
 const vscode = require("vscode");
 
 const { listAssessments } = require("./book");
-const { resolveDeploymentId } = require("./deployment");
-const { publishAssessmentFile } = require("./assessments");
+const { buildAndDeployPreview } = require("./staticDeploy");
 
 const ID_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz";
 
@@ -110,9 +109,8 @@ function getNonce() {
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {object} config - Parsed config.json.
  * @param {string | undefined} fileName - Existing assessments/ filename, or undefined for "new".
- * @param {(baseName: string) => Promise<boolean>} confirmCreate - Asked when publishing a post that doesn't exist yet.
  */
-function openAssessmentEditor(context, bookDir, config, fileName, confirmCreate) {
+function openAssessmentEditor(context, bookDir, config, fileName) {
   const isNew = fileName === undefined;
   // Only one assessmentType exists today; a real picker belongs here once a second one does.
   const assessmentType = "sql";
@@ -173,13 +171,12 @@ function openAssessmentEditor(context, bookDir, config, fileName, confirmCreate)
           post({ type: "saveError", text: String(error.message || error) });
           break;
         }
-        post({ type: "status", text: "Publishing…", running: true });
+        post({ type: "status", text: "Deploying…", running: true });
         const log = (text) => post({ type: "log", text: `${text}\n` });
         try {
-          log(`$ publish assessment ${actualFileName}\n`);
-          const deploymentId = await resolveDeploymentId(bookDir);
-          await publishAssessmentFile(bookDir, config, deploymentId, actualFileName, log, confirmCreate);
-          post({ type: "saved", text: `Saved and published ${actualFileName}.` });
+          log(`$ deploy static preview (in ${bookDir})\n`);
+          const previewUrl = await buildAndDeployPreview(bookDir, config, log);
+          post({ type: "saved", text: `Saved ${actualFileName} and deployed preview: ${previewUrl}` });
         } catch (error) {
           log(`\nError: ${error.message || error}`);
         } finally {

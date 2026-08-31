@@ -127,7 +127,12 @@ function sqlassessmentTypeInit(){
    `)
    console.log("about to load cross origin----")
    loadCrossOrigin(`https://pglite.blogspot.com/feeds/posts/default/-/embed?alt=json-in-script&max-results=1&callback=loadCode`)
-   loadCrossOrigin(`${globals.systemUrl}/feeds/posts/default/-/${globals.systemVersion}/sql-grader?alt=json-in-script&max-results=1&callback=loadCode`)
+   if(window.SYSTEM_FILES_BASE){
+     // Cloudflare-hosted: plain static file, no JSONP wrapper needed.
+     loadCrossOrigin(`${window.SYSTEM_FILES_BASE}/${window.SYSTEM_VERSION}/sql-grader.js`)
+   }else{
+     loadCrossOrigin(`${globals.systemUrl}/feeds/posts/default/-/${globals.systemVersion}/sql-grader?alt=json-in-script&max-results=1&callback=loadCode`)
+   }
    startStudioWorkAutosave()
    startDraftAutosave()
    console.log("about to restore current submission----")

@@ -1,9 +1,9 @@
 const vscode = require("vscode");
 const path = require("path");
 
-const { findRepoRoot, listApiFiles } = require("./repo");
-const { publishApiFile } = require("./publishApi");
+const { findRepoRoot } = require("./repo");
 const { buildExtensionVsix } = require("./build");
+const { deploySystemFiles } = require("./systemDeploy");
 
 let outputChannel;
 
@@ -21,21 +21,6 @@ function log(text) {
 function workspaceFolderPaths() {
   const folders = vscode.workspace.workspaceFolders;
   return folders ? folders.map((folder) => folder.uri.fsPath) : [];
-}
-
-/**
- * Native confirm dialog for "no post found — create it?", replacing
- * tools/publish-api.py's stdin y/N prompt.
- * @param {string} baseName
- * @param {string} version
- */
-async function confirmCreate(baseName, version) {
-  const choice = await vscode.window.showWarningMessage(
-    `No post found on the availabooks-system blog labeled with both '${baseName}' and '${version}'. Create it?`,
-    { modal: true },
-    "Create",
-  );
-  return choice === "Create";
 }
 
 /**
@@ -72,67 +57,6 @@ function runWithProgress(title, task) {
 }
 
 /**
- * QuickPick multi-select over tools/api/ files.
- * @param {string} repoRoot
- */
-async function pickApiFiles(repoRoot) {
-  const files = listApiFiles(repoRoot);
-  if (files.length === 0) {
-    vscode.window.showWarningMessage("No files found in tools/api/.");
-    return undefined;
-  }
-  const picked = await vscode.window.showQuickPick(
-    files.map((file) => ({ label: file })),
-    { canPickMany: true, title: "Select API file(s)" },
-  );
-  if (!picked || picked.length === 0) {
-    return undefined;
-  }
-  return picked.map((item) => item.label);
-}
-
-/**
- * Prompts for a version label, defaulting to "dev".
- */
-async function pickVersion() {
-  const version = await vscode.window.showInputBox({
-    title: "Version label",
-    prompt: "Version to publish under (e.g. dev, stable)",
-    value: "dev",
-    ignoreFocusOut: true,
-  });
-  if (!version || !version.trim()) {
-    return undefined;
-  }
-  return version.trim();
-}
-
-/**
- * Shared flow behind both Command Palette commands.
- * @param {boolean} obfuscate
- */
-async function runPublishCommand(obfuscate) {
-  await withRepoRoot(async (repoRoot) => {
-    const fileNames = await pickApiFiles(repoRoot);
-    if (!fileNames) {
-      return;
-    }
-    const version = await pickVersion();
-    if (!version) {
-      return;
-    }
-    await runWithProgress(`Publishing ${fileNames.join(", ")}…`, async () => {
-      log(`$ publish-api${obfuscate ? " (obfuscated)" : ""} ${version} ${fileNames.join(" ")} (in ${repoRoot})\n`);
-      for (const fileName of fileNames) {
-        log("");
-        await publishApiFile(repoRoot, fileName, version, { obfuscate }, log, confirmCreate);
-      }
-      log("\nDone.");
-    });
-  });
-}
-
-/**
  * Installs a packaged .vsix via VS Code's own install command — works
  * whether this is running in VS Code or a fork like Cursor, with no
  * dependency on a `code`/`cursor` CLI being on PATH.
@@ -159,6 +83,19 @@ async function runBuildCommand(target) {
 }
 
 /**
+ * Command Palette flow for deploying tools/api/ to Cloudflare Pages.
+ */
+async function runDeploySystemFilesCommand() {
+  await withRepoRoot(async (repoRoot) => {
+    await runWithProgress("Deploying system files…", async () => {
+      log(`$ deploy system files (in ${repoRoot})\n`);
+      await deploySystemFiles(repoRoot, log);
+      log("\nDone.");
+    });
+  });
+}
+
+/**
  * Owns repo-root discovery and webview messaging for the "Availabooks Dev" panel.
  */
 class DeveloperToolsController {
@@ -170,8 +107,6 @@ class DeveloperToolsController {
     this.webviews = new Set();
     this.webviewListeners = new Map();
     this.running = false;
-    this.apiWatcher = undefined;
-    this.apiWatcherRoot = undefined;
   }
 
   /**
@@ -235,22 +170,19 @@ class DeveloperToolsController {
   }
 
   /**
-   * Rebuilds the api file list for the webview.
+   * Rebuilds the webview's snapshot: the resolved tools/api/ path, or an error.
    */
   snapshot() {
     const repoRoot = findRepoRoot(workspaceFolderPaths());
     if (!repoRoot) {
       return {
         error: "Open the Availabooks monorepo (containing tools/api/) to use Availabooks Developer Tools.",
-        apiFiles: [],
         info: "",
         running: this.running,
       };
     }
-    this.watchApiDir(repoRoot);
     return {
       error: undefined,
-      apiFiles: listApiFiles(repoRoot),
       info: path.join(repoRoot, "tools", "api"),
       running: this.running,
     };
@@ -264,30 +196,8 @@ class DeveloperToolsController {
   }
 
   /**
-   * Watches tools/api/ for added/removed files, once per resolved repo root.
-   * @param {string} repoRoot
-   */
-  watchApiDir(repoRoot) {
-    if (this.apiWatcherRoot === repoRoot) {
-      return;
-    }
-    if (this.apiWatcher) {
-      this.apiWatcher.dispose();
-    }
-    const watcher = vscode.workspace.createFileSystemWatcher(
-      new vscode.RelativePattern(path.join(repoRoot, "tools", "api"), "*"),
-    );
-    const refresh = () => this.pushState();
-    watcher.onDidCreate(refresh);
-    watcher.onDidDelete(refresh);
-    this.apiWatcher = watcher;
-    this.apiWatcherRoot = repoRoot;
-    this.context.subscriptions.push(watcher);
-  }
-
-  /**
    * Handles a message from the webview.
-   * @param {{ type: string, fileNames?: string[], version?: string, obfuscate?: boolean }} message
+   * @param {{ type: string, target?: string }} message
    */
   handleMessage(message) {
     switch (message.type) {
@@ -295,64 +205,15 @@ class DeveloperToolsController {
       case "refresh":
         this.pushState();
         break;
-      case "run":
-        this.runPublish(message.fileNames || [], message.version || "dev", Boolean(message.obfuscate));
-        break;
       case "build":
         this.runBuild(message.target);
+        break;
+      case "deploySystem":
+        this.runDeploySystemFiles();
         break;
       default:
         break;
     }
-  }
-
-  /**
-   * Validates selection and publishes each file in order.
-   * @param {string[]} fileNames
-   * @param {string} version
-   * @param {boolean} obfuscate
-   */
-  runPublish(fileNames, version, obfuscate) {
-    if (this.running) {
-      vscode.window.showWarningMessage("Another publish is already running. Wait for it to finish.");
-      return;
-    }
-    if (fileNames.length === 0) {
-      vscode.window.showWarningMessage("Select one or more files.");
-      return;
-    }
-    const repoRoot = findRepoRoot(workspaceFolderPaths());
-    if (!repoRoot) {
-      vscode.window.showErrorMessage(
-        "Open the Availabooks monorepo (containing tools/api/) to use Availabooks Developer Tools.",
-      );
-      return;
-    }
-
-    const description = `Publishing ${fileNames.join(", ")}${obfuscate ? " (obfuscated)" : ""}`;
-    this.log(`$ ${description}\n`);
-    this.setStatus(description, true);
-
-    (async () => {
-      for (const fileName of fileNames) {
-        this.log("");
-        await publishApiFile(
-          repoRoot,
-          fileName,
-          version,
-          { obfuscate },
-          (text) => this.log(text),
-          confirmCreate,
-        );
-      }
-    })()
-      .catch((error) => {
-        this.log(`\nError: ${error.message || error}`);
-        vscode.window.showErrorMessage(String(error.message || error));
-      })
-      .finally(() => {
-        this.setStatus("Idle", false);
-      });
   }
 
   /**
@@ -378,6 +239,36 @@ class DeveloperToolsController {
 
     buildExtensionVsix(repoRoot, target, (text) => this.log(text))
       .then((vsixPath) => installVsix(vsixPath, (text) => this.log(text)))
+      .catch((error) => {
+        this.log(`\nError: ${error.message || error}`);
+        vscode.window.showErrorMessage(String(error.message || error));
+      })
+      .finally(() => {
+        this.setStatus("Idle", false);
+      });
+  }
+
+  /**
+   * Builds tools/api/ and deploys it to the shared Cloudflare Pages project.
+   */
+  runDeploySystemFiles() {
+    if (this.running) {
+      vscode.window.showWarningMessage("Another task is already running. Wait for it to finish.");
+      return;
+    }
+    const repoRoot = findRepoRoot(workspaceFolderPaths());
+    if (!repoRoot) {
+      vscode.window.showErrorMessage(
+        "Open the Availabooks monorepo (containing tools/api/) to use Availabooks Developer Tools.",
+      );
+      return;
+    }
+
+    const description = "Deploying system files to Cloudflare Pages";
+    this.log(`$ ${description}\n`);
+    this.setStatus(description, true);
+
+    deploySystemFiles(repoRoot, (text) => this.log(text))
       .catch((error) => {
         this.log(`\nError: ${error.message || error}`);
         vscode.window.showErrorMessage(String(error.message || error));
@@ -542,10 +433,9 @@ function activate(context) {
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand("developerTools.publishApiFile", () => runPublishCommand(false)),
-    vscode.commands.registerCommand("developerTools.publishApiFileObfuscated", () => runPublishCommand(true)),
     vscode.commands.registerCommand("developerTools.buildDeveloperExtension", () => runBuildCommand("developer")),
     vscode.commands.registerCommand("developerTools.buildAuthorExtension", () => runBuildCommand("author")),
+    vscode.commands.registerCommand("developerTools.deploySystemFiles", () => runDeploySystemFilesCommand()),
   );
 }
 

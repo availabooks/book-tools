@@ -22,18 +22,10 @@ const { button, details, div, h2, header, input, label, option, p, pre, section,
 const TASKS = [
   {
     id: "preview",
-    label: "Publish locally",
-    hint: "Generate HTML to preview selected chapters",
+    label: "Publish",
+    hint: "Build selected chapters into dist/<book> as a static site",
     icon: "eye",
     tone: "preview",
-  },
-  {
-    id: "publish",
-    label: "Publish to blog",
-    hint: "Push chapters or assignments live — confirm when asked",
-    icon: "upload",
-    tone: "publish",
-    live: true,
   },
   {
     id: "editAssessment",
@@ -43,76 +35,50 @@ const TASKS = [
     tone: "assessment",
   },
   {
-    id: "openTocLiveServer",
-    label: "View Table of Contents",
-    hint: "Open the local table of contents with Live Server",
-    icon: "list",
-    tone: "preview",
-  },
-  {
-    id: "download",
-    label: "Admin Tools",
-    hint: "Tools authors seldom use",
-    icon: "download",
+    id: "manageBookAccess",
+    label: "Manage Book Access",
+    hint: "Add or remove who can publish this book",
+    icon: "package",
     tone: "download",
   },
 ];
 
 /** @type {Record<string, TaskMode[]>} */
 const TASK_MODES = {
-  download: [
-    {
-      id: "downloadTemplate",
-      label: "Refresh template from chapter 1",
-      hint: "Downloads chapter 1 and re-stamps its template chrome onto every local chapter page",
-      icon: "download",
-      runLabel: "Refresh template",
-      chapters: "none",
-    },
-  ],
   preview: [
     {
       id: "previewSelected",
       label: "Preview selected chapters",
-      hint: "Build a local preview",
+      hint: "Converts markdown to HTML via pandoc and writes it into dist/<book>",
       icon: "eye",
-      runLabel: "Publish Locally",
+      runLabel: "Build Local Preview",
       chapters: "many",
     },
   ],
-  publish: [
-    {
-      id: "publishSelected",
-      label: "Publish selected chapters",
-      hint: "Skips any that already match the blog",
-      icon: "file-up",
-      runLabel: "Publish chapters",
-      chapters: "many",
-      group: "Chapters",
-    },
-    {
-      id: "publishAssessment",
-      label: "Publish selected assignments",
-      hint: "Encrypts each file; skips any that already match the blog",
-      icon: "file-up",
-      runLabel: "Publish assignments",
-      assessments: "many",
-      group: "Assignments",
-    },
+};
+
+/**
+ * Extra action buttons rendered below a wizard task's main mode-run button —
+ * for actions that belong to the task but don't share its chapter/assessment
+ * picker: a "launcher" posts a message straight to the extension (no run-action
+ * plumbing), a "run" goes through the normal run-action flow but never needs a
+ * selection.
+ * @type {Record<string, { kind: "launcher" | "run", id: string, label: string, icon: string }[]>}
+ */
+const TASK_EXTRA_BUTTONS = {
+  preview: [
+    { kind: "launcher", id: "openTocLiveServer", label: "View Local Preview", icon: "list" },
+    { kind: "run", id: "deployStaticPreview", label: "Deploy preview to production", icon: "upload" },
   ],
 };
 
 /** Item pickers each wizard task needs, in display order. */
 const TASK_PICKERS = {
-  download: ["chapters"],
   preview: ["chapters"],
-  publish: ["chapters", "assessments"],
 };
 
 const DEFAULT_MODE = {
-  download: "downloadTemplate",
   preview: "previewSelected",
-  publish: "publishSelected",
 };
 
 /**
@@ -122,7 +88,7 @@ const DEFAULT_MODE = {
  */
 const LAUNCHER_TASKS = {
   editAssessment: "editAssessment",
-  openTocLiveServer: "openTocLiveServer",
+  manageBookAccess: "manageBookAccess",
 };
 
 const error = van.state("");
@@ -133,6 +99,7 @@ const checkedChapters = van.state(new Set());
 const assessments = van.state(/** @type {string[]} */ ([]));
 const checkedAssessments = van.state(new Set());
 const info = van.state("");
+const signedInEmail = van.state(/** @type {string | null} */ (null));
 const running = van.state(false);
 const statusText = van.state("Idle");
 const logText = van.state("");
@@ -291,7 +258,7 @@ function runAction(action) {
 
 /**
  * Applies a state snapshot from the extension.
- * @param {{ error?: string, books: { path: string, label: string }[], selectedBookPath?: string, chapters: string[], assessments: string[], info: string, running?: boolean }} state
+ * @param {{ error?: string, books: { path: string, label: string }[], selectedBookPath?: string, chapters: string[], assessments: string[], info: string, running?: boolean, signedInEmail?: string | null }} state
  */
 function applyState(state) {
   error.val = state.error || "";
@@ -300,6 +267,7 @@ function applyState(state) {
   chapters.val = state.chapters || [];
   assessments.val = state.assessments || [];
   info.val = state.info || "";
+  signedInEmail.val = state.signedInEmail || null;
   pruneChecked(checkedChapters, chapters.val);
   pruneChecked(checkedAssessments, assessments.val);
   if (typeof state.running === "boolean") {
@@ -314,6 +282,22 @@ function applyState(state) {
  */
 function appendLog(text, clear) {
   logText.val = clear ? text : logText.val + text;
+}
+
+/**
+ * Sign-in status line: "Signed in as <email>" + Sign out, or a Sign in button.
+ */
+function AccountRow() {
+  return () =>
+    div(
+      { class: "account-row" },
+      signedInEmail.val
+        ? span({ class: "choice-hint" }, `Signed in as ${signedInEmail.val}`)
+        : span({ class: "choice-hint" }, "Not signed in"),
+      signedInEmail.val
+        ? ghostButton("Sign out", () => vscode.postMessage({ type: "signOut" }))
+        : ghostButton("Sign in", () => vscode.postMessage({ type: "signIn" })),
+    );
 }
 
 /**
@@ -358,8 +342,8 @@ function ModeOption(mode, taskId) {
 }
 
 /**
- * Sub-mode radios for a task (download / preview / publish), grouped under a
- * label (e.g. "Chapters" / "Assignments") when the modes declare one.
+ * Sub-mode radios for a task, grouped under a label (e.g. "Chapters" /
+ * "Assignments") when the modes declare one.
  * @param {TaskMode[]} modes - Modes for the task.
  * @param {string} taskId - Task the modes belong to.
  */
@@ -585,6 +569,27 @@ function pickerFor(name, taskId) {
 }
 
 /**
+ * One of a wizard task's extra action buttons (see TASK_EXTRA_BUTTONS): a
+ * launcher posts a message straight to the extension, a run goes through the
+ * normal run-action flow — neither needs the task's chapter/assessment picker.
+ * @param {{ kind: "launcher" | "run", id: string, label: string, icon: string }} extra
+ */
+function ExtraButton(extra) {
+  if (extra.kind === "launcher") {
+    return button(
+      {
+        type: "button",
+        disabled: () => running.val,
+        onclick: () => vscode.postMessage({ type: extra.id }),
+      },
+      Icon(extra.icon),
+      extra.label,
+    );
+  }
+  return runButton(extra.id, extra.label, extra.icon);
+}
+
+/**
  * A wizard task rendered as a collapsible <details>: the summary is always
  * visible (icon, label, hint); expanding it reveals the mode picker, item
  * picker(s), and run button in place — no page navigation.
@@ -626,6 +631,7 @@ function WizardTaskDetails(task) {
       ModePicker(modes, task.id),
       ...pickers.map((name) => pickerFor(name, task.id)),
       ModeRunButton(task.id),
+      ...(TASK_EXTRA_BUTTONS[task.id] || []).map(ExtraButton),
     ),
   );
 }
@@ -682,6 +688,7 @@ function App() {
       BookSelect(),
       p({ class: "info", hidden: () => !info.val }, info),
     ),
+    AccountRow(),
     p(
       {
         class: "error",

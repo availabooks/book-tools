@@ -1,7 +1,7 @@
 {
   "name": "availabooks-author-tools",
   "displayName": "Availabooks Author Tools",
-  "description": "Download, preview, and publish Availabooks chapters without Python or API access",
+  "description": "Build and deploy Availabooks chapters/assessments to Cloudflare Pages without Python or API access",
   "version": "0.0.1",
   "publisher": "availabooks",
   "private": true,
@@ -35,20 +35,12 @@
     },
     "commands": [
       {
-        "command": "authorTools.downloadTemplate",
-        "title": "Availabooks: Refresh Template from Chapter 1"
+        "command": "authorTools.deployStaticPreview",
+        "title": "Availabooks: Build & Deploy Static Preview (Cloudflare Pages)…"
       },
       {
         "command": "authorTools.previewSelected",
         "title": "Availabooks: Preview Chapters…"
-      },
-      {
-        "command": "authorTools.publishSelected",
-        "title": "Availabooks: Publish Chapters…"
-      },
-      {
-        "command": "authorTools.publishAssessment",
-        "title": "Availabooks: Publish Assignments…"
       },
       {
         "command": "authorTools.editAssessment",
@@ -56,7 +48,19 @@
       },
       {
         "command": "authorTools.openTocWithLiveServer",
-        "title": "Availabooks: Open Table of Contents with Live Server"
+        "title": "Availabooks: View Book Locally"
+      },
+      {
+        "command": "authorTools.signIn",
+        "title": "Availabooks: Sign In"
+      },
+      {
+        "command": "authorTools.signOut",
+        "title": "Availabooks: Sign Out"
+      },
+      {
+        "command": "authorTools.manageBookAccess",
+        "title": "Availabooks: Manage Book Access…"
       }
     ]
   },

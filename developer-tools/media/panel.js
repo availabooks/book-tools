@@ -2,13 +2,9 @@ import van from "./van.js";
 import { Icon } from "./icons.js";
 
 const vscode = acquireVsCodeApi();
-const { button, div, h2, header, input, label, p, pre, section, span } = van.tags;
+const { button, div, h2, header, label, p, pre, section, span } = van.tags;
 
 const error = van.state("");
-const apiFiles = van.state(/** @type {string[]} */ ([]));
-const checkedApiFiles = van.state(new Set());
-const version = van.state("dev");
-const obfuscate = van.state(false);
 const info = van.state("");
 const running = van.state(false);
 const statusText = van.state("Idle");
@@ -22,19 +18,6 @@ let refreshSpinTimer;
 function syncTheme() {
   const light = document.body.classList.contains("vscode-light");
   document.documentElement.dataset.theme = light ? "light" : "dark";
-}
-
-/**
- * Drops checked values that are no longer in the item list.
- * @param {{ val: Set<string> }} checked - Checked-value state to prune.
- * @param {string[]} items - Values that are still valid.
- */
-function pruneChecked(checked, items) {
-  const allowed = new Set(items);
-  const next = new Set([...checked.val].filter((value) => allowed.has(value)));
-  if (next.size !== checked.val.size) {
-    checked.val = next;
-  }
 }
 
 /**
@@ -82,86 +65,6 @@ function refresh() {
 }
 
 /**
- * Whether every listed file is currently selected.
- */
-function allFilesSelected() {
-  return apiFiles.val.length > 0 && checkedApiFiles.val.size === apiFiles.val.length;
-}
-
-/**
- * One control that selects every file or clears the selection.
- */
-function FileSelectToggle() {
-  return () => {
-    const allOn = allFilesSelected();
-    return ghostButton(
-      allOn ? "None" : "All",
-      () => {
-        checkedApiFiles.val = allFilesSelected() ? new Set() : new Set(apiFiles.val);
-      },
-      {
-        icon: allOn ? "square" : "check-square",
-        title: allOn ? "Deselect all files" : "Select all files",
-        disabled: () => apiFiles.val.length === 0,
-      },
-    );
-  };
-}
-
-/**
- * Checkbox for one api file.
- * @param {string} item - Filename inside tools/api/.
- */
-function fileInput(item) {
-  return input({
-    type: "checkbox",
-    value: item,
-    checked: () => checkedApiFiles.val.has(item),
-    onchange: (event) => {
-      const next = new Set(checkedApiFiles.val);
-      if (event.target.checked) {
-        next.add(item);
-      } else {
-        next.delete(item);
-      }
-      checkedApiFiles.val = next;
-    },
-  });
-}
-
-/**
- * Checklist of api files, in the order the user checked them.
- */
-function FilePicker() {
-  return () => div(
-    { class: "chapter-picker" },
-    div(
-      { class: "card-head" },
-      h2("Choose file(s)"),
-      FileSelectToggle(),
-    ),
-    div(
-      { class: "checklist" },
-      apiFiles.val.length === 0
-        ? p({ class: "choice-hint" }, "No files found in tools/api/.")
-        : apiFiles.val.map((item) => label(fileInput(item), item)),
-    ),
-  );
-}
-
-/**
- * Sends the current selection and asks the extension to publish.
- */
-function runPublish() {
-  vscode.postMessage({
-    type: "run",
-    fileNames: [...checkedApiFiles.val],
-    version: version.val,
-    obfuscate: obfuscate.val,
-  });
-}
-
-/**
  * Sends a request to package one of the two extensions into a .vsix.
  * @param {'developer'|'author'} target
  */
@@ -170,14 +73,19 @@ function runBuild(target) {
 }
 
 /**
+ * Sends a request to build+deploy tools/api/ to Cloudflare Pages.
+ */
+function runDeploySystem() {
+  vscode.postMessage({ type: "deploySystem" });
+}
+
+/**
  * Applies a state snapshot from the extension.
- * @param {{ error?: string, apiFiles: string[], info: string, running?: boolean }} state
+ * @param {{ error?: string, info: string, running?: boolean }} state
  */
 function applyState(state) {
   error.val = state.error || "";
-  apiFiles.val = state.apiFiles || [];
   info.val = state.info || "";
-  pruneChecked(checkedApiFiles, apiFiles.val);
   if (typeof state.running === "boolean") {
     running.val = state.running;
   }
@@ -193,25 +101,10 @@ function appendLog(text, clear) {
 }
 
 /**
- * Whether the run button should be enabled.
- */
-function canRun() {
-  return checkedApiFiles.val.size > 0 && version.val.trim().length > 0;
-}
-
-/**
  * Full tools panel: one screen, since there's only one task.
  */
 function App() {
   const logEl = pre({ class: "log" }, logText);
-  const versionInput = input({
-    type: "text",
-    value: version.val,
-    placeholder: "dev",
-    oninput: (event) => {
-      version.val = event.target.value;
-    },
-  });
 
   van.derive(() => {
     logText.val;
@@ -239,40 +132,6 @@ function App() {
       error,
     ),
     section(
-      { class: "card live task-card" },
-      p(
-        { class: "warn" },
-        Icon("alert-triangle"),
-        "This posts live to the availabooks-system blog — a confirmation dialog appears when creating a brand-new post.",
-      ),
-      label(
-        { class: "inline" },
-        "Version",
-        versionInput,
-      ),
-      label(
-        { class: "inline" },
-        input({
-          type: "checkbox",
-          checked: () => obfuscate.val,
-          onchange: (event) => {
-            obfuscate.val = event.target.checked;
-          },
-        }),
-        "Obfuscate before publishing",
-      ),
-      FilePicker(),
-      button(
-        {
-          type: "button",
-          disabled: () => running.val || !canRun(),
-          onclick: runPublish,
-        },
-        Icon("upload"),
-        "Publish selected file(s)",
-      ),
-    ),
-    section(
       { class: "card" },
       h2("Build"),
       p({ class: "choice-hint" }, "Runs npm install and npx vsce package, then installs the .vsix."),
@@ -287,6 +146,24 @@ function App() {
           "Build Author Tools",
           () => runBuild("author"),
           { icon: "package", disabled: () => running.val },
+        ),
+      ),
+    ),
+    section(
+      { class: "card" },
+      h2("Deploy to Cloudflare"),
+      p(
+        { class: "choice-hint" },
+        "Rebuilds every file in tools/api/ into dev/ (plain) and stable/ " +
+          "(obfuscated) and deploys both to the shared availabooks-system " +
+          "Pages project.",
+      ),
+      div(
+        { class: "top-actions" },
+        ghostButton(
+          "Deploy System Files",
+          runDeploySystem,
+          { icon: "upload", disabled: () => running.val },
         ),
       ),
     ),

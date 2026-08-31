@@ -108,6 +108,18 @@ section {
   overflow-wrap: anywhere;
 }
 
+.account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+}
+
+.account-row button {
+  width: auto;
+  margin: 0;
+}
+
 .error {
   margin: 0;
   padding: 0.65rem 0.75rem;

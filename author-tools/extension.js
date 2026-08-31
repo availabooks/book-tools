@@ -2,13 +2,11 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 
-const { findBooks, localDirFor, listChapters, listAssessments, readConfig } = require("./book");
-const { resolveDeploymentId } = require("./deployment");
-const { publishChapters } = require("./publish");
-const { previewChapter } = require("./preview");
-const { refreshTemplate } = require("./download");
-const { publishAssessments } = require("./assessments");
+const { findBooks, staticOutDirFor, listChapters, listAssessments, readConfig } = require("./book");
 const { openAssessmentEditor } = require("./assessmentEditor");
+const { buildAndDeployPreview, deployPreview } = require("./staticDeploy");
+const { buildStaticSite } = require("./staticSite");
+const authClient = require("./authClient");
 
 let outputChannel;
 let selectedBookPath;
@@ -137,27 +135,6 @@ async function pickChapters(bookDir, { canPickMany }) {
 }
 
 /**
- * QuickPick over a book's assessment files.
- * @param {string} bookDir
- * @param {{ canPickMany: boolean }} options
- */
-async function pickAssessments(bookDir, { canPickMany }) {
-  const assessments = listAssessments(bookDir);
-  if (assessments.length === 0) {
-    vscode.window.showWarningMessage("No files found in this book's assessments/ folder.");
-    return undefined;
-  }
-  const picked = await vscode.window.showQuickPick(
-    assessments.map((file) => ({ label: file })),
-    { canPickMany, title: canPickMany ? "Select assessment file(s)" : "Select an assessment file" },
-  );
-  if (!picked) {
-    return undefined;
-  }
-  return canPickMany ? picked.map((item) => item.label) : picked.label;
-}
-
-/**
  * QuickPick offering every existing assessment file plus a "new" entry.
  * @param {string} bookDir
  * @returns {Promise<{ action: "cancel" } | { action: "new" } | { action: "open", fileName: string }>}
@@ -176,31 +153,17 @@ async function pickOrCreateAssessmentFile(bookDir) {
 }
 
 /**
- * Native confirm dialog for "no post found — create it?", shown when an
- * assessment has never been published before.
- * @param {string} baseName
- */
-async function confirmCreateAssessment(baseName) {
-  const choice = await vscode.window.showWarningMessage(
-    `No post found on this book's blog labeled '${baseName}'. Create it?`,
-    { modal: true },
-    "Create",
-  );
-  return choice === "Create";
-}
-
-/**
- * Opens the book's local-preview toc.html (see localDirFor) and starts the
+ * Opens the book's built dist/toc.html (see staticOutDirFor) and starts the
  * "Live Server" extension (ritwickdey.liveserver) on it — Live Server serves
- * from the workspace root, so the local mirror's relative links (chapters,
+ * from the workspace root, so the built site's relative links (chapters,
  * template chrome, book.js) behave the same as they would live.
  * @param {string} bookDir - Absolute path to the book folder.
  */
 async function openTocWithLiveServer(bookDir) {
-  const tocPath = path.join(localDirFor(bookDir), "toc.html");
+  const tocPath = path.join(staticOutDirFor(bookDir), "toc.html");
   if (!fs.existsSync(tocPath)) {
     vscode.window.showWarningMessage(
-      `No local toc.html found for this book. Download or refresh the local mirror first.`,
+      `No dist/toc.html found for this book. Run "Publish locally" to build it first.`,
     );
     return;
   }
@@ -216,37 +179,96 @@ async function openTocWithLiveServer(bookDir) {
 }
 
 /**
+ * Resolves the book's app-catalog slug from config.json's appSlug, matching
+ * staticDeploy.js's own validation so a clear error shows before any network
+ * call rather than a confusing 404/403 from the API.
+ * @param {object} config - Parsed config.json.
+ */
+function appSlugFor(config) {
+  if (!config.appSlug) {
+    throw new Error(
+      "config.json is missing 'appSlug' — add the book's Availabooks app-catalog slug (e.g. \"appSlug\": \"js\") first.",
+    );
+  }
+  return config.appSlug;
+}
+
+/**
+ * Interactive loop for adding/removing a book's publish-access owners.
+ * @param {string} bookDir
+ * @param {object} config
+ */
+async function manageBookAccess(bookDir, config) {
+  const slug = appSlugFor(config);
+
+  for (;;) {
+    outputChannel.show(true);
+    log(`$ fetch book access for '${slug}'`);
+    const { owners } = await authClient.getBookAccess(slug, log);
+    const ownerLabels = owners.map((owner) => owner.label);
+    log(`Current owners: ${ownerLabels.length ? ownerLabels.join(", ") : "(none)"}`);
+
+    const ADD = { label: "$(add) Add co-author by email…" };
+    const REMOVE = { label: "$(remove) Remove a co-author…" };
+    const items = [ADD];
+    if (owners.length > 0) {
+      items.push(REMOVE);
+    }
+    const picked = await vscode.window.showQuickPick(items, {
+      title: `Manage publish access for '${slug}'`,
+      placeHolder: ownerLabels.length ? `Owners: ${ownerLabels.join(", ")}` : "No owners yet",
+    });
+    if (!picked) {
+      return;
+    }
+
+    if (picked === ADD) {
+      const email = await vscode.window.showInputBox({
+        prompt: `Grant publish access to '${slug}' by email`,
+        placeHolder: "coauthor@example.com",
+        ignoreFocusOut: true,
+        validateInput: (value) => (value && value.includes("@") ? null : "Enter a valid email address"),
+      });
+      if (!email) {
+        continue;
+      }
+      await runWithProgress(`Granting access to ${email}…`, async () => {
+        await authClient.addBookOwner(slug, email, log);
+        log(`Granted ${email} publish access to '${slug}'.`);
+      });
+      continue;
+    }
+
+    const ownerPick = await vscode.window.showQuickPick(
+      owners.map((owner) => ({ label: owner.label, description: owner.id, ownerId: owner.id })),
+      { title: "Remove which co-author?" },
+    );
+    if (!ownerPick) {
+      continue;
+    }
+    await runWithProgress(`Removing ${ownerPick.label}…`, async () => {
+      await authClient.removeBookOwner(slug, ownerPick.ownerId, log);
+      log(`Removed ${ownerPick.label}'s publish access to '${slug}'.`);
+    });
+  }
+}
+
+/**
  * Actions the webview wizard can run, keyed by the id it sends in a "run"
  * message. Each reuses the same functions the Command Palette commands call.
  */
 const WEBVIEW_ACTIONS = {
-  downloadTemplate: {
-    description: "Refreshing template from chapter 1",
-    run: (bookDir, config, _selection, runLog) => refreshTemplate(bookDir, config, runLog),
+  deployStaticPreview: {
+    description: "Deploying dist/ to Cloudflare Pages",
+    run: (bookDir, config, _selection, runLog) => deployPreview(bookDir, config, runLog),
   },
   previewSelected: {
     require: "chapters",
-    description: (selection) => `Previewing chapters ${selection.chapters.join(", ")}`,
+    description: (selection) => `Building chapters ${selection.chapters.join(", ")} into dist/`,
     run: async (bookDir, config, selection, runLog) => {
-      for (const chapter of selection.chapters) {
-        await previewChapter(bookDir, config, chapter, runLog);
-      }
-    },
-  },
-  publishSelected: {
-    require: "chapters",
-    description: (selection) => `Publishing chapters ${selection.chapters.join(", ")}`,
-    run: async (bookDir, config, selection, runLog) => {
-      const deploymentId = await resolveDeploymentId(bookDir);
-      await publishChapters(bookDir, config, deploymentId, selection.chapters, runLog);
-    },
-  },
-  publishAssessment: {
-    require: "assessments",
-    description: (selection) => `Publishing assignment(s) ${selection.assessments.join(", ")}`,
-    run: async (bookDir, config, selection, runLog) => {
-      const deploymentId = await resolveDeploymentId(bookDir);
-      await publishAssessments(bookDir, config, deploymentId, selection.assessments, runLog, confirmCreateAssessment);
+      const outDir = staticOutDirFor(bookDir);
+      await buildStaticSite(bookDir, config, outDir, runLog, selection.chapters);
+      runLog(`\nBuilt into ${outDir}`);
     },
   },
 };
@@ -342,6 +364,7 @@ class AuthorToolsController {
         assessments: [],
         info: "",
         running: this.running,
+        signedInEmail: authClient.signedInEmail(),
       };
     }
 
@@ -362,6 +385,7 @@ class AuthorToolsController {
       assessments: config ? listAssessments(bookDir) : [],
       info,
       running: this.running,
+      signedInEmail: authClient.signedInEmail(),
     };
   }
 
@@ -448,13 +472,63 @@ class AuthorToolsController {
       case "openTocLiveServer":
         this.handleOpenTocLiveServer();
         break;
+      case "signIn":
+        this.handleSignIn();
+        break;
+      case "signOut":
+        this.handleSignOut();
+        break;
+      case "manageBookAccess":
+        this.handleManageBookAccess();
+        break;
       default:
         break;
     }
   }
 
   /**
-   * Opens the active book's local table of contents with Live Server.
+   * Signs in via authClient and refreshes every webview's status.
+   */
+  async handleSignIn() {
+    try {
+      await authClient.signIn((text) => this.log(text));
+      this.pushState();
+    } catch (error) {
+      vscode.window.showErrorMessage(String(error.message || error));
+    }
+  }
+
+  /**
+   * Clears the stored session and refreshes every webview's status.
+   */
+  async handleSignOut() {
+    await authClient.signOut();
+    this.pushState();
+  }
+
+  /**
+   * Opens the add/remove co-author flow for the selected book.
+   */
+  async handleManageBookAccess() {
+    const bookDir = this.selectedBookPath;
+    if (!bookDir) {
+      vscode.window.showWarningMessage("Choose a book folder first.");
+      return;
+    }
+    const config = readConfig(bookDir);
+    if (!config) {
+      vscode.window.showErrorMessage(`Could not read config.json in ${bookDir}.`);
+      return;
+    }
+    try {
+      await manageBookAccess(bookDir, config);
+    } catch (error) {
+      vscode.window.showErrorMessage(String(error.message || error));
+    }
+  }
+
+  /**
+   * Opens the active book's built (dist/) table of contents with Live Server.
    */
   handleOpenTocLiveServer() {
     const bookDir = this.selectedBookPath;
@@ -489,7 +563,6 @@ class AuthorToolsController {
       bookDir,
       config,
       choice.action === "open" ? choice.fileName : undefined,
-      confirmCreateAssessment,
     );
   }
 
@@ -691,6 +764,7 @@ class AuthorToolsViewProvider {
 function activate(context) {
   outputChannel = vscode.window.createOutputChannel("Availabooks Author Tools");
   context.subscriptions.push(outputChannel);
+  authClient.init(context);
 
   const controller = new AuthorToolsController(context);
   const provider = new AuthorToolsViewProvider(context, controller);
@@ -702,11 +776,11 @@ function activate(context) {
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand("authorTools.downloadTemplate", () =>
+    vscode.commands.registerCommand("authorTools.deployStaticPreview", () =>
       withBookAndConfig((bookDir, config) =>
-        runWithProgress("Refreshing template…", async () => {
-          log(`$ download template (in ${bookDir})\n`);
-          await refreshTemplate(bookDir, config, log);
+        runWithProgress("Building & deploying static preview…", async () => {
+          log(`$ deploy static preview (in ${bookDir})\n`);
+          await buildAndDeployPreview(bookDir, config, log);
           log("\nDone.");
         }),
       ),
@@ -718,39 +792,11 @@ function activate(context) {
         if (!chapters || chapters.length === 0) {
           return;
         }
-        await runWithProgress(`Previewing chapters ${chapters.join(", ")}…`, async () => {
-          log(`$ preview ${chapters.join(" ")} (in ${bookDir})\n`);
-          for (const chapter of chapters) {
-            await previewChapter(bookDir, config, chapter, log);
-          }
-        });
-      }),
-    ),
-
-    vscode.commands.registerCommand("authorTools.publishSelected", () =>
-      withBookAndConfig(async (bookDir, config) => {
-        const chapters = await pickChapters(bookDir, { canPickMany: true });
-        if (!chapters || chapters.length === 0) {
-          return;
-        }
-        await runWithProgress(`Publishing chapters ${chapters.join(", ")}…`, async () => {
-          log(`$ publish ${chapters.join(" ")} (in ${bookDir})\n`);
-          const deploymentId = await resolveDeploymentId(bookDir);
-          await publishChapters(bookDir, config, deploymentId, chapters, log);
-        });
-      }),
-    ),
-
-    vscode.commands.registerCommand("authorTools.publishAssessment", () =>
-      withBookAndConfig(async (bookDir, config) => {
-        const fileNames = await pickAssessments(bookDir, { canPickMany: true });
-        if (!fileNames || fileNames.length === 0) {
-          return;
-        }
-        await runWithProgress(`Publishing assignment(s) ${fileNames.join(", ")}…`, async () => {
-          log(`$ publish assessment ${fileNames.join(" ")} (in ${bookDir})\n`);
-          const deploymentId = await resolveDeploymentId(bookDir);
-          await publishAssessments(bookDir, config, deploymentId, fileNames, log, confirmCreateAssessment);
+        await runWithProgress(`Building chapters ${chapters.join(", ")}…`, async () => {
+          log(`$ build ${chapters.join(" ")} (in ${bookDir})\n`);
+          const outDir = staticOutDirFor(bookDir);
+          await buildStaticSite(bookDir, config, outDir, log, chapters);
+          log(`\nBuilt into ${outDir}`);
         });
       }),
     ),
@@ -766,13 +812,30 @@ function activate(context) {
           bookDir,
           config,
           choice.action === "open" ? choice.fileName : undefined,
-          confirmCreateAssessment,
         );
       }),
     ),
 
     vscode.commands.registerCommand("authorTools.openTocWithLiveServer", () =>
       withBookAndConfig((bookDir) => openTocWithLiveServer(bookDir)),
+    ),
+
+    vscode.commands.registerCommand("authorTools.signIn", async () => {
+      try {
+        const email = await authClient.signIn(log);
+        vscode.window.showInformationMessage(`Signed in as ${email}.`);
+      } catch (error) {
+        vscode.window.showErrorMessage(String(error.message || error));
+      }
+    }),
+
+    vscode.commands.registerCommand("authorTools.signOut", async () => {
+      await authClient.signOut();
+      vscode.window.showInformationMessage("Signed out of Availabooks.");
+    }),
+
+    vscode.commands.registerCommand("authorTools.manageBookAccess", () =>
+      withBookAndConfig((bookDir, config) => manageBookAccess(bookDir, config)),
     ),
   );
 }

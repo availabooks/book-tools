@@ -1,7 +1,7 @@
 {
   "name": "availabooks-developer-tools",
   "displayName": "Availabooks Developer Tools",
-  "description": "Publish tools/api/ modules to the availabooks-system blog, unobfuscated or obfuscated",
+  "description": "Deploy tools/api/ modules (unobfuscated dev/ + obfuscated stable/) to Cloudflare Pages",
   "version": "0.0.1",
   "publisher": "availabooks",
   "private": true,
@@ -35,20 +35,16 @@
     },
     "commands": [
       {
-        "command": "developerTools.publishApiFile",
-        "title": "Availabooks: Publish API Module…"
-      },
-      {
-        "command": "developerTools.publishApiFileObfuscated",
-        "title": "Availabooks: Publish API Module (Obfuscated)…"
-      },
-      {
         "command": "developerTools.buildDeveloperExtension",
         "title": "Availabooks: Build Developer Tools Extension (.vsix)"
       },
       {
         "command": "developerTools.buildAuthorExtension",
         "title": "Availabooks: Build Author Tools Extension (.vsix)"
+      },
+      {
+        "command": "developerTools.deploySystemFiles",
+        "title": "Availabooks: Deploy System Files to Cloudflare Pages"
       }
     ]
   },
