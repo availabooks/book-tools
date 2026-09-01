@@ -142,9 +142,9 @@ async function ensurePagesProject(projectName, log, accountId, apiToken) {
  * the project's configured production branch (see ensurePagesProject's
  * --production-branch), so this becomes the live *.pages.dev alias the
  * router (router/src/worker.js) proxies to, not a throwaway preview URL.
- * Authors get their review step locally (build into dist/ + "View Book
- * Locally") before ever running this, so there's no separate Cloudflare
- * preview stage in between.
+ * Authors get their review step locally (build into manuscript/ or draft/
+ * + "Open Preview") before ever running this, so there's no separate
+ * Cloudflare preview stage in between.
  * @param {string} outDir - Absolute path to the built static site.
  * @param {string} projectName - Cloudflare Pages project name.
  * @param {(text: string) => void} log - Output sink for progress lines.

@@ -36,19 +36,23 @@
     "commands": [
       {
         "command": "authorTools.deployStaticPreview",
-        "title": "Availabooks: Build & Deploy Static Preview (Cloudflare Pages)…"
+        "title": "Availabooks: Publish Manuscript to Web…"
       },
       {
         "command": "authorTools.previewSelected",
-        "title": "Availabooks: Preview Chapters…"
+        "title": "Availabooks: Build Preview…"
       },
       {
         "command": "authorTools.editAssessment",
         "title": "Availabooks: Edit Assignment…"
       },
       {
+        "command": "authorTools.editBookInfo",
+        "title": "Availabooks: Edit Book Info…"
+      },
+      {
         "command": "authorTools.openTocWithLiveServer",
-        "title": "Availabooks: View Book Locally"
+        "title": "Availabooks: Open Preview…"
       },
       {
         "command": "authorTools.signIn",

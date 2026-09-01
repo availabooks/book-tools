@@ -1,11 +1,11 @@
-const fs = require("fs");
 const path = require("path");
 const vscode = require("vscode");
 
 const { buildStaticSite } = require("./staticSite");
-const { staticOutDirFor } = require("./book");
+const { manuscriptOutDirFor } = require("./book");
+const { isGitRepo, checkoutForBuild, returnToOwnDraft, MANUSCRIPT_BRANCH } = require("./git");
 const { ensurePagesProject, deployToPages } = require("./wrangler");
-const { requestPublishToken } = require("./authClient");
+const authClient = require("./authClient");
 
 // Cloudflare Pages project names: lowercase letters, digits, hyphens; can't
 // start/end with a hyphen. Validating here also keeps this value safe to
@@ -14,8 +14,7 @@ const PROJECT_NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /**
  * Resolves the Cloudflare Pages project name for a book: config.json's
- * pagesProjectName if set, otherwise book-<folderName> — distinct from the
- * unrelated config.pro.slug (app's paid-content namespace).
+ * pagesProjectName if set, otherwise book-<folderName>.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {object} config - Parsed config.json.
  */
@@ -46,68 +45,81 @@ function appSlugFor(config) {
 }
 
 /**
- * Deploys a book's already-built dist/ static site (see buildStaticSite) to
- * production on its own dedicated Cloudflare Pages project (--branch=main,
- * see wrangler.js's deployToPages), then offers to open the live site. The
- * author's review step happens locally first (build into dist/ + "View
- * Local Preview"), so this publishes for real — it does not rebuild dist/,
- * it publishes whatever is already there.
+ * Publishes a book to production: for a git-backed book, only ever from the
+ * shared "manuscript" branch — never a draft. Checks out manuscript (synced
+ * to origin/manuscript, so a stale local copy can never get published over a
+ * newer shared one), builds it fresh into manuscriptOutDirFor(bookDir), then
+ * deploys that to Cloudflare Pages on the book's own dedicated project.
+ *
+ * "manuscript" is only ever checked out for the duration of this function —
+ * everything after the checkout runs inside a try/finally, so a thrown error
+ * partway through (a build failure, a Cloudflare API error, ...) can never
+ * strand the repo on "manuscript": returnToOwnDraft always runs before this
+ * function returns or throws, returning the author to her own draft branch.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {object} config - Parsed config.json.
  * @param {(text: string) => void} log - Output sink for progress lines.
  */
 async function deployPreview(bookDir, config, log) {
-  const outDir = staticOutDirFor(bookDir);
+  const outDir = manuscriptOutDirFor(bookDir);
   const projectName = pagesProjectNameFor(bookDir, config);
-
-  if (!fs.existsSync(outDir)) {
-    throw new Error(`No build found at ${outDir} — run "Build Local Preview" first.`);
-  }
-
   const accountId = config.cloudflareAccountId;
   const slug = appSlugFor(config);
-  const { token } = await requestPublishToken(slug, log);
 
-  log(`\nEnsuring Cloudflare Pages project '${projectName}'...`);
-  await ensurePagesProject(projectName, log, accountId, token);
-
-  log("\nPublishing to production...");
-  const url = await deployToPages(outDir, projectName, log, accountId, token);
-  const liveUrl = `${url}/toc.html`;
-  log(`\nPublished: ${liveUrl}`);
-
-  // Not awaited: the toast stays up until the author dismisses or clicks it,
-  // and this function's caller (the webview's run-action flow) is waiting on
-  // this promise to flip the status line back to Idle — blocking on the toast
-  // would leave it stuck on "Deploying..." until that dismissal.
-  vscode.window.showInformationMessage(`Published '${projectName}' to production.`, "Open Site").then((choice) => {
-    if (choice === "Open Site") {
-      vscode.env.openExternal(vscode.Uri.parse(liveUrl));
+  const gitBacked = isGitRepo(bookDir);
+  let authorName = null;
+  let stashInfo;
+  if (gitBacked) {
+    authorName = authClient.signedInName();
+    if (!authorName || !authorName.firstName || !authorName.lastName) {
+      throw new Error("Sign in to Availabooks before publishing.");
     }
-  });
+    log(`\nSwitching to the shared '${MANUSCRIPT_BRANCH}' branch...`);
+    try {
+      stashInfo = await checkoutForBuild(bookDir, MANUSCRIPT_BRANCH, log);
+    } catch (error) {
+      throw new Error(
+        `Could not check out the shared '${MANUSCRIPT_BRANCH}' branch — has a draft ever been merged into it? (${error.message || error})`,
+      );
+    }
+  }
 
-  return liveUrl;
-}
+  try {
+    log(`\nBuilding the manuscript into ${outDir}...`);
+    const { chapterCount } = await buildStaticSite(bookDir, config, outDir, log);
+    log(`Built ${chapterCount} chapter page(s).`);
 
-/**
- * Builds the book's static site into dist/ and then deploys it — see
- * buildStaticSite and deployPreview.
- * @param {string} bookDir - Absolute path to the book folder.
- * @param {object} config - Parsed config.json.
- * @param {(text: string) => void} log - Output sink for progress lines.
- */
-async function buildAndDeployPreview(bookDir, config, log) {
-  const outDir = staticOutDirFor(bookDir);
+    const { token } = await authClient.requestPublishToken(slug, log);
 
-  log(`Building static site into ${outDir}...`);
-  const { chapterCount } = await buildStaticSite(bookDir, config, outDir, log);
-  log(`Built ${chapterCount} chapter page(s).`);
+    log(`\nEnsuring Cloudflare Pages project '${projectName}'...`);
+    await ensurePagesProject(projectName, log, accountId, token);
 
-  return deployPreview(bookDir, config, log);
+    log("\nPublishing to production...");
+    const url = await deployToPages(outDir, projectName, log, accountId, token);
+    const liveUrl = `${url}/index.html`;
+    log(`\nPublished: ${liveUrl}`);
+
+    // Not awaited: the toast stays up until the author dismisses or clicks
+    // it, and this function's caller (the webview's run-action flow) is
+    // waiting on this promise to flip the status line back to Idle —
+    // blocking on the toast would leave it stuck on "Deploying..." until
+    // that dismissal.
+    vscode.window.showInformationMessage(`Published '${projectName}' to production.`, "Open Site").then((choice) => {
+      if (choice === "Open Site") {
+        vscode.env.openExternal(vscode.Uri.parse(liveUrl));
+      }
+    });
+
+    return liveUrl;
+  } finally {
+    if (gitBacked) {
+      await returnToOwnDraft(bookDir, authorName.firstName, authorName.lastName, log, stashInfo);
+    }
+  }
 }
 
 module.exports = {
   pagesProjectNameFor,
+  appSlugFor,
   deployPreview,
-  buildAndDeployPreview,
 };

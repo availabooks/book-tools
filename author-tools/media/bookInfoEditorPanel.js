@@ -1,0 +1,399 @@
+import van from "./van.js";
+import { Icon } from "./icons.js";
+
+const vscode = acquireVsCodeApi();
+const {
+  button, details, div, h2, header, input, label, p, section, span, strong, summary,
+} = van.tags;
+
+const saveMessage = van.state("");
+const saveError = van.state("");
+
+/** The whole config.json object. Mutated directly by field handlers; read
+ * wholesale (via toPayload()) at Save time — deliberately not van-reactive,
+ * same tradeoff as the assignment editor's formData. */
+let formData = null;
+
+/** Working copy of formData.versions as an ordered array of
+ * { name, chapters }, easier to edit (and re-key by typing a new name)
+ * than a live object — converted back to config.json's object shape only
+ * in toPayload(). */
+let versionEntries = [];
+
+/**
+ * Plain single-line text field, uncontrolled (initial value only) so typing
+ * never re-renders.
+ * @param {string} labelText
+ * @param {string} value - Initial value.
+ * @param {(value: string) => void} onInput
+ * @param {{ readonly?: boolean, hint?: string }} [opts]
+ */
+function textField(labelText, value, onInput, opts = {}) {
+  const props = { type: "text", value: value || "", oninput: (e) => onInput(e.target.value) };
+  if (opts.readonly) {
+    props.readonly = true;
+    props.disabled = true;
+    delete props.oninput;
+  }
+  return label(
+    { class: "field" },
+    span({ class: "field-label" }, labelText),
+    input(props),
+    opts.hint ? p({ class: "field-hint" }, opts.hint) : undefined,
+  );
+}
+
+/**
+ * @param {string[]} arr
+ * @param {number} index
+ * @param {-1 | 1} delta
+ */
+function moveItem(arr, index, delta) {
+  const target = index + delta;
+  if (target < 0 || target >= arr.length) {
+    return;
+  }
+  const [item] = arr.splice(index, 1);
+  arr.splice(target, 0, item);
+}
+
+/**
+ * Repeatable list of plain text values (e.g. authors, tool ids).
+ * @param {string[]} items - Mutated in place.
+ * @param {string} placeholder
+ */
+function StringList(items, placeholder) {
+  const container = div({ class: "string-list" });
+
+  function render() {
+    container.replaceChildren(
+      ...items.map((value, i) =>
+        div(
+          { class: "string-item" },
+          input({
+            type: "text",
+            value: value || "",
+            placeholder,
+            oninput: (e) => { items[i] = e.target.value; },
+          }),
+          button(
+            {
+              type: "button",
+              class: "secondary icon-btn",
+              title: "Remove",
+              onclick: () => { items.splice(i, 1); render(); },
+            },
+            Icon("trash-2"),
+          ),
+        ),
+      ),
+      button(
+        { type: "button", class: "secondary", onclick: () => { items.push(""); render(); } },
+        Icon("plus"),
+        "Add",
+      ),
+    );
+  }
+
+  render();
+  return container;
+}
+
+/**
+ * @param {number} n
+ */
+function chapterCountText(n) {
+  return `${n} chapter${n === 1 ? "" : "s"}`;
+}
+
+/**
+ * One editable chapter row (id / title / filename) within a version.
+ * @param {{ id: string, title: string, filename: string }} chapter
+ * @param {number} index
+ * @param {object[]} chapters - Owning array, mutated in place.
+ * @param {() => void} rerender - Re-renders the owning chapter list.
+ */
+function ChapterRow(chapter, index, chapters, rerender) {
+  return div(
+    { class: "chapter-row" },
+    input({
+      type: "text",
+      class: "chapter-id",
+      placeholder: "id",
+      value: chapter.id || "",
+      oninput: (e) => { chapter.id = e.target.value; },
+    }),
+    input({
+      type: "text",
+      class: "chapter-title",
+      placeholder: "title",
+      value: chapter.title || "",
+      oninput: (e) => { chapter.title = e.target.value; },
+    }),
+    input({
+      type: "text",
+      class: "chapter-filename",
+      placeholder: "filename, e.g. 1.html",
+      value: chapter.filename || "",
+      oninput: (e) => { chapter.filename = e.target.value; },
+    }),
+    div(
+      { class: "row-actions" },
+      button(
+        { type: "button", class: "secondary icon-btn", title: "Move up", disabled: index === 0, onclick: () => { moveItem(chapters, index, -1); rerender(); } },
+        Icon("chevron-up"),
+      ),
+      button(
+        {
+          type: "button",
+          class: "secondary icon-btn",
+          title: "Move down",
+          disabled: index === chapters.length - 1,
+          onclick: () => { moveItem(chapters, index, 1); rerender(); },
+        },
+        Icon("chevron-down"),
+      ),
+      button(
+        { type: "button", class: "secondary icon-btn", title: "Remove chapter", onclick: () => { chapters.splice(index, 1); rerender(); } },
+        Icon("trash-2"),
+      ),
+    ),
+  );
+}
+
+/**
+ * One collapsible version editor: its name plus a reorderable chapter list.
+ * @param {{ name: string, chapters: object[] }} entry
+ * @param {number} index
+ * @param {object[]} entries - Owning versionEntries array, mutated in place.
+ * @param {() => void} rerenderVersions - Re-renders the whole versions list.
+ */
+function VersionItem(entry, index, entries, rerenderVersions) {
+  const badge = span({ class: "task-points-badge" }, chapterCountText(entry.chapters.length));
+  const nameLabel = strong(entry.name || "(untitled version)");
+  const chaptersEl = div({ class: "chapters-list" });
+
+  function updateBadge() {
+    badge.textContent = chapterCountText(entry.chapters.length);
+  }
+
+  function renderChapters() {
+    chaptersEl.replaceChildren(...entry.chapters.map((chapter, i) => ChapterRow(chapter, i, entry.chapters, renderChapters)));
+    updateBadge();
+  }
+  renderChapters();
+
+  return details(
+    { class: "task-item version-item" },
+    summary(
+      { class: "task-header" },
+      span({ class: "task-summary-line" }, nameLabel, badge),
+      div(
+        { class: "row-actions", onclick: (e) => e.stopPropagation() },
+        button(
+          { type: "button", class: "secondary icon-btn", title: "Move up", disabled: index === 0, onclick: () => { moveItem(entries, index, -1); rerenderVersions(); } },
+          Icon("chevron-up"),
+        ),
+        button(
+          {
+            type: "button",
+            class: "secondary icon-btn",
+            title: "Move down",
+            disabled: index === entries.length - 1,
+            onclick: () => { moveItem(entries, index, 1); rerenderVersions(); },
+          },
+          Icon("chevron-down"),
+        ),
+        button(
+          { type: "button", class: "secondary icon-btn", title: "Remove version", onclick: () => { entries.splice(index, 1); rerenderVersions(); } },
+          Icon("trash-2"),
+        ),
+      ),
+    ),
+    div(
+      { class: "task-body" },
+      label(
+        { class: "field" },
+        span({ class: "field-label" }, "Version name"),
+        input({
+          type: "text",
+          value: entry.name || "",
+          placeholder: "e.g. alpha",
+          oninput: (e) => { entry.name = e.target.value; nameLabel.textContent = entry.name || "(untitled version)"; },
+        }),
+        p({ class: "field-hint" }, "Used in the version picker and in preview/publish URLs."),
+      ),
+      label({ class: "field" }, span({ class: "field-label" }, "Chapters"), chaptersEl),
+      button(
+        {
+          type: "button",
+          class: "secondary",
+          onclick: () => { entry.chapters.push({ id: "", title: "", filename: "" }); renderChapters(); },
+        },
+        Icon("plus"),
+        "Add Chapter",
+      ),
+    ),
+  );
+}
+
+/**
+ * The "Versions" card: every version (collapsible, reorderable) plus an
+ * "Add Version" button. Empty is a valid, common state — the book then
+ * builds/publishes as a single flat edition.
+ */
+function VersionsSection() {
+  const listEl = div({ class: "task-list version-list" });
+
+  function render() {
+    if (versionEntries.length === 0) {
+      listEl.replaceChildren(p({ class: "field-hint" }, "No versions defined — this book builds and publishes as a single edition."));
+      return;
+    }
+    listEl.replaceChildren(...versionEntries.map((entry, i) => VersionItem(entry, i, versionEntries, render)));
+  }
+  render();
+
+  return section(
+    { class: "card task-card" },
+    div(
+      { class: "card-head" },
+      h2("Versions"),
+      button(
+        {
+          type: "button",
+          class: "secondary",
+          onclick: () => { versionEntries.push({ name: "", chapters: [] }); render(); },
+        },
+        Icon("plus"),
+        "Add Version",
+      ),
+    ),
+    listEl,
+  );
+}
+
+/**
+ * Builds the config.json-shaped object to send back to the extension:
+ * blank authors/tools/chapters are dropped, and versions/tools are omitted
+ * entirely when empty (matching how a book with neither looks on disk).
+ */
+function toPayload() {
+  const payload = { ...formData };
+
+  payload.authors = formData.authors.map((a) => a.trim()).filter(Boolean);
+
+  const tools = formData.tools.map((t) => t.trim()).filter(Boolean);
+  if (tools.length > 0) {
+    payload.tools = tools;
+  } else {
+    delete payload.tools;
+  }
+
+  const versions = {};
+  for (const entry of versionEntries) {
+    const name = (entry.name || "").trim();
+    if (!name) {
+      continue;
+    }
+    versions[name] = {
+      chapters: entry.chapters
+        .filter((c) => (c.id || c.title || c.filename))
+        .map((c) => ({ id: c.id || "", title: c.title || "", filename: c.filename || "" })),
+    };
+  }
+  if (Object.keys(versions).length > 0) {
+    payload.versions = versions;
+  } else {
+    delete payload.versions;
+  }
+
+  // The Pro Edition feature is retired — drop any leftover "pro" key on save
+  // rather than leaving it editable nowhere but still lying around on disk.
+  delete payload.pro;
+
+  return payload;
+}
+
+function doSave() {
+  saveMessage.val = "";
+  saveError.val = "";
+  vscode.postMessage({ type: "save", data: toPayload() });
+}
+
+/**
+ * Full editor UI, built once formData has arrived from the extension.
+ */
+function App() {
+  formData.authors = formData.authors || [];
+  formData.tools = formData.tools || [];
+  versionEntries = Object.entries(formData.versions || {}).map(([name, v]) => ({
+    name,
+    chapters: ((v && v.chapters) || []).map((c) => ({ id: c.id || "", title: c.title || "", filename: c.filename || "" })),
+  }));
+
+  return div(
+    { class: "app" },
+    header(
+      { class: "top" },
+      h2(Icon("book-open"), `Book Info: ${formData.title || "(untitled)"}`),
+      div(
+        { class: "top-actions" },
+        button({ type: "button", onclick: doSave }, Icon("file-down"), "Save"),
+      ),
+    ),
+    p({ class: "save-message", hidden: () => !saveMessage.val }, saveMessage),
+    p({ class: "error", hidden: () => !saveError.val }, saveError),
+    section(
+      { class: "card" },
+      h2("Book"),
+      textField("Title", formData.title, (v) => { formData.title = v; }),
+      label({ class: "field" }, span({ class: "field-label" }, "Authors"), StringList(formData.authors, "Author name")),
+      textField("Chapter Label", formData.chapterLabel, (v) => { formData.chapterLabel = v; }, { hint: "The word used before a chapter number, e.g. \"Chapter\"." }),
+    ),
+    section(
+      { class: "card" },
+      h2("Tools"),
+      label({ class: "field" }, span({ class: "field-label" }, "Enabled tool ids"), StringList(formData.tools, "Tool id, e.g. ai-prompt")),
+    ),
+    section(
+      { class: "card" },
+      h2("Publishing"),
+      textField("Book ID", formData.bookId, undefined, { readonly: true, hint: "Internal identifier — not editable here." }),
+      textField("App Slug", formData.appSlug, (v) => { formData.appSlug = v; }, { hint: "Must match this book's slug at availabooks.com, or access/publish will break." }),
+      textField("Pages Project Name", formData.pagesProjectName, (v) => { formData.pagesProjectName = v; }),
+      textField("Cloudflare Account ID", formData.cloudflareAccountId, (v) => { formData.cloudflareAccountId = v; }),
+    ),
+    VersionsSection(),
+  );
+}
+
+let mounted = false;
+
+function mountApp() {
+  if (mounted) {
+    return;
+  }
+  mounted = true;
+  van.add(document.body, App());
+}
+
+window.addEventListener("message", (event) => {
+  const message = event.data;
+  switch (message.type) {
+    case "init":
+      formData = message.data;
+      mountApp();
+      break;
+    case "saved":
+      saveMessage.val = message.text;
+      break;
+    case "saveError":
+      saveError.val = message.text;
+      break;
+    default:
+      break;
+  }
+});
+
+vscode.postMessage({ type: "ready" });

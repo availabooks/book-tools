@@ -519,7 +519,7 @@ function showSection(section, recordHash = true) {
         const components = window.location.pathname.split('/')
         priorChapter = parseInt(components[components.length - 1].split('.')[0]) - 1
         if (priorChapter < 1) {
-            window.location.href = 'toc.html'
+            window.location.href = 'index.html'
         } else {
             window.location.href = priorChapter + '.html'
             return
@@ -643,7 +643,7 @@ function buildMenu() {
 
 
     const html = [`
-        <div class='menu-header'><span class='material-symbols-outlined menu-button' onclick='hideMenu()'>close</span><span id='book-title'><a href='toc.html'>${globals.bookInfo.title}</a></span></div>
+        <div class='menu-header'><span class='material-symbols-outlined menu-button' onclick='hideMenu()'>close</span><span id='book-title'><a href='index.html'>${globals.bookInfo.title}</a></span></div>
         <div id='menu-content'>
         <div id='menu-courses'></div>
         <div id='toc'>

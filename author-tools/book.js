@@ -81,17 +81,41 @@ function findBooks(workspaceFolderPaths) {
 }
 
 /**
- * Absolute path to a book's static-site build output: <root>/dist/<bookName>,
- * where <root> is the directory containing the "books" folder (or, for a
- * book opened as its own workspace folder with no "books" wrapper, the
- * book folder's own parent). "dist" is a sister of "books", not nested
- * inside the book folder.
+ * The root directory a book's build outputs live under: the directory
+ * containing the "books" folder (or, for a book opened as its own workspace
+ * folder with no "books" wrapper, the book folder's own parent).
  * @param {string} bookDir - Absolute path to a book folder.
  */
-function staticOutDirFor(bookDir) {
+function outputRootFor(bookDir) {
   const parent = path.dirname(bookDir);
-  const root = path.basename(parent) === "books" ? path.dirname(parent) : parent;
-  return path.join(root, "dist", path.basename(bookDir));
+  return path.basename(parent) === "books" ? path.dirname(parent) : parent;
+}
+
+/**
+ * Absolute path to a book's manuscript-branch build output:
+ * <root>/manuscript/<bookName> — a sister of "books" and "draft", not nested
+ * inside the book folder. This is the only output ever deployed to
+ * Cloudflare Pages (see staticDeploy.js).
+ * @param {string} bookDir - Absolute path to a book folder.
+ */
+function manuscriptOutDirFor(bookDir) {
+  return path.join(outputRootFor(bookDir), "manuscript", path.basename(bookDir));
+}
+
+/**
+ * Absolute path to one author's draft-branch build output:
+ * <root>/draft/<firstName-lastName>/<bookName> — a sister of "books" and
+ * "manuscript", one folder per author holding all of that author's books.
+ * Local preview only; never deployed. Takes the draft branch name directly
+ * (e.g. "draft-gove-allen") rather than firstName/lastName — the folder
+ * segment is just that branch name with its "draft-" prefix stripped, since
+ * draftBranchNameFor (git.js) already slugs firstName/lastName the same way.
+ * @param {string} bookDir - Absolute path to a book folder.
+ * @param {string} draftBranch - e.g. "draft-gove-allen".
+ */
+function draftOutDirForBranch(bookDir, draftBranch) {
+  const folderName = draftBranch.replace(/^draft-/, "");
+  return path.join(outputRootFor(bookDir), "draft", folderName, path.basename(bookDir));
 }
 
 /**
@@ -163,7 +187,8 @@ function versionNames(config) {
 
 module.exports = {
   findBooks,
-  staticOutDirFor,
+  manuscriptOutDirFor,
+  draftOutDirForBranch,
   listChapters,
   listAssessments,
   readConfig,

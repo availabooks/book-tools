@@ -58,8 +58,8 @@ function tocPageHtml(templateHtml, tocHtml, title) {
 }
 
 /**
- * Builds a book's full static site (chapter pages, toc.html + a copy at
- * index.html, book.js, assessments/*.json) into outDir, ready to deploy
+ * Builds a book's full static site (chapter pages, index.html, book.js,
+ * assessments/*.json) into outDir, ready to deploy
  * as-is to Cloudflare Pages. Reuses the same
  * markdown->HTML conversion the Blogger publish path uses (localChapterHtml,
  * buildChaptersFromLocal, buildTocHtml) so generated output matches what a
@@ -73,7 +73,7 @@ function tocPageHtml(templateHtml, tocHtml, title) {
  * @param {string} outDir - Absolute path to write the built site into.
  * @param {(text: string) => void} log - Output sink for progress lines.
  * @param {string[]} [chapterBases] - Chapter ids to (re)build, e.g. from a
- *   picker selection. Defaults to every chapter in the book. toc.html/book.js
+ *   picker selection. Defaults to every chapter in the book. index.html/book.js
  *   are always rebuilt from the full chapter list regardless, since they
  *   describe the whole book and are cheap (no network calls) to regenerate.
  */
@@ -98,12 +98,7 @@ async function buildStaticSite(bookDir, config, outDir, log, chapterBases) {
   const chapters = await buildChaptersFromLocal(bookDir, config);
   const tocHtml = buildTocHtml(config, chapters);
   const tocPage = tocPageHtml(templateHtml, tocHtml, config.title || "Table of Contents");
-  fs.writeFileSync(path.join(outDir, "toc.html"), tocPage, "utf8");
-  log("  Wrote toc.html");
-  // Also served as the site root — visiting the bare domain shows the TOC.
-  // Kept as toc.html too since tools/api/system.js has two hardcoded
-  // href='toc.html' links (buildMenu()'s book-title link, and showSection()'s
-  // "before chapter 1" back-link) that would otherwise 404.
+  // Also serves as the site root — visiting the bare domain shows the TOC.
   fs.writeFileSync(path.join(outDir, "index.html"), tocPage, "utf8");
   log("  Wrote index.html");
 
@@ -135,7 +130,7 @@ function sourceBaseForChapterId(bookDir, chapterId) {
 /**
  * Builds one version's static site into versionOutDir: its chapter pages (at
  * the filenames config.json declares for this version, not the source
- * chapter's own base name), toc.html + index.html, book.js, and
+ * chapter's own base name), index.html, book.js, and
  * assessments/*.json. Chapter HTML is post-processed for this version: divs
  * belonging to a sibling version are stripped (removeDivsWithAnyClass), and
  * class="book-link" anchors are rewritten to point at this version's chapter
@@ -187,8 +182,6 @@ async function buildOneVersion(bookDir, config, templateHtml, versionOutDir, ver
   }));
   const tocHtml = buildTocHtml(config, tocChapters);
   const tocPage = tocPageHtml(templateHtml, tocHtml, config.title || "Table of Contents");
-  fs.writeFileSync(path.join(versionOutDir, "toc.html"), tocPage, "utf8");
-  log(`  Wrote ${logPrefix}toc.html`);
   fs.writeFileSync(path.join(versionOutDir, "index.html"), tocPage, "utf8");
   log(`  Wrote ${logPrefix}index.html`);
 
@@ -234,7 +227,7 @@ async function buildVersionedStaticSite(bookDir, config, outDir, log, chapterBas
 
   if (!flat) {
     const links = allVersionNames
-      .map((name) => `<div class="book-chapter"><a href="${name}/toc.html">${name}</a></div>`)
+      .map((name) => `<div class="book-chapter"><a href="${name}/index.html">${name}</a></div>`)
       .join("\n");
     const chooserHtml = `<div class="book-title">${config.title || ""}</div>\n<div class="book-toc"><div class="book-chapters">\n${links}\n</div></div>`;
     const chooserPage = tocPageHtml(templateHtml, chooserHtml, config.title || "Choose a version");

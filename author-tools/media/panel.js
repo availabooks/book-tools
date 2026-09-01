@@ -2,22 +2,11 @@ import van from "./van.js";
 import { Icon } from "./icons.js";
 
 const vscode = acquireVsCodeApi();
-const { button, details, div, h2, header, input, label, option, p, pre, section, select, span, strong, summary } = van.tags;
+const { button, details, div, header, input, label, option, p, select, span, strong, summary } = van.tags;
 
-/** @typedef {"none" | "one" | "many"} ItemNeed */
-
-/**
- * @typedef {{
- *   id: string,
- *   label: string,
- *   hint: string,
- *   icon: string,
- *   runLabel: string,
- *   chapters?: ItemNeed,
- *   assessments?: ItemNeed,
- *   group?: string,
- * }} TaskMode
- */
+// Matches git.js's MANUSCRIPT_BRANCH constant — the webview can't import the
+// Node module, so this string is duplicated here.
+const MANUSCRIPT_TARGET = "manuscript";
 
 const TASKS = [
   {
@@ -28,9 +17,16 @@ const TASKS = [
     tone: "edit",
   },
   {
+    id: "versionControl",
+    label: "Version Control",
+    hint: "Save your draft, share it with co-authors, or discard it",
+    icon: "refresh-cw",
+    tone: "version",
+  },
+  {
     id: "preview",
-    label: "Publish",
-    hint: "Build selected chapters into dist/<book> as a static site",
+    label: "Preview and Publish",
+    hint: "Build and preview the manuscript or a draft; publish the manuscript",
     icon: "eye",
     tone: "preview",
   },
@@ -50,85 +46,10 @@ const TASKS = [
   },
 ];
 
-/** @type {Record<string, TaskMode[]>} */
-const TASK_MODES = {
-  preview: [
-    {
-      id: "previewSelected",
-      label: "Preview selected chapters",
-      hint: "Converts markdown to HTML via pandoc and writes it into dist/<book>",
-      icon: "eye",
-      runLabel: "Build Local Preview",
-      chapters: "many",
-    },
-  ],
-};
-
-/**
- * Extra action buttons rendered below a wizard task's main mode-run button —
- * for actions that belong to the task but don't share its chapter/assessment
- * picker: a "launcher" posts a message straight to the extension (no run-action
- * plumbing), a "run" goes through the normal run-action flow but never needs a
- * selection. The preview task's own "View Local Preview" launcher(s) are
- * computed dynamically (see previewLaunchers) since a book with more than one
- * published version needs one per version instead.
- * @type {Record<string, { kind: "launcher" | "run", id: string, label: string, icon: string, version?: string }[]>}
- */
-const TASK_EXTRA_BUTTONS = {
-  preview: [
-    { kind: "run", id: "deployStaticPreview", label: "Deploy preview to production", icon: "upload" },
-  ],
-};
-
-/**
- * Capitalized display label for a version name, e.g. "alpha" -> "Alpha".
- * @param {string} name
- */
-function versionLabel(name) {
-  return name.charAt(0).toUpperCase() + name.slice(1);
-}
-
-/**
- * "View Local Preview" launcher(s) for the preview task: one per declared
- * version, each opening that version's own dist/<book>/<version>/toc.html,
- * when the active book publishes more than one version; a single generic
- * launcher otherwise (dist/<book>/toc.html).
- */
-function previewLaunchers() {
-  if (versions.val.length > 1) {
-    return versions.val.map((name) => ({
-      kind: "launcher",
-      id: "openTocLiveServer",
-      version: name,
-      label: `Preview ${versionLabel(name)}`,
-      icon: "list",
-    }));
-  }
-  return [{ kind: "launcher", id: "openTocLiveServer", label: "View Local Preview", icon: "list" }];
-}
-
-/**
- * Every extra action button for a wizard task, in display order.
- * @param {string} taskId - Task the buttons belong to.
- */
-function extraButtonsFor(taskId) {
-  const extras = TASK_EXTRA_BUTTONS[taskId] || [];
-  return taskId === "preview" ? [...previewLaunchers(), ...extras] : extras;
-}
-
-/** Item pickers each wizard task needs, in display order. */
-const TASK_PICKERS = {
-  preview: ["chapters"],
-};
-
-const DEFAULT_MODE = {
-  preview: "previewSelected",
-};
-
 /**
  * Tasks that aren't a wizard at all — clicking them just asks the extension
- * to do something directly (open an editor tab, launch Live Server, ...) —
- * keyed by task id, valued by the message type to send.
+ * to do something directly (open an editor tab, ...) — keyed by task id,
+ * valued by the message type to send.
  */
 const LAUNCHER_TASKS = {
   editAssessment: "editAssessment",
@@ -139,21 +60,20 @@ const error = van.state("");
 const books = van.state(/** @type {{ path: string, label: string }[]} */ ([]));
 const selectedBookPath = van.state(/** @type {string | undefined} */ (undefined));
 const chapters = van.state(/** @type {string[]} */ ([]));
-const checkedChapters = van.state(new Set());
-const assessments = van.state(/** @type {string[]} */ ([]));
-const checkedAssessments = van.state(new Set());
 const versions = van.state(/** @type {string[]} */ ([]));
+const gitBacked = van.state(false);
 const info = van.state("");
 const signedInEmail = van.state(/** @type {string | null} */ (null));
 const running = van.state(false);
-const statusText = van.state("Idle");
-const logText = van.state("");
 const expandedTasks = van.state(new Set());
 
-/** Currently selected sub-mode id for each wizard task, keyed by task id. */
-const taskModeState = Object.fromEntries(
-  Object.keys(TASK_MODES).map((id) => [id, van.state(DEFAULT_MODE[id])]),
-);
+// "Preview and Publish" state: which branch/version to build or open.
+const previewTarget = van.state(MANUSCRIPT_TARGET);
+const previewVersion = van.state(/** @type {string | undefined} */ (undefined));
+const ownDraft = van.state(/** @type {{ branch: string, displayName: string } | null} */ (null));
+const otherDrafts = van.state(/** @type {{ branch: string, displayName: string }[]} */ ([]));
+
+let lastSelectedBookPath;
 
 /**
  * Keeps Pico's color scheme in sync with the VS Code theme.
@@ -164,57 +84,8 @@ function syncTheme() {
 }
 
 /**
- * Mode definition currently selected for a wizard task.
- * @param {string} taskId - Task id, e.g. 'publish'.
- */
-function specFor(taskId) {
-  const modes = TASK_MODES[taskId];
-  if (!modes) {
-    return undefined;
-  }
-  return modes.find((mode) => mode.id === taskModeState[taskId].val) || modes[0];
-}
-
-/**
- * Whether a mode has a valid item selection to run.
- * @param {TaskMode} [spec] - Mode to check.
- */
-function canRun(spec) {
-  if (!spec) {
-    return false;
-  }
-  if (spec.chapters === "one") {
-    return checkedChapters.val.size === 1;
-  }
-  if (spec.chapters === "many") {
-    return checkedChapters.val.size > 0;
-  }
-  if (spec.assessments === "one") {
-    return checkedAssessments.val.size === 1;
-  }
-  if (spec.assessments === "many") {
-    return checkedAssessments.val.size > 0;
-  }
-  return true;
-}
-
-/**
- * Switches a task's sub-mode and trims chapter selection to one item when required.
- * @param {string} taskId - Task the mode belongs to.
- * @param {string} id - Action id for the selected mode.
- */
-function setTaskMode(taskId, id) {
-  taskModeState[taskId].val = id;
-  const spec = specFor(taskId);
-  if (spec && spec.chapters === "one" && checkedChapters.val.size > 1) {
-    const [first] = checkedChapters.val;
-    checkedChapters.val = new Set([first]);
-  }
-}
-
-/**
- * Opens or closes a wizard task's details, clearing stale output the first
- * time it's opened (so old output doesn't linger when switching tools).
+ * Opens or closes a task's details. Opening "Preview and Publish" also asks
+ * the extension to refresh the branch list.
  * @param {string} taskId - Task to toggle.
  */
 function toggleTask(taskId) {
@@ -223,40 +94,11 @@ function toggleTask(taskId) {
     next.delete(taskId);
   } else {
     next.add(taskId);
-    if (!running.val) {
-      logText.val = "";
-      statusText.val = "Idle";
+    if (taskId === "preview") {
+      vscode.postMessage({ type: "refreshPreviewTargets" });
     }
   }
   expandedTasks.val = next;
-}
-
-/**
- * Drops checked values that are no longer in the item list.
- * @param {{ val: Set<string> }} checked - Checked-value state to prune.
- * @param {string[]} items - Values that are still valid.
- */
-function pruneChecked(checked, items) {
-  const allowed = new Set(items);
-  const next = new Set([...checked.val].filter((value) => allowed.has(value)));
-  if (next.size !== checked.val.size) {
-    checked.val = next;
-  }
-}
-
-/**
- * Tool action button, disabled while a script is running or the selection is invalid.
- * @param {string} action - Action name sent to the extension.
- * @param {string} text - Button label.
- * @param {string} icon - Icon name.
- * @param {() => boolean} [isReady] - Extra enablement check.
- */
-function runButton(action, text, icon, isReady) {
-  return button({
-    type: "button",
-    disabled: () => running.val || (isReady ? !isReady() : false),
-    onclick: () => runAction(action),
-  }, Icon(icon), text);
 }
 
 /**
@@ -289,45 +131,67 @@ function ghostButton(text, onclick, opts = {}) {
 }
 
 /**
- * Collects the current UI selection and asks the extension to run an action.
- * @param {string} action - Action name sent to the extension.
- */
-function runAction(action) {
-  vscode.postMessage({
-    type: "run",
-    action,
-    chapters: [...checkedChapters.val],
-    assessments: [...checkedAssessments.val],
-  });
-}
-
-/**
- * Applies a state snapshot from the extension.
- * @param {{ error?: string, books: { path: string, label: string }[], selectedBookPath?: string, chapters: string[], assessments: string[], versions?: string[], info: string, running?: boolean, signedInEmail?: string | null }} state
+ * Applies a state snapshot from the extension. Resets the preview-target/
+ * version/draft-list selections when the selected book itself changes, so a
+ * stale branch from a different book can never linger in the picker.
+ * @param {{ error?: string, books: { path: string, label: string }[], selectedBookPath?: string, chapters: string[], versions?: string[], gitBacked?: boolean, info: string, running?: boolean, signedInEmail?: string | null }} state
  */
 function applyState(state) {
   error.val = state.error || "";
   books.val = state.books || [];
   selectedBookPath.val = state.selectedBookPath;
   chapters.val = state.chapters || [];
-  assessments.val = state.assessments || [];
   versions.val = state.versions || [];
+  gitBacked.val = Boolean(state.gitBacked);
   info.val = state.info || "";
   signedInEmail.val = state.signedInEmail || null;
-  pruneChecked(checkedChapters, chapters.val);
-  pruneChecked(checkedAssessments, assessments.val);
   if (typeof state.running === "boolean") {
     running.val = state.running;
+  }
+
+  if (state.selectedBookPath !== lastSelectedBookPath) {
+    lastSelectedBookPath = state.selectedBookPath;
+    previewTarget.val = MANUSCRIPT_TARGET;
+    previewVersion.val = undefined;
+    ownDraft.val = null;
+    otherDrafts.val = [];
+  }
+  if (!versions.val.includes(previewVersion.val)) {
+    previewVersion.val = versions.val[0];
   }
 }
 
 /**
- * Appends text to the output pane, optionally replacing it first.
- * @param {string} text - Chunk to add.
- * @param {boolean} [clear] - When true, replace the log instead of appending.
+ * Every selectable "Preview and Publish" branch: Manuscript, then "My Draft"
+ * (once known), then every other co-author's draft.
  */
-function appendLog(text, clear) {
-  logText.val = clear ? text : logText.val + text;
+function previewTargetOptions() {
+  const options = [{ branch: MANUSCRIPT_TARGET, label: "Manuscript" }];
+  if (ownDraft.val) {
+    options.push({ branch: ownDraft.val.branch, label: ownDraft.val.displayName });
+  }
+  for (const draft of otherDrafts.val) {
+    options.push({ branch: draft.branch, label: draft.displayName });
+  }
+  return options;
+}
+
+/**
+ * Applies a previewTargets snapshot from the extension (see
+ * handleRefreshPreviewTargets in extension.js) — ignored if it's a late
+ * response for a book the author has since switched away from.
+ * @param {{ bookPath: string, gitBacked: boolean, ownDraft: { branch: string, displayName: string } | null, otherDrafts: { branch: string, displayName: string }[] }} message
+ */
+function applyPreviewTargets(message) {
+  if (message.bookPath !== selectedBookPath.val) {
+    return;
+  }
+  gitBacked.val = message.gitBacked;
+  ownDraft.val = message.ownDraft;
+  otherDrafts.val = message.otherDrafts || [];
+  if (!previewTargetOptions().some((option) => option.branch === previewTarget.val)) {
+    previewTarget.val = MANUSCRIPT_TARGET;
+  }
 }
 
 /**
@@ -366,286 +230,12 @@ function BookSelect() {
 }
 
 /**
- * One radio option for a task's sub-mode.
- * @param {TaskMode} mode
- * @param {string} taskId - Task the mode belongs to.
+ * Shared collapsible <details> shell for every non-launcher task: a summary
+ * row (icon, label, hint, chevron) plus an arbitrary body.
+ * @param {{ id: string, label: string, hint: string, icon: string, tone: string }} task
+ * @param {*} body - A van.tags child (a node, or a reactive `() => node` function).
  */
-function ModeOption(mode, taskId) {
-  return label(
-    { class: "mode-option" },
-    input({
-      type: "radio",
-      name: `task-mode-${taskId}`,
-      checked: () => taskModeState[taskId].val === mode.id,
-      onchange: () => setTaskMode(taskId, mode.id),
-    }),
-    span(
-      { class: "choice-copy" },
-      strong(mode.label),
-      span({ class: "choice-hint" }, mode.hint),
-    ),
-  );
-}
-
-/**
- * Sub-mode radios for a task, grouped under a label (e.g. "Chapters" /
- * "Assignments") when the modes declare one.
- * @param {TaskMode[]} modes - Modes for the task.
- * @param {string} taskId - Task the modes belong to.
- */
-function ModePicker(modes, taskId) {
-  if (modes.length < 2) {
-    return undefined;
-  }
-  if (!modes.some((mode) => mode.group)) {
-    return div({ class: "mode-list" }, ...modes.map((mode) => ModeOption(mode, taskId)));
-  }
-
-  const groups = [];
-  const byName = new Map();
-  for (const mode of modes) {
-    const name = mode.group || "";
-    if (!byName.has(name)) {
-      const bucket = { name, modes: [] };
-      byName.set(name, bucket);
-      groups.push(bucket);
-    }
-    byName.get(name).modes.push(mode);
-  }
-
-  return div(
-    { class: "mode-groups" },
-    ...groups.map((group) =>
-      div(
-        { class: "mode-group" },
-        group.name ? div({ class: "mode-group-label" }, group.name) : undefined,
-        div({ class: "mode-list" }, ...group.modes.map((mode) => ModeOption(mode, taskId))),
-      ),
-    ),
-  );
-}
-
-/**
- * Radio or checkbox for one chapter.
- * @param {string} item - Chapter id.
- * @param {boolean} single - When true, only one chapter can be selected.
- */
-function chapterInput(item, single) {
-  const props = {
-    type: single ? "radio" : "checkbox",
-    value: item,
-    checked: () => checkedChapters.val.has(item),
-    onchange: (event) => {
-      if (single) {
-        checkedChapters.val = new Set([item]);
-        return;
-      }
-      const next = new Set(checkedChapters.val);
-      if (event.target.checked) {
-        next.add(item);
-      } else {
-        next.delete(item);
-      }
-      checkedChapters.val = next;
-    },
-  };
-  if (single) {
-    props.name = "chapter";
-  }
-  return input(props);
-}
-
-/**
- * Whether every listed chapter is currently selected.
- */
-function allChaptersSelected() {
-  return chapters.val.length > 0 && checkedChapters.val.size === chapters.val.length;
-}
-
-/**
- * One control that selects every chapter or clears the selection.
- */
-function ChapterSelectToggle() {
-  return () => {
-    const allOn = allChaptersSelected();
-    return ghostButton(
-      allOn ? "None" : "All",
-      () => {
-        checkedChapters.val = allChaptersSelected()
-          ? new Set()
-          : new Set(chapters.val);
-      },
-      {
-        icon: allOn ? "square" : "check-square",
-        title: allOn ? "Deselect all chapters" : "Select all chapters",
-        disabled: () => chapters.val.length === 0,
-      },
-    );
-  };
-}
-
-/**
- * Chapter list as radios (exactly one) or checkboxes (one or more), for the
- * given task's currently selected mode. Self-hides when that mode doesn't
- * need a chapter selection.
- * @param {string} taskId - Task this picker belongs to.
- */
-function ChapterPicker(taskId) {
-  return () => {
-    const spec = specFor(taskId);
-    if (!spec || !spec.chapters || spec.chapters === "none") {
-      return div({ hidden: true });
-    }
-    const single = spec.chapters === "one";
-    return div(
-      { class: "chapter-picker" },
-      div(
-        { class: "card-head" },
-        h2(single ? "Choose a chapter" : "Choose chapters"),
-        single ? undefined : ChapterSelectToggle(),
-      ),
-      div(
-        { class: "checklist chapter-list" },
-        chapters.val.length === 0
-          ? p({ class: "choice-hint" }, "No chapter files in this book.")
-          : chapters.val.map((item) => label(chapterInput(item, single), item)),
-      ),
-    );
-  };
-}
-
-/**
- * Checkbox for one assessment file.
- * @param {string} item - Assessment filename.
- */
-function assessmentInput(item) {
-  return input({
-    type: "checkbox",
-    value: item,
-    checked: () => checkedAssessments.val.has(item),
-    onchange: (event) => {
-      const next = new Set(checkedAssessments.val);
-      if (event.target.checked) {
-        next.add(item);
-      } else {
-        next.delete(item);
-      }
-      checkedAssessments.val = next;
-    },
-  });
-}
-
-/**
- * Whether every listed assessment file is currently selected.
- */
-function allAssessmentsSelected() {
-  return assessments.val.length > 0 && checkedAssessments.val.size === assessments.val.length;
-}
-
-/**
- * One control that selects every assessment file or clears the selection.
- */
-function AssessmentSelectToggle() {
-  return () => {
-    const allOn = allAssessmentsSelected();
-    return ghostButton(
-      allOn ? "None" : "All",
-      () => {
-        checkedAssessments.val = allAssessmentsSelected()
-          ? new Set()
-          : new Set(assessments.val);
-      },
-      {
-        icon: allOn ? "square" : "check-square",
-        title: allOn ? "Deselect all assessment files" : "Select all assessment files",
-        disabled: () => assessments.val.length === 0,
-      },
-    );
-  };
-}
-
-/**
- * Assessment file checklist for the given task's currently selected mode.
- * @param {string} taskId - Task this picker belongs to.
- */
-function AssessmentPicker(taskId) {
-  return () => {
-    const spec = specFor(taskId);
-    if (!spec || !spec.assessments || spec.assessments === "none") {
-      return div({ hidden: true });
-    }
-    return div(
-      { class: "chapter-picker" },
-      div(
-        { class: "card-head" },
-        h2("Choose assessment file(s)"),
-        AssessmentSelectToggle(),
-      ),
-      div(
-        { class: "checklist" },
-        assessments.val.length === 0
-          ? p({ class: "choice-hint" }, "No files in this book's assessments/ folder.")
-          : assessments.val.map((item) => label(assessmentInput(item), item)),
-      ),
-    );
-  };
-}
-
-/**
- * Run control for a task's currently selected sub-mode.
- * @param {string} taskId - Task this button belongs to.
- */
-function ModeRunButton(taskId) {
-  return () => {
-    const spec = specFor(taskId);
-    if (!spec) {
-      return div({ hidden: true });
-    }
-    return runButton(spec.id, spec.runLabel, spec.icon, () => canRun(spec));
-  };
-}
-
-/**
- * One picker component for a named item kind.
- * @param {"chapters" | "assessments"} name
- * @param {string} taskId - Task this picker belongs to.
- */
-function pickerFor(name, taskId) {
-  return name === "chapters" ? ChapterPicker(taskId) : AssessmentPicker(taskId);
-}
-
-/**
- * One of a wizard task's extra action buttons (see TASK_EXTRA_BUTTONS): a
- * launcher posts a message straight to the extension, a run goes through the
- * normal run-action flow — neither needs the task's chapter/assessment picker.
- * @param {{ kind: "launcher" | "run", id: string, label: string, icon: string, version?: string }} extra
- */
-function ExtraButton(extra) {
-  if (extra.kind === "launcher") {
-    return button(
-      {
-        type: "button",
-        disabled: () => running.val,
-        onclick: () => vscode.postMessage(
-          extra.version ? { type: extra.id, version: extra.version } : { type: extra.id },
-        ),
-      },
-      Icon(extra.icon),
-      extra.label,
-    );
-  }
-  return runButton(extra.id, extra.label, extra.icon);
-}
-
-/**
- * A wizard task rendered as a collapsible <details>: the summary is always
- * visible (icon, label, hint); expanding it reveals the mode picker, item
- * picker(s), and run button in place — no page navigation.
- * @param {{ id: string, label: string, hint: string, icon: string, tone: string, live?: boolean }} task
- */
-function WizardTaskDetails(task) {
-  const modes = TASK_MODES[task.id] || [];
-  const pickers = TASK_PICKERS[task.id] || [];
+function TaskDetails(task, body) {
   return details(
     {
       class: `task tone-${task.tone}`,
@@ -667,20 +257,7 @@ function WizardTaskDetails(task) {
       ),
       Icon("chevron-right", "choice-chevron"),
     ),
-    div(
-      { class: "task-body" },
-      task.live
-        ? p(
-            { class: "warn" },
-            Icon("alert-triangle"),
-            "These post live to the blog — a confirmation dialog appears before anything is published.",
-          )
-        : undefined,
-      ModePicker(modes, task.id),
-      ...pickers.map((name) => pickerFor(name, task.id)),
-      ModeRunButton(task.id),
-      () => div({ class: "extra-buttons" }, ...extraButtonsFor(task.id).map(ExtraButton)),
-    ),
+    body,
   );
 }
 
@@ -702,8 +279,27 @@ function ChapterFileRow(base) {
 }
 
 /**
- * The Edit task's body: every chapter markdown file (clickable to open, see
- * ChapterFileRow) plus an "Add Chapter" button that creates a new one.
+ * Row at the top of the Edit task's chapter list that opens the book info
+ * editor (title, authors, versions, ...) — a structured editor for
+ * config.json, in the main editor area rather than expanding in place.
+ * Styled just like a chapter file row (see ChapterFileRow) so it reads as
+ * part of the same list.
+ */
+function BookInfoRow() {
+  return button(
+    {
+      type: "button",
+      class: "file-row",
+      onclick: () => vscode.postMessage({ type: "editBookInfo" }),
+    },
+    "Book Info",
+  );
+}
+
+/**
+ * The Edit task's body: a "Book Info" row, every chapter markdown file
+ * (clickable to open, see ChapterFileRow), and an "Add Chapter" button that
+ * creates a new one.
  */
 function EditChaptersBody() {
   return () =>
@@ -711,6 +307,7 @@ function EditChaptersBody() {
       { class: "task-body" },
       div(
         { class: "checklist chapter-list" },
+        BookInfoRow(),
         chapters.val.length === 0
           ? p({ class: "choice-hint" }, "No chapter files in this book.")
           : chapters.val.map((base) => ChapterFileRow(base)),
@@ -727,34 +324,149 @@ function EditChaptersBody() {
 }
 
 /**
- * The "Edit" task rendered as a collapsible <details>, listing chapter
- * markdown files (see EditChaptersBody) instead of the mode/picker/run-button
- * layout other wizard tasks use.
- * @param {{ id: string, label: string, hint: string, icon: string, tone: string }} task
+ * The "Version Control" task's body: three plain actions on the signed-in
+ * author's own draft branch. Hidden entirely for a book with no git repo
+ * (see TaskList).
  */
-function EditChaptersDetails(task) {
-  return details(
-    {
-      class: `task tone-${task.tone}`,
-      open: () => expandedTasks.val.has(task.id),
-    },
-    summary(
+function VersionControlBody() {
+  return div(
+    { class: "task-body" },
+    button(
       {
-        class: "task-summary",
-        onclick: (event) => {
-          event.preventDefault();
-          toggleTask(task.id);
-        },
+        type: "button",
+        class: "secondary",
+        disabled: () => running.val,
+        onclick: () => vscode.postMessage({ type: "discardDraft" }),
       },
-      span({ class: "choice-icon" }, Icon(task.icon)),
-      span(
-        { class: "choice-copy" },
-        strong(task.label),
-        span({ class: "choice-hint" }, task.hint),
-      ),
-      Icon("chevron-right", "choice-chevron"),
+      Icon("trash-2"),
+      "Discard my Current Draft",
     ),
-    EditChaptersBody(),
+    button(
+      {
+        type: "button",
+        disabled: () => running.val,
+        onclick: () => vscode.postMessage({ type: "saveDraftToCloud" }),
+      },
+      Icon("upload"),
+      "Save my Draft to Cloud",
+    ),
+    button(
+      {
+        type: "button",
+        disabled: () => running.val,
+        onclick: () => vscode.postMessage({ type: "mergeDraftToManuscript" }),
+      },
+      Icon("refresh-cw"),
+      "Merge my Draft to the Manuscript",
+    ),
+  );
+}
+
+/**
+ * Radio group over previewTargetOptions() — self-hides for a book with no
+ * git repo, since there's nothing to choose between.
+ */
+function PreviewTargetPicker() {
+  return () => {
+    if (!gitBacked.val) {
+      return div({ hidden: true });
+    }
+    return div(
+      { class: "mode-list" },
+      ...previewTargetOptions().map((option) =>
+        label(
+          { class: "mode-option" },
+          input({
+            type: "radio",
+            name: "preview-target",
+            checked: () => previewTarget.val === option.branch,
+            onchange: () => {
+              previewTarget.val = option.branch;
+            },
+          }),
+          span({ class: "choice-copy" }, strong(option.label)),
+        ),
+      ),
+    );
+  };
+}
+
+/**
+ * Capitalized display label for a version name, e.g. "alpha" -> "Alpha".
+ * @param {string} name
+ */
+function versionLabel(name) {
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/**
+ * Radio group over the book's declared versions — self-hides for a book
+ * with zero or one version, since there's nothing to choose between.
+ */
+function PreviewVersionPicker() {
+  return () => {
+    if (versions.val.length <= 1) {
+      return div({ hidden: true });
+    }
+    return div(
+      { class: "mode-list" },
+      ...versions.val.map((name) =>
+        label(
+          { class: "mode-option" },
+          input({
+            type: "radio",
+            name: "preview-version",
+            checked: () => previewVersion.val === name,
+            onchange: () => {
+              previewVersion.val = name;
+            },
+          }),
+          span({ class: "choice-copy" }, strong(versionLabel(name))),
+        ),
+      ),
+    );
+  };
+}
+
+/**
+ * The "Preview and Publish" task's body: a branch picker + "Build Preview",
+ * an optional version picker + "Open Preview", and — only when the branch
+ * picker is on "Manuscript" — a "Publish Manuscript to Web" button.
+ */
+function PreviewPublishBody() {
+  return div(
+    { class: "task-body" },
+    PreviewTargetPicker(),
+    button(
+      {
+        type: "button",
+        disabled: () => running.val,
+        onclick: () => vscode.postMessage({ type: "buildPreview", target: previewTarget.val }),
+      },
+      Icon("eye"),
+      "Build Preview",
+    ),
+    PreviewVersionPicker(),
+    button(
+      {
+        type: "button",
+        disabled: () => running.val,
+        onclick: () => vscode.postMessage({ type: "openPreview", target: previewTarget.val, version: previewVersion.val }),
+      },
+      Icon("list"),
+      "Open Preview",
+    ),
+    () => (previewTarget.val === MANUSCRIPT_TARGET
+      ? button(
+          {
+            type: "button",
+            disabled: () => running.val,
+            onclick: () => vscode.postMessage({ type: "publishManuscript" }),
+          },
+          Icon("upload"),
+          "Publish Manuscript to Web",
+        )
+      : div({ hidden: true })),
   );
 }
 
@@ -781,16 +493,23 @@ function LauncherRow(task) {
 }
 
 /**
- * Full task list: wizard tasks expand in place, launcher tasks act immediately.
+ * Full task list: wizard tasks expand in place, launcher tasks act
+ * immediately. "Version Control" self-hides for a book with no git repo.
  */
 function TaskList() {
   return div(
     { class: "tasks" },
     ...TASKS.map((task) => {
       if (task.id === "editChapters") {
-        return EditChaptersDetails(task);
+        return TaskDetails(task, EditChaptersBody());
       }
-      return LAUNCHER_TASKS[task.id] ? LauncherRow(task) : WizardTaskDetails(task);
+      if (task.id === "versionControl") {
+        return () => (gitBacked.val ? TaskDetails(task, VersionControlBody()) : div({ hidden: true }));
+      }
+      if (task.id === "preview") {
+        return TaskDetails(task, PreviewPublishBody());
+      }
+      return LAUNCHER_TASKS[task.id] ? LauncherRow(task) : undefined;
     }),
   );
 }
@@ -799,15 +518,6 @@ function TaskList() {
  * Full tools panel.
  */
 function App() {
-  const logEl = pre({ class: "log" }, logText);
-
-  van.derive(() => {
-    logText.val;
-    queueMicrotask(() => {
-      logEl.scrollTop = logEl.scrollHeight;
-    });
-  });
-
   return div(
     { class: "app" },
     header(
@@ -824,20 +534,6 @@ function App() {
       error,
     ),
     TaskList(),
-    section(
-      {
-        class: "log-card",
-        hidden: () => !running.val && !logText.val,
-      },
-      div(
-        { class: "card-head" },
-        h2(Icon("terminal"), "Output"),
-        span({
-          class: () => (running.val ? "status running" : "status"),
-        }, statusText),
-      ),
-      logEl,
-    ),
   );
 }
 
@@ -876,19 +572,11 @@ window.addEventListener("message", (event) => {
       applyState(message);
       mountApp();
       break;
-    case "log":
-      appendLog(message.text, message.clear);
+    case "previewTargets":
+      applyPreviewTargets(message);
       break;
     case "status":
-      statusText.val = message.text;
       running.val = Boolean(message.running);
-      break;
-    case "selectItem":
-      if (message.kind === "chapter") {
-        checkedChapters.val = new Set([message.id]);
-      } else if (message.kind === "assessment") {
-        checkedAssessments.val = new Set([message.id]);
-      }
       break;
     default:
       break;

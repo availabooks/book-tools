@@ -5,6 +5,7 @@ const { URL } = require("url");
 const APP_BASE_URL = "https://app.availabooks.com";
 const SESSION_SECRET_KEY = "availabooks.session";
 const SESSION_EMAIL_KEY = "availabooks.sessionEmail";
+const SESSION_NAME_KEY = "availabooks.sessionName";
 
 // `app`'s completeSignIn (app/src/auth/complete.ts) writes the sealed
 // session under one of two cookie names depending on whether the signed-in
@@ -153,6 +154,15 @@ function signedInEmail() {
 }
 
 /**
+ * Signed-in author's { firstName, lastName } (cached by getProfile), or null
+ * when signed out or not yet fetched — used for draft-branch/folder naming
+ * (see git.js's draftBranchNameFor).
+ */
+function signedInName() {
+  return extensionContext.globalState.get(SESSION_NAME_KEY) || null;
+}
+
+/**
  * Prompts email + emailed one-time code via VS Code's native input boxes and
  * exchanges them for a sealed WorkOS session (Magic Auth: two JSON POSTs, no
  * browser redirect needed — see app/src/routes/api/auth.ts). Stores the
@@ -197,6 +207,7 @@ async function signIn(log) {
       }
       await storeSession(session);
       await extensionContext.globalState.update(SESSION_EMAIL_KEY, email);
+      await getProfile(log);
       if (log) {
         log(`Signed in as ${email}.`);
       }
@@ -221,6 +232,7 @@ async function signIn(log) {
 async function signOut() {
   await clearStoredSession();
   await extensionContext.globalState.update(SESSION_EMAIL_KEY, undefined);
+  await extensionContext.globalState.update(SESSION_NAME_KEY, undefined);
 }
 
 /**
@@ -274,6 +286,23 @@ async function apiRequest(path, options = {}, log) {
 }
 
 /**
+ * Fetches the signed-in user's WorkOS profile (`GET /api/auth/me`, mounted
+ * in app/src/routes/api/app.ts) and caches { firstName, lastName } in
+ * globalState so branch/folder naming (see git.js) doesn't need a network
+ * round trip on every use. Returns null when signed out.
+ * @param {(text: string) => void} [log]
+ */
+async function getProfile(log) {
+  const result = await apiRequest("/api/auth/me", {}, log);
+  if (!result.user) {
+    return null;
+  }
+  const name = { firstName: result.user.firstName || null, lastName: result.user.lastName || null };
+  await extensionContext.globalState.update(SESSION_NAME_KEY, name);
+  return name;
+}
+
+/**
  * Mints a short-lived Cloudflare Pages-deploy token for `slug`, gated by the
  * signed-in user's book-publish authorization (see app/src/book-access.ts).
  * @param {string} slug - The book's app-catalog slug (config.json's appSlug).
@@ -323,6 +352,8 @@ module.exports = {
   signIn,
   signOut,
   signedInEmail,
+  signedInName,
+  getProfile,
   requestPublishToken,
   getBookAccess,
   addBookOwner,

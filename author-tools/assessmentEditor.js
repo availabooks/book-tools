@@ -4,7 +4,9 @@ const path = require("path");
 const vscode = require("vscode");
 
 const { listAssessments } = require("./book");
-const { buildAndDeployPreview } = require("./staticDeploy");
+const { deployPreview } = require("./staticDeploy");
+const { shareBeforePublish } = require("./publishFlow");
+const sharedOutput = require("./outputChannel");
 
 const ID_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz";
 
@@ -171,15 +173,21 @@ function openAssessmentEditor(context, bookDir, config, fileName) {
           post({ type: "saveError", text: String(error.message || error) });
           break;
         }
-        post({ type: "status", text: "Deploying…", running: true });
-        const log = (text) => post({ type: "log", text: `${text}\n` });
+        post({ type: "status", text: "Publishing…", running: true });
+        sharedOutput.show();
+        const log = (text) => {
+          post({ type: "log", text: `${text}\n` });
+          sharedOutput.log(text);
+        };
         try {
-          log(`$ deploy static preview (in ${bookDir})\n`);
-          const previewUrl = await buildAndDeployPreview(bookDir, config, log);
-          post({ type: "saved", text: `Saved ${actualFileName} and deployed preview: ${previewUrl}` });
+          log(`$ publish (in ${bookDir})\n`);
+          await shareBeforePublish(bookDir, config, log);
+          const previewUrl = await deployPreview(bookDir, config, log);
+          post({ type: "saved", text: `Saved ${actualFileName} and published: ${previewUrl}` });
         } catch (error) {
           log(`\nError: ${error.message || error}`);
         } finally {
+          log(`Done. Tool ended execution at ${new Date().toLocaleString()}.`);
           post({ type: "status", text: "Idle", running: false });
         }
         break;

@@ -2,13 +2,26 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 
-const { findBooks, staticOutDirFor, listChapters, listAssessments, readConfig, versionNames } = require("./book");
+const { findBooks, manuscriptOutDirFor, draftOutDirForBranch, listChapters, listAssessments, readConfig, versionNames } = require("./book");
 const { openAssessmentEditor } = require("./assessmentEditor");
-const { buildAndDeployPreview, deployPreview } = require("./staticDeploy");
+const { openBookInfoEditor } = require("./bookInfoEditor");
+const { deployPreview } = require("./staticDeploy");
 const { buildStaticSite } = require("./staticSite");
 const authClient = require("./authClient");
+const sharedOutput = require("./outputChannel");
+const {
+  isGitRepo,
+  MANUSCRIPT_BRANCH,
+  draftBranchNameFor,
+  ensureOnOwnDraftBranch,
+  returnToOwnDraft,
+  checkoutForBuild,
+  listRemoteDraftBranches,
+  discardDraft,
+  saveDraftToCloud,
+  mergeDraftToManuscript,
+} = require("./git");
 
-let outputChannel;
 let selectedBookPath;
 
 /**
@@ -16,7 +29,7 @@ let selectedBookPath;
  * @param {string} text
  */
 function log(text) {
-  outputChannel.appendLine(text);
+  sharedOutput.log(text);
 }
 
 /**
@@ -28,23 +41,14 @@ function workspaceFolderPaths() {
 }
 
 /**
- * Whether filePath is a chapter or assessment file of the given book, and if
- * so, which item it is — used to preselect that item in the webview's
- * picker when it's the file currently open in the editor.
+ * Whether filePath is a chapter or assessment file of the given book — used
+ * to auto-switch the panel's selected book to match the active editor.
  * @param {string} bookDir - Absolute path to a book folder.
  * @param {string} filePath - Absolute path of the file to check.
  */
-function activeItemInBook(bookDir, filePath) {
-  if (path.dirname(filePath) === path.join(bookDir, "chapters")) {
-    const match = /^(.+)\.md$/i.exec(path.basename(filePath));
-    if (match) {
-      return { kind: "chapter", id: match[1] };
-    }
-  }
-  if (path.dirname(filePath) === path.join(bookDir, "assessments")) {
-    return { kind: "assessment", id: path.basename(filePath) };
-  }
-  return undefined;
+function fileBelongsToBook(bookDir, filePath) {
+  return path.dirname(filePath) === path.join(bookDir, "chapters")
+    || path.dirname(filePath) === path.join(bookDir, "assessments");
 }
 
 /**
@@ -92,6 +96,7 @@ async function withBookAndConfig(callback) {
     vscode.window.showErrorMessage(`Could not read config.json in ${bookDir}.`);
     return;
   }
+  await ensureOwnDraftReady(bookDir, log);
   await callback(bookDir, config);
 }
 
@@ -102,40 +107,173 @@ async function withBookAndConfig(callback) {
  * @param {() => Promise<void>} task
  */
 function runWithProgress(title, task) {
-  outputChannel.show(true);
+  sharedOutput.show();
   return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, async () => {
     try {
       await task();
     } catch (error) {
       log(`\nError: ${error.message || error}`);
       vscode.window.showErrorMessage(String(error.message || error));
+    } finally {
+      log(`Done. Tool ended execution at ${new Date().toLocaleString()}.`);
     }
   });
 }
 
 /**
- * QuickPick over a book's chapters.
- * @param {string} bookDir
- * @param {{ canPickMany: boolean }} options
+ * Ensures a signed-in session with a known first/last name, prompting sign-in
+ * (and fetching the WorkOS profile) if needed. Returns undefined — after
+ * showing a warning — if the author declines sign-in or has no name on file.
+ * @param {(text: string) => void} [progressLog]
  */
-async function pickChapters(bookDir, { canPickMany }) {
-  const chapters = listChapters(bookDir);
-  if (chapters.length === 0) {
-    vscode.window.showWarningMessage("No chapter .md files found in this book.");
+async function ensureSignedInWithName(progressLog) {
+  if (!authClient.signedInEmail()) {
+    try {
+      await authClient.signIn(progressLog);
+    } catch (error) {
+      vscode.window.showWarningMessage(String(error.message || error));
+      return undefined;
+    }
+  }
+  let name = authClient.signedInName();
+  if (!name || !name.firstName || !name.lastName) {
+    name = await authClient.getProfile(progressLog);
+  }
+  if (!name || !name.firstName || !name.lastName) {
+    vscode.window.showWarningMessage(
+      "Your Availabooks profile has no name on file — add one at availabooks.com, then try again.",
+    );
     return undefined;
   }
-  const picked = await vscode.window.showQuickPick(
-    chapters.map((chapter) => ({ label: chapter })),
-    { canPickMany, title: canPickMany ? "Select chapters" : "Select a chapter" },
-  );
-  if (!picked) {
-    return undefined;
-  }
-  return canPickMany ? picked.map((item) => item.label) : picked.label;
+  return name;
 }
 
 /**
- * QuickPick offering every existing assessment file plus a "new" entry.
+ * For a git-backed book: ensures the signed-in author is on her own draft
+ * branch (prompting sign-in first if needed) — cheap and idempotent (a
+ * no-op once already there), so it's safe to run on every interaction that
+ * touches the working tree or git state, not just build/publish. Without
+ * this, an author who switched to "manuscript" or another branch herself
+ * (e.g. via VS Code's own Source Control view) would stay there until the
+ * next build/publish action happened to notice — editing a chapter or
+ * assessment file in the meantime would silently edit that other branch.
+ *
+ * Returns her `{ firstName, lastName }`; `undefined` for a book with no git
+ * repo (nothing to do — proceed as before); `null` (after already warning)
+ * if sign-in was required but declined — callers that need a signed-in
+ * author for what they're about to do should treat that as an abort.
+ * @param {string} bookDir
+ * @param {(text: string) => void} progressLog
+ */
+async function ensureOwnDraftReady(bookDir, progressLog) {
+  if (!isGitRepo(bookDir)) {
+    return undefined;
+  }
+  const name = await ensureSignedInWithName(progressLog);
+  if (!name) {
+    return null;
+  }
+  try {
+    await ensureOnOwnDraftBranch(bookDir, name.firstName, name.lastName, progressLog);
+  } catch (error) {
+    progressLog(`\nCould not switch to your draft branch: ${error.message || error}`);
+  }
+  return name;
+}
+
+/**
+ * QuickPick over "Manuscript", the signed-in author's own draft, and every
+ * co-author's draft (from listRemoteDraftBranches) — for the Command
+ * Palette's build-preview/open-preview commands. For a book with no git repo,
+ * skips sign-in and QuickPick entirely and returns MANUSCRIPT_BRANCH (the
+ * sole, un-branched output), matching that book's unchanged behavior.
+ * @param {string} bookDir
+ * @param {(text: string) => void} progressLog
+ * @returns {Promise<string | undefined>} A branch name, or undefined if cancelled.
+ */
+async function pickPreviewTarget(bookDir, progressLog) {
+  if (!isGitRepo(bookDir)) {
+    return MANUSCRIPT_BRANCH;
+  }
+  const name = await ensureSignedInWithName(progressLog);
+  if (!name) {
+    return undefined;
+  }
+  const ownBranch = draftBranchNameFor(name.firstName, name.lastName);
+  const others = (await listRemoteDraftBranches(bookDir, progressLog)).filter((d) => d.branch !== ownBranch);
+  const items = [
+    { label: "Manuscript", branch: MANUSCRIPT_BRANCH },
+    { label: "My Draft", branch: ownBranch },
+    ...others.map((d) => ({ label: d.displayName, branch: d.branch })),
+  ];
+  const picked = await vscode.window.showQuickPick(items, { title: "Preview which branch?" });
+  return picked ? picked.branch : undefined;
+}
+
+/**
+ * Builds the whole book from `target` ("manuscript" or a draft branch name)
+ * into the matching output folder. For a book with no git repo, `target`/
+ * `authorName` are ignored and the book builds straight into
+ * manuscriptOutDirFor (its only output location).
+ *
+ * A branch other than the author's own is only ever checked out for the
+ * duration of this function — the build runs inside a try/finally so a
+ * thrown build error (e.g. a pandoc failure) can never strand the repo on
+ * "manuscript" or a co-author's branch: returnToOwnDraft always runs before
+ * this function returns or throws.
+ * @param {string} bookDir
+ * @param {object} config
+ * @param {string} target - MANUSCRIPT_BRANCH or a "draft-*" branch name.
+ * @param {{firstName: string, lastName: string} | undefined} authorName - Signed-in author, required when bookDir is git-backed.
+ * @param {(text: string) => void} runLog
+ */
+async function buildPreviewFor(bookDir, config, target, authorName, runLog) {
+  if (!isGitRepo(bookDir)) {
+    const outDir = manuscriptOutDirFor(bookDir);
+    const { chapterCount } = await buildStaticSite(bookDir, config, outDir, runLog);
+    runLog(`\nBuilt ${chapterCount} chapter page(s) into ${outDir}`);
+    return outDir;
+  }
+
+  const ownBranch = draftBranchNameFor(authorName.firstName, authorName.lastName);
+  if (target === ownBranch) {
+    await ensureOnOwnDraftBranch(bookDir, authorName.firstName, authorName.lastName, runLog);
+    const outDir = draftOutDirForBranch(bookDir, ownBranch);
+    const { chapterCount } = await buildStaticSite(bookDir, config, outDir, runLog);
+    runLog(`\nBuilt ${chapterCount} chapter page(s) into ${outDir}`);
+    return outDir;
+  }
+
+  const outDir = target === MANUSCRIPT_BRANCH ? manuscriptOutDirFor(bookDir) : draftOutDirForBranch(bookDir, target);
+  const stashInfo = await checkoutForBuild(bookDir, target, runLog);
+  try {
+    const { chapterCount } = await buildStaticSite(bookDir, config, outDir, runLog);
+    runLog(`\nBuilt ${chapterCount} chapter page(s) into ${outDir}`);
+  } finally {
+    await returnToOwnDraft(bookDir, authorName.firstName, authorName.lastName, runLog, stashInfo);
+  }
+  return outDir;
+}
+
+/**
+ * The already-built index.html path for `target` (optionally scoped to one
+ * "version", when the book declares more than one) — purely a path
+ * computation, no git/network work, since building already left the right
+ * content on disk.
+ * @param {string} bookDir
+ * @param {string} target - MANUSCRIPT_BRANCH or a "draft-*" branch name.
+ * @param {string} [version]
+ */
+function previewTocPathFor(bookDir, target, version) {
+  const outDir = (!isGitRepo(bookDir) || target === MANUSCRIPT_BRANCH)
+    ? manuscriptOutDirFor(bookDir)
+    : draftOutDirForBranch(bookDir, target);
+  const versionDir = version ? path.join(outDir, version) : outDir;
+  return path.join(versionDir, "index.html");
+}
+
+/**
+ * QuickPick over a book's assessment files plus a "new" entry.
  * @param {string} bookDir
  * @returns {Promise<{ action: "cancel" } | { action: "new" } | { action: "open", fileName: string }>}
  */
@@ -153,22 +291,15 @@ async function pickOrCreateAssessmentFile(bookDir) {
 }
 
 /**
- * Opens a book's built toc.html (see staticOutDirFor) and starts the "Live
- * Server" extension (ritwickdey.liveserver) on it — Live Server serves from
- * the workspace root, so the built site's relative links (chapters, template
- * chrome, book.js) behave the same as they would live.
- * @param {string} bookDir - Absolute path to the book folder.
- * @param {string} [version] - When the book publishes more than one version,
- *   which one to preview (its own dist/<book>/<version>/toc.html). Omit for a
- *   book with zero or one version, whose site is built flat into dist/<book>.
+ * Opens a built index.html with the "Live Server" extension (ritwickdey.
+ * liveserver) — Live Server serves from the workspace root, so the built
+ * site's relative links (chapters, template chrome, book.js) behave the same
+ * as they would live.
+ * @param {string} tocPath - Absolute path to a built index.html (see previewTocPathFor).
  */
-async function openTocWithLiveServer(bookDir, version) {
-  const versionDir = version ? path.join(staticOutDirFor(bookDir), version) : staticOutDirFor(bookDir);
-  const tocPath = path.join(versionDir, "toc.html");
+async function openTocWithLiveServer(tocPath) {
   if (!fs.existsSync(tocPath)) {
-    vscode.window.showWarningMessage(
-      `No built preview found at ${tocPath}. Run "Build Local Preview" first.`,
-    );
+    vscode.window.showWarningMessage(`No built preview found at ${tocPath}. Run "Build Preview" first.`);
     return;
   }
   if (!vscode.extensions.getExtension("ritwickdey.liveserver")) {
@@ -206,7 +337,7 @@ async function manageBookAccess(bookDir, config) {
   const slug = appSlugFor(config);
 
   for (;;) {
-    outputChannel.show(true);
+    sharedOutput.show();
     log(`$ fetch book access for '${slug}'`);
     const { owners } = await authClient.getBookAccess(slug, log);
     const ownerLabels = owners.map((owner) => owner.label);
@@ -258,26 +389,6 @@ async function manageBookAccess(bookDir, config) {
 }
 
 /**
- * Actions the webview wizard can run, keyed by the id it sends in a "run"
- * message. Each reuses the same functions the Command Palette commands call.
- */
-const WEBVIEW_ACTIONS = {
-  deployStaticPreview: {
-    description: "Deploying dist/ to Cloudflare Pages",
-    run: (bookDir, config, _selection, runLog) => deployPreview(bookDir, config, runLog),
-  },
-  previewSelected: {
-    require: "chapters",
-    description: (selection) => `Building chapters ${selection.chapters.join(", ")} into dist/`,
-    run: async (bookDir, config, selection, runLog) => {
-      const outDir = staticOutDirFor(bookDir);
-      await buildStaticSite(bookDir, config, outDir, runLog, selection.chapters);
-      runLog(`\nBuilt into ${outDir}`);
-    },
-  },
-};
-
-/**
  * Owns book discovery and webview messaging for the "Availabooks" panel.
  */
 class AuthorToolsController {
@@ -291,6 +402,10 @@ class AuthorToolsController {
     this.selectedBookPath = undefined;
     this.chapterWatcher = undefined;
     this.running = false;
+    // Books whose signed-in-author draft branch has already been ensured
+    // this session — avoids re-checking out / re-prompting sign-in on every
+    // pushState (e.g. a chapter-folder file-watcher tick). Cleared on sign-out.
+    this.gitReadyBooks = new Set();
   }
 
   /**
@@ -337,11 +452,14 @@ class AuthorToolsController {
   }
 
   /**
-   * Appends a line to every attached webview's log pane.
+   * Appends a line to the shared "Availabooks Author Tools" output channel —
+   * the same bottom-panel destination command-palette actions log to (see
+   * runWithProgress) — so sidebar-triggered actions show their progress
+   * there too. The sidebar itself has no log pane of its own.
    * @param {string} text
    */
   log(text) {
-    this.broadcast({ type: "log", text: `${text}\n` });
+    sharedOutput.log(text);
   }
 
   /**
@@ -355,30 +473,75 @@ class AuthorToolsController {
   }
 
   /**
-   * Rebuilds the book list and chapter data for the webview.
+   * Runs task exclusively (guarded by this.running), logging start/finish
+   * and routing any thrown error to both the shared output channel and an
+   * error toast. Shared by every webview-triggered action
+   * (build/publish/version control).
+   * @param {string} description
+   * @param {() => Promise<void>} task
    */
-  snapshot() {
-    const books = findBooks(workspaceFolderPaths());
-    if (books.length === 0) {
+  runExclusive(description, task) {
+    if (this.running) {
+      vscode.window.showWarningMessage("Another tool is already running. Wait for it to finish.");
+      return;
+    }
+    sharedOutput.show();
+    this.log(`$ ${description}\n`);
+    this.setStatus(description, true);
+    Promise.resolve()
+      .then(task)
+      .catch((error) => {
+        this.log(`\nError: ${error.message || error}`);
+        vscode.window.showErrorMessage(String(error.message || error));
+      })
+      .finally(() => {
+        this.log(`Done. Tool ended execution at ${new Date().toLocaleString()}.`);
+        this.setStatus("Idle", false);
+      });
+  }
+
+  /**
+   * Resolves the selected book's dir/config, showing a warning and returning
+   * undefined if there isn't one — shared guard for every handler below.
+   */
+  requireBookAndConfig() {
+    const bookDir = this.selectedBookPath;
+    if (!bookDir) {
+      vscode.window.showWarningMessage("Choose a book folder first.");
+      return undefined;
+    }
+    const config = readConfig(bookDir);
+    if (!config) {
+      vscode.window.showErrorMessage(`Could not read config.json in ${bookDir}.`);
+      return undefined;
+    }
+    return { bookDir, config };
+  }
+
+  /**
+   * Data for the webview: the current book list/selection, its chapters/
+   * assessments/versions, and whether it's git-backed.
+   * @param {{ path: string, label: string }[]} books
+   * @param {string | undefined} bookDir
+   */
+  snapshot(books, bookDir) {
+    if (!bookDir) {
       return {
-        error: "Open a book folder (containing config.json) to use Availabooks Author Tools.",
-        books: [],
+        error: books.length === 0
+          ? "Open a book folder (containing config.json) to use Availabooks Author Tools."
+          : undefined,
+        books,
         selectedBookPath: undefined,
         chapters: [],
         assessments: [],
         versions: [],
+        gitBacked: false,
         info: "",
         running: this.running,
         signedInEmail: authClient.signedInEmail(),
       };
     }
 
-    if (!this.selectedBookPath || !books.some((book) => book.path === this.selectedBookPath)) {
-      this.selectedBookPath = books[0].path;
-      this.watchBook(this.selectedBookPath);
-    }
-
-    const bookDir = this.selectedBookPath;
     const config = readConfig(bookDir);
     const info = config ? "" : "(could not read config.json)";
 
@@ -389,6 +552,7 @@ class AuthorToolsController {
       chapters: config ? listChapters(bookDir) : [],
       assessments: config ? listAssessments(bookDir) : [],
       versions: config ? versionNames(config) : [],
+      gitBacked: isGitRepo(bookDir),
       info,
       running: this.running,
       signedInEmail: authClient.signedInEmail(),
@@ -396,10 +560,67 @@ class AuthorToolsController {
   }
 
   /**
-   * Pushes the current snapshot to all webviews.
+   * Recomputes the current book selection (auto-defaulting to the first
+   * known book), pushes a fresh snapshot to every webview, and — only when
+   * the selection actually changed — kicks off (fire-and-forget) this book's
+   * one-time-per-session git setup.
    */
   pushState() {
-    this.broadcast({ type: "state", ...this.snapshot() });
+    const books = findBooks(workspaceFolderPaths());
+    const bookDir = books.length > 0
+      ? (books.some((book) => book.path === this.selectedBookPath) ? this.selectedBookPath : books[0].path)
+      : undefined;
+    const changed = bookDir !== this.selectedBookPath;
+    this.selectedBookPath = bookDir;
+    if (changed) {
+      this.watchBook(bookDir);
+    }
+    this.broadcast({ type: "state", ...this.snapshot(books, bookDir) });
+    if (changed && bookDir) {
+      this.ensureGitSetup(bookDir);
+    }
+  }
+
+  /**
+   * Switches the selected book (a no-op if it's already selected) via the
+   * same path pushState() uses, so watching and git setup stay consistent
+   * regardless of which of the three places a selection can originate from
+   * (webview dropdown, active-editor sync, or auto-default).
+   * @param {string | undefined} bookDir
+   */
+  selectBook(bookDir) {
+    if (bookDir === this.selectedBookPath) {
+      return;
+    }
+    this.selectedBookPath = bookDir;
+    this.pushState();
+  }
+
+  /**
+   * One-time (per book per session) sign-in + draft-branch setup for a
+   * git-backed book. Fire-and-forget: logs progress/warnings to the webview
+   * rather than throwing, since failing to set up git shouldn't block the
+   * author from doing anything else (chapter editing, assessments, ...).
+   * @param {string} bookDir
+   */
+  async ensureGitSetup(bookDir) {
+    if (!isGitRepo(bookDir) || this.gitReadyBooks.has(bookDir)) {
+      return;
+    }
+    const name = await ensureSignedInWithName((text) => this.log(text));
+    if (!name) {
+      return;
+    }
+    this.setStatus("Setting up your editing branch…", true);
+    try {
+      await ensureOnOwnDraftBranch(bookDir, name.firstName, name.lastName, (text) => this.log(text));
+      this.gitReadyBooks.add(bookDir);
+    } catch (error) {
+      this.log(`\nCould not set up your editing branch: ${error.message || error}`);
+    } finally {
+      this.setStatus("Idle", false);
+      this.pushState();
+    }
   }
 
   /**
@@ -438,23 +659,16 @@ class AuthorToolsController {
     const filePath = editor.document.uri.fsPath;
     const books = findBooks(workspaceFolderPaths());
     for (const book of books) {
-      const item = activeItemInBook(book.path, filePath);
-      if (!item) {
-        continue;
+      if (fileBelongsToBook(book.path, filePath)) {
+        this.selectBook(book.path);
+        return;
       }
-      if (this.selectedBookPath !== book.path) {
-        this.selectedBookPath = book.path;
-        this.watchBook(book.path);
-        this.pushState();
-      }
-      this.broadcast({ type: "selectItem", kind: item.kind, id: item.id });
-      return;
     }
   }
 
   /**
    * Handles a message from the webview.
-   * @param {{ type: string, bookPath?: string, action?: string, chapters?: string[], assessments?: string[] }} message
+   * @param {{ type: string, [key: string]: any }} message
    */
   handleMessage(message) {
     switch (message.type) {
@@ -462,18 +676,13 @@ class AuthorToolsController {
         this.pushState();
         break;
       case "selectBook":
-        this.selectedBookPath = message.bookPath;
-        this.watchBook(this.selectedBookPath);
-        this.pushState();
-        break;
-      case "run":
-        this.runAction(message.action, {
-          chapters: message.chapters || [],
-          assessments: message.assessments || [],
-        });
+        this.selectBook(message.bookPath);
         break;
       case "editAssessment":
         this.handleEditAssessment();
+        break;
+      case "editBookInfo":
+        this.handleEditBookInfo();
         break;
       case "openChapterFile":
         this.handleOpenChapterFile(message.fileName);
@@ -481,8 +690,26 @@ class AuthorToolsController {
       case "addChapter":
         this.handleAddChapter();
         break;
-      case "openTocLiveServer":
-        this.handleOpenTocLiveServer(message.version);
+      case "refreshPreviewTargets":
+        this.handleRefreshPreviewTargets();
+        break;
+      case "buildPreview":
+        this.handleBuildPreview(message.target);
+        break;
+      case "openPreview":
+        this.handleOpenPreview(message.target, message.version);
+        break;
+      case "publishManuscript":
+        this.handlePublishManuscript();
+        break;
+      case "discardDraft":
+        this.handleDiscardDraft();
+        break;
+      case "saveDraftToCloud":
+        this.handleSaveDraftToCloud();
+        break;
+      case "mergeDraftToManuscript":
+        this.handleMergeDraftToManuscript();
         break;
       case "signIn":
         this.handleSignIn();
@@ -499,11 +726,18 @@ class AuthorToolsController {
   }
 
   /**
-   * Signs in via authClient and refreshes every webview's status.
+   * Signs in via authClient, switches the selected book (if git-backed) to
+   * the signed-in author's own draft branch, and refreshes every webview's
+   * status. The branch switch normally happens in ensureGitSetup, but that
+   * only runs on a book-selection change — signing in via this button
+   * doesn't cause one, so it's called directly here too.
    */
   async handleSignIn() {
     try {
       await authClient.signIn((text) => this.log(text));
+      if (this.selectedBookPath) {
+        await this.ensureGitSetup(this.selectedBookPath);
+      }
       this.pushState();
     } catch (error) {
       vscode.window.showErrorMessage(String(error.message || error));
@@ -511,10 +745,13 @@ class AuthorToolsController {
   }
 
   /**
-   * Clears the stored session and refreshes every webview's status.
+   * Clears the stored session and refreshes every webview's status. Also
+   * forgets which books already had their git setup done, since that was
+   * tied to the account that just signed out.
    */
   async handleSignOut() {
     await authClient.signOut();
+    this.gitReadyBooks.clear();
     this.pushState();
   }
 
@@ -522,35 +759,202 @@ class AuthorToolsController {
    * Opens the add/remove co-author flow for the selected book.
    */
   async handleManageBookAccess() {
-    const bookDir = this.selectedBookPath;
-    if (!bookDir) {
-      vscode.window.showWarningMessage("Choose a book folder first.");
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
       return;
     }
-    const config = readConfig(bookDir);
-    if (!config) {
-      vscode.window.showErrorMessage(`Could not read config.json in ${bookDir}.`);
+    const name = await ensureOwnDraftReady(ctx.bookDir, (text) => this.log(text));
+    if (name === null) {
       return;
     }
     try {
-      await manageBookAccess(bookDir, config);
+      await manageBookAccess(ctx.bookDir, ctx.config);
     } catch (error) {
       vscode.window.showErrorMessage(String(error.message || error));
     }
   }
 
   /**
-   * Opens the active book's built (dist/) table of contents with Live Server.
-   * @param {string} [version] - Which version to preview, when the book
-   *   publishes more than one — see openTocWithLiveServer.
+   * Fetches the current set of preview targets (manuscript + every draft
+   * branch) for the "Preview and Publish" task and broadcasts them — a
+   * network call (git fetch), so this only runs when the webview asks
+   * (opening that task, or after a save/merge that could add a new branch),
+   * never as part of the routine pushState cycle.
    */
-  handleOpenTocLiveServer(version) {
+  async handleRefreshPreviewTargets() {
     const bookDir = this.selectedBookPath;
     if (!bookDir) {
-      vscode.window.showWarningMessage("Choose a book folder first.");
       return;
     }
-    openTocWithLiveServer(bookDir, version);
+    if (!isGitRepo(bookDir)) {
+      this.broadcast({ type: "previewTargets", bookPath: bookDir, gitBacked: false, ownDraft: null, otherDrafts: [] });
+      return;
+    }
+    const name = authClient.signedInName();
+    try {
+      const drafts = await listRemoteDraftBranches(bookDir, (text) => this.log(text));
+      const ownBranch = name ? draftBranchNameFor(name.firstName, name.lastName) : undefined;
+      const otherDrafts = drafts.filter((d) => d.branch !== ownBranch);
+      this.broadcast({
+        type: "previewTargets",
+        bookPath: bookDir,
+        gitBacked: true,
+        ownDraft: ownBranch ? { branch: ownBranch, displayName: "My Draft" } : null,
+        otherDrafts,
+      });
+    } catch (error) {
+      this.log(`\nCould not refresh draft branches: ${error.message || error}`);
+    }
+  }
+
+  /**
+   * Builds a full preview of the requested target ("manuscript" or a
+   * "draft-*" branch) into its matching output folder.
+   * @param {string} target
+   */
+  handleBuildPreview(target) {
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
+      return;
+    }
+    this.runExclusive(`Building a preview of ${target === MANUSCRIPT_BRANCH ? "the manuscript" : target}`, async () => {
+      const runLog = (text) => this.log(text);
+      const authorName = await ensureOwnDraftReady(ctx.bookDir, runLog);
+      if (authorName === null) {
+        return;
+      }
+      await buildPreviewFor(ctx.bookDir, ctx.config, target, authorName, runLog);
+    });
+  }
+
+  /**
+   * Opens the already-built index.html for the requested target/version with
+   * Live Server.
+   * @param {string} target
+   * @param {string} [version]
+   */
+  handleOpenPreview(target, version) {
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
+      return;
+    }
+    openTocWithLiveServer(previewTocPathFor(ctx.bookDir, target, version));
+  }
+
+  /**
+   * Publishes the manuscript to production.
+   */
+  handlePublishManuscript() {
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
+      return;
+    }
+    this.runExclusive("Publishing the manuscript to production", async () => {
+      const runLog = (text) => this.log(text);
+      const authorName = await ensureOwnDraftReady(ctx.bookDir, runLog);
+      if (authorName === null) {
+        return;
+      }
+      await deployPreview(ctx.bookDir, ctx.config, runLog);
+    });
+  }
+
+  /**
+   * Discards all uncommitted changes on the signed-in author's own draft
+   * branch, after an explicit confirmation (this is destructive/unrecoverable).
+   */
+  handleDiscardDraft() {
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
+      return;
+    }
+    vscode.window
+      .showWarningMessage(
+        "Discard all uncommitted changes on your draft? This cannot be undone.",
+        { modal: true },
+        "Discard",
+      )
+      .then((choice) => {
+        if (choice !== "Discard") {
+          return;
+        }
+        this.runExclusive("Discarding your draft", async () => {
+          const runLog = (text) => this.log(text);
+          const name = await ensureOwnDraftReady(ctx.bookDir, runLog);
+          if (!name) {
+            return;
+          }
+          await discardDraft(ctx.bookDir, runLog);
+          this.log("\nDiscarded.");
+        });
+      });
+  }
+
+  /**
+   * Commits (if needed) and pushes the signed-in author's draft branch.
+   */
+  handleSaveDraftToCloud() {
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
+      return;
+    }
+    this.runExclusive("Saving your draft to the cloud", async () => {
+      const runLog = (text) => this.log(text);
+      const name = await ensureOwnDraftReady(ctx.bookDir, runLog);
+      if (!name) {
+        return;
+      }
+      const branch = draftBranchNameFor(name.firstName, name.lastName);
+      const committed = await saveDraftToCloud(ctx.bookDir, authClient.signedInEmail(), branch, runLog);
+      this.log(committed ? "\nSaved and pushed your draft." : "\nNothing new to save — your draft was already up to date on GitHub.");
+      this.handleRefreshPreviewTargets();
+    });
+  }
+
+  /**
+   * Saves the author's draft, then merges it into the manuscript — sharing
+   * it with co-authors. On a real conflict, asks the author (in plain
+   * language, by chapter name) how to resolve it.
+   */
+  handleMergeDraftToManuscript() {
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
+      return;
+    }
+    this.runExclusive("Merging your draft into the manuscript", async () => {
+      const runLog = (text) => this.log(text);
+      const name = await ensureOwnDraftReady(ctx.bookDir, runLog);
+      if (!name) {
+        return;
+      }
+      const result = await mergeDraftToManuscript(
+        ctx.bookDir,
+        authClient.signedInEmail(),
+        name.firstName,
+        name.lastName,
+        ctx.config,
+        runLog,
+      );
+      if (!result.conflict) {
+        this.log("\nMerged and pushed to the manuscript.");
+        this.handleRefreshPreviewTargets();
+        return;
+      }
+
+      const fileList = result.files.map((file) => file.label).join(", ");
+      this.log(`\nConflicts in: ${fileList}`);
+      const choice = await vscode.window.showWarningMessage(
+        `Your draft conflicts with the manuscript in: ${fileList}. How should this be resolved?`,
+        { modal: true },
+        "Accept Text from Draft",
+        "Accept Text from Manuscript",
+        "Abandon the Merge",
+      );
+      const pick = choice === "Accept Text from Draft" ? "draft" : choice === "Accept Text from Manuscript" ? "manuscript" : "abort";
+      const outcome = await result.resolve(pick);
+      this.log(outcome.aborted ? "\nMerge abandoned — nothing changed." : "\nMerged (with your resolution) and pushed to the manuscript.");
+      this.handleRefreshPreviewTargets();
+    });
   }
 
   /**
@@ -558,26 +962,40 @@ class AuthorToolsController {
    * (or brand-new) assessment file.
    */
   async handleEditAssessment() {
-    const bookDir = this.selectedBookPath;
-    if (!bookDir) {
-      vscode.window.showWarningMessage("Choose a book folder first.");
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
       return;
     }
-    const config = readConfig(bookDir);
-    if (!config) {
-      vscode.window.showErrorMessage(`Could not read config.json in ${bookDir}.`);
+    const name = await ensureOwnDraftReady(ctx.bookDir, (text) => this.log(text));
+    if (name === null) {
       return;
     }
-    const choice = await pickOrCreateAssessmentFile(bookDir);
+    const choice = await pickOrCreateAssessmentFile(ctx.bookDir);
     if (choice.action === "cancel") {
       return;
     }
     openAssessmentEditor(
       this.context,
-      bookDir,
-      config,
+      ctx.bookDir,
+      ctx.config,
       choice.action === "open" ? choice.fileName : undefined,
     );
+  }
+
+  /**
+   * Resolves the active book, then opens the book info editor for its
+   * config.json (title, authors, versions, ...).
+   */
+  async handleEditBookInfo() {
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
+      return;
+    }
+    const name = await ensureOwnDraftReady(ctx.bookDir, (text) => this.log(text));
+    if (name === null) {
+      return;
+    }
+    openBookInfoEditor(this.context, ctx.bookDir, () => this.pushState());
   }
 
   /**
@@ -588,6 +1006,10 @@ class AuthorToolsController {
     const bookDir = this.selectedBookPath;
     if (!bookDir) {
       vscode.window.showWarningMessage("Choose a book folder first.");
+      return;
+    }
+    const name = await ensureOwnDraftReady(bookDir, (text) => this.log(text));
+    if (name === null) {
       return;
     }
     const filePath = path.join(bookDir, "chapters", fileName);
@@ -607,6 +1029,10 @@ class AuthorToolsController {
     const bookDir = this.selectedBookPath;
     if (!bookDir) {
       vscode.window.showWarningMessage("Choose a book folder first.");
+      return;
+    }
+    const authorName = await ensureOwnDraftReady(bookDir, (text) => this.log(text));
+    if (authorName === null) {
       return;
     }
     const existing = new Set(listChapters(bookDir));
@@ -638,59 +1064,6 @@ class AuthorToolsController {
     fs.writeFileSync(filePath, "# New Chapter\n\n", "utf8");
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
     await vscode.window.showTextDocument(doc, { preview: false });
-  }
-
-  /**
-   * Validates selection and runs the matching webview action.
-   * @param {string} actionName
-   * @param {{ chapters: string[], assessments: string[] }} selection
-   */
-  runAction(actionName, selection) {
-    const action = WEBVIEW_ACTIONS[actionName];
-    if (!action) {
-      vscode.window.showErrorMessage(`Unknown action: ${actionName}`);
-      return;
-    }
-    if (this.running) {
-      vscode.window.showWarningMessage("Another tool is already running. Wait for it to finish.");
-      return;
-    }
-    const bookDir = this.selectedBookPath;
-    if (!bookDir) {
-      vscode.window.showWarningMessage("Choose a book folder first.");
-      return;
-    }
-    const config = readConfig(bookDir);
-    if (!config) {
-      vscode.window.showErrorMessage(`Could not read config.json in ${bookDir}.`);
-      return;
-    }
-    if (action.require === "one-chapter" && selection.chapters.length !== 1) {
-      vscode.window.showWarningMessage("Select exactly one chapter.");
-      return;
-    }
-    if (action.require === "chapters" && selection.chapters.length === 0) {
-      vscode.window.showWarningMessage("Select one or more chapters.");
-      return;
-    }
-    if (action.require === "assessments" && selection.assessments.length === 0) {
-      vscode.window.showWarningMessage("Select one or more assessment files.");
-      return;
-    }
-
-    const description = typeof action.description === "function" ? action.description(selection) : action.description;
-    this.log(`$ ${description}\n`);
-    this.setStatus(description, true);
-
-    Promise.resolve()
-      .then(() => action.run(bookDir, config, selection, (text) => this.log(text)))
-      .catch((error) => {
-        this.log(`\nError: ${error.message || error}`);
-        vscode.window.showErrorMessage(String(error.message || error));
-      })
-      .finally(() => {
-        this.setStatus("Idle", false);
-      });
   }
 }
 
@@ -836,8 +1209,7 @@ class AuthorToolsViewProvider {
  * @param {vscode.ExtensionContext} context
  */
 function activate(context) {
-  outputChannel = vscode.window.createOutputChannel("Availabooks Author Tools");
-  context.subscriptions.push(outputChannel);
+  sharedOutput.init(context);
   authClient.init(context);
 
   const controller = new AuthorToolsController(context);
@@ -852,9 +1224,9 @@ function activate(context) {
   context.subscriptions.push(
     vscode.commands.registerCommand("authorTools.deployStaticPreview", () =>
       withBookAndConfig((bookDir, config) =>
-        runWithProgress("Building & deploying static preview…", async () => {
-          log(`$ deploy static preview (in ${bookDir})\n`);
-          await buildAndDeployPreview(bookDir, config, log);
+        runWithProgress("Publishing the manuscript to production…", async () => {
+          log(`$ publish manuscript to production (in ${bookDir})\n`);
+          await deployPreview(bookDir, config, log);
           log("\nDone.");
         }),
       ),
@@ -862,15 +1234,14 @@ function activate(context) {
 
     vscode.commands.registerCommand("authorTools.previewSelected", () =>
       withBookAndConfig(async (bookDir, config) => {
-        const chapters = await pickChapters(bookDir, { canPickMany: true });
-        if (!chapters || chapters.length === 0) {
+        const target = await pickPreviewTarget(bookDir, log);
+        if (!target) {
           return;
         }
-        await runWithProgress(`Building chapters ${chapters.join(", ")}…`, async () => {
-          log(`$ build ${chapters.join(" ")} (in ${bookDir})\n`);
-          const outDir = staticOutDirFor(bookDir);
-          await buildStaticSite(bookDir, config, outDir, log, chapters);
-          log(`\nBuilt into ${outDir}`);
+        const authorName = isGitRepo(bookDir) ? authClient.signedInName() : undefined;
+        await runWithProgress(`Building a preview of ${target === MANUSCRIPT_BRANCH ? "the manuscript" : target}…`, async () => {
+          log(`$ build preview of ${target} (in ${bookDir})\n`);
+          await buildPreviewFor(bookDir, config, target, authorName, log);
         });
       }),
     ),
@@ -890,17 +1261,27 @@ function activate(context) {
       }),
     ),
 
+    vscode.commands.registerCommand("authorTools.editBookInfo", () =>
+      withBookAndConfig(async (bookDir) => {
+        openBookInfoEditor(context, bookDir, () => controller.pushState());
+      }),
+    ),
+
     vscode.commands.registerCommand("authorTools.openTocWithLiveServer", () =>
       withBookAndConfig(async (bookDir, config) => {
-        const names = versionNames(config);
-        if (names.length <= 1) {
-          return openTocWithLiveServer(bookDir);
-        }
-        const picked = await vscode.window.showQuickPick(names, { title: "Preview which version?" });
-        if (!picked) {
+        const target = await pickPreviewTarget(bookDir, log);
+        if (!target) {
           return;
         }
-        return openTocWithLiveServer(bookDir, picked);
+        const names = versionNames(config);
+        let version;
+        if (names.length > 1) {
+          version = await vscode.window.showQuickPick(names, { title: "Preview which version?" });
+          if (!version) {
+            return;
+          }
+        }
+        openTocWithLiveServer(previewTocPathFor(bookDir, target, version));
       }),
     ),
 

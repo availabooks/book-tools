@@ -129,20 +129,6 @@ section {
   color: var(--vscode-errorForeground);
 }
 
-.card-head h2,
-.log-card h2 {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin: 0;
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  opacity: 0.8;
-  color: var(--vscode-foreground);
-}
-
 .task-body {
   display: flex;
   flex-direction: column;
@@ -154,31 +140,6 @@ section {
   width: auto;
   align-self: flex-start;
   margin: 0;
-}
-
-.task-body .extra-buttons {
-  display: contents;
-}
-
-.task-body .extra-buttons > button {
-  width: auto;
-  align-self: flex-start;
-  margin: 0;
-}
-
-.mode-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-}
-
-.mode-group-label {
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  opacity: 0.65;
-  margin: 0 0 0.15rem 0.5rem;
 }
 
 .mode-list {
@@ -199,11 +160,6 @@ section {
 
 .mode-option:hover {
   background: var(--vscode-list-hoverBackground);
-}
-
-.chapter-picker {
-  display: flex;
-  flex-direction: column;
 }
 
 .tasks {
@@ -268,6 +224,7 @@ button.choice:focus {
 .tone-publish { --tone: var(--vscode-charts-orange, #f59e0b); }
 .tone-assessment { --tone: var(--vscode-charts-purple, #8b5cf6); }
 .tone-edit { --tone: var(--vscode-charts-yellow, #eab308); }
+.tone-version { --tone: var(--vscode-charts-red, #ef4444); }
 
 .choice-icon {
   display: grid;
@@ -312,23 +269,6 @@ button.choice:focus {
   width: 1.15rem;
   height: 1.15rem;
   transition: transform 0.15s ease;
-}
-
-.log-card {
-  background: var(--vscode-editor-background);
-  border: 1px solid var(--pico-muted-border-color);
-  border-radius: calc(var(--pico-border-radius) + 2px);
-  padding: 0.85rem;
-  box-shadow: var(--pico-card-box-shadow);
-  color: var(--vscode-foreground);
-}
-
-.card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gap);
-  margin-bottom: 0.65rem;
 }
 
 .row-actions {
@@ -409,38 +349,4 @@ button {
 .warn .icon {
   margin-top: 0.1rem;
   color: var(--vscode-charts-orange, #f59e0b);
-}
-
-.log-card {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 180px;
-}
-
-.log-card[hidden] {
-  display: none;
-}
-
-.log {
-  flex: 1;
-  margin: 0;
-  padding: 0.7rem 0.8rem;
-  overflow: auto;
-  background: var(--vscode-terminal-background, #111);
-  color: var(--vscode-terminal-foreground, var(--vscode-foreground));
-  font-family: var(--vscode-editor-font-family, var(--pico-font-family-monospace));
-  font-size: 12px;
-  white-space: pre-wrap;
-  word-break: break-word;
-  border-radius: var(--pico-border-radius);
-}
-
-.status {
-  font-size: 0.75rem;
-  opacity: 0.8;
-}
-
-.status.running {
-  color: var(--vscode-charts-yellow, #cca700);
 }

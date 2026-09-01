@@ -13,9 +13,12 @@ under `tools/`.
   shells out to the real `pandoc` binary rather than reimplementing its
   markdown engine.
 - **[Wrangler](https://developers.cloudflare.com/workers/wrangler/)** must be
-  installed and on your PATH (`npm install -g wrangler`) to use "Deploy
-  static preview". Run `wrangler login` once in a real terminal before first
-  use — the extension can't drive its OAuth flow.
+  installed and on your PATH (`npm install -g wrangler`) to use "Publish
+  Manuscript to Web". Run `wrangler login` once in a real terminal before
+  first use — the extension can't drive its OAuth flow.
+- **Git** must be installed and on your PATH for a book that has its own git
+  repo (the normal case) — used for the draft/manuscript workflow (see
+  "Version Control" below).
 - Your book folder, opened as the VS Code workspace: `config.json` plus the
   numbered chapter files (`1.md`, `2.md`, …), and optionally an
   `assessments/` folder.
@@ -38,30 +41,40 @@ Open your book folder, then look for the **Availabooks book icon in the
 activity bar** (the vertical bar on the left edge of the window). Click it to
 open the "Availabooks" panel — a small wizard, not just a list:
 
-1. Pick a task: **Publish locally**, **Edit Assignment**, **View Book
-   Locally**, or **Admin Tools**.
-2. Check off chapters when the task needs them.
-3. Click the run button. Output streams live into the panel's log pane, with
-   a status line at the top of it.
+1. Pick a task: **Edit**, **Version Control**, **Preview and Publish**,
+   **Edit Assignment**, or **Manage Book Access**.
+2. Click a button. Output streams live into the panel's log pane, with a
+   status line at the top of it.
 
-Task/mode reference:
+For a book with its own git repo (the normal case), signing in switches you
+onto your own **draft** branch (`draft-<your-name>`) for all editing — you
+never edit the shared manuscript directly. Task reference:
 
-- **Deploy static preview** (Admin Tools) → builds this book as a static site
-  (chapter pages, `toc.html`, `book.js`, `assessments/*.json`) using the
-  checked-in `staticSiteTemplate.html`, and deploys it as a non-production
-  preview to the book's own Cloudflare Pages project. Prints a `*.pages.dev`
-  URL — this never touches the book's live custom domain.
-- **Publish locally** → *Preview selected chapters* converts the picked
-  chapters' markdown to HTML via pandoc and writes them into `dist/<book>/`
-  using the same static-site pipeline as "Deploy static preview" (just
-  without the Cloudflare Pages deploy step) — `toc.html`/`book.js`/
-  assessments are always refreshed from the full book, even when only some
-  chapters were picked.
+- **Edit** → lists the book's chapter markdown files; click one to open it,
+  or **Add Chapter** to create a new one.
+- **Version Control** → three actions on your own draft branch:
+  - **Discard my Current Draft** abandons all of your uncommitted changes
+    (asks for confirmation first — this can't be undone).
+  - **Save my Draft to Cloud** commits and pushes your draft branch to
+    GitHub.
+  - **Merge my Draft to the Manuscript** saves your draft, then merges it
+    into the shared `manuscript` branch and pushes it — this is what shares
+    your work with co-authors. If your draft conflicts with the manuscript,
+    you're asked (by chapter name) whether to keep your text, the
+    manuscript's, or abandon the merge.
+- **Preview and Publish** → pick a branch (the manuscript, your own draft, or
+  any co-author's draft), then **Build Preview** (always builds the whole
+  book) and **Open Preview** (opens that branch's `index.html` with the "Live
+  Server" extension — pick a version too, for a book with more than one).
+  **Publish Manuscript to Web** only appears when "Manuscript" is selected —
+  it's the only branch that can ever be published, and only after a merge.
 - **Edit Assignment** → opens a structured editor for an `assessments/*.json`
-  file. "Save & Publish" rebuilds and redeploys the whole book (chapters,
-  TOC, and every assessment, encrypted) to its Cloudflare Pages project.
-- **View Book Locally** → opens the built `dist/<book>/toc.html` with the
-  "Live Server" extension.
+  file. "Save & Publish" merges your draft into the manuscript (see Version
+  Control above) and publishes it.
+- **Manage Book Access** → add or remove who can publish this book.
+
+A book with no git repo of its own keeps the older, simpler behavior: no
+draft/manuscript distinction, no sign-in required to edit, one flat preview.
 
 The same actions are also available from the Command Palette (Ctrl/Cmd+Shift+P,
 type "Availabooks") if you prefer that over the panel — both drive the same
