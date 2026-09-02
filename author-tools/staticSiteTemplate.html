@@ -4,6 +4,17 @@
 <meta charset="UTF-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
 <title>{{BOOK_TITLE}}</title>
+<script>
+  // Redirect to local.availabooks.com (to keep cookies on the same domain)
+  // before any deferred <script> below gets a chance to run — this page is
+  // about to navigate away, so there's no reason to fetch system.js et al.
+  // for a host we're about to leave. Kept synchronous and first in <head> so
+  // it runs — and, on a match, starts navigating away — before parsing even
+  // reaches those deferred tags.
+  if(location.hostname === `127.0.0.1` || location.hostname === `localhost`){
+    location.href = location.href.replace(location.origin, "https://local.availabooks.com:" + location.port)
+  }
+</script>
 <!-- external libraries -->
 <script src="https://unpkg.com/turndown/dist/turndown.js"></script>
 <script src="https://cdn.jsdelivr.net/gh/vanjs-org/van/public/van-1.6.1.nomodule.min.js" type="text/javascript"></script>
@@ -15,58 +26,66 @@
 <!-- button icon -->
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet"/>
 <!-- system files (system.js/css.css/module scripts) are served from Cloudflare
-     Pages, not Blogger — see tools/developer-tools/systemDeploy.js -->
-<link rel="stylesheet" href="https://availabooks-system.pages.dev/dev/css.css"/>
-<!-- Inert element kept only so tools/api/system.js's own
+     Pages, not Blogger — see tools/developer-tools/systemDeploy.js. Referenced
+     as {{SYSTEM_FILES_BASE}}/{{SYSTEM_VERSION}}/..., both substituted at
+     build time (staticSite.js): {{SYSTEM_VERSION}} from config.json's
+     "system" field ("dev" or "stable"; defaults to "dev").
+     {{SYSTEM_FILES_BASE}} is normally "" (root-relative) — in production,
+     the router (router/src/worker.js) proxies /dev/* and /stable/*
+     same-origin to the shared availabooks-system Pages project, and
+     locally a `dev`/`stable` junction inside local/ (both:
+     mklink /J <name> tools\system-files\<dev|stable>) serves the same path
+     straight off disk, so editing tools/system-files/dev/*.js shows up
+     immediately in local dev with no override script to load. But
+     staticSite.js's systemFilesBaseFor() checks whether that junction is
+     actually present before assuming root-relative will work — an author
+     with only their own book's repo (no tools/system-files access at all,
+     e.g. a professor publishing without the private tools/js/sql repos) has
+     no junction to resolve against, so for them {{SYSTEM_FILES_BASE}}
+     becomes the live production origin instead, and every reference below
+     becomes a normal cross-origin URL. -->
+<link rel="stylesheet" href="{{SYSTEM_FILES_BASE}}/{{SYSTEM_VERSION}}/css.css"/>
+<!-- Inert element kept only so tools/system-files/*/system.js's own
      `document.getElementById("cssScript").src` read doesn't throw on null —
      type="application/json" means the browser neither executes nor fetches
      this as a script; the real stylesheet is the <link> above. -->
-<script id="cssScript" type="application/json" style="display:none" src="https://availabooks-system.pages.dev/dev/css.css"></script>
+<script id="cssScript" type="application/json" style="display:none" src="{{SYSTEM_FILES_BASE}}/{{SYSTEM_VERSION}}/css.css"></script>
+<!-- Loaded here, deferred, rather than injected at runtime after the page
+     loads — see the comment above for how this resolves in every
+     environment. `defer` runs it after the document has finished parsing
+     (so its DOM lookups, and each chapter module script below, can find
+     their elements) but before DOMContentLoaded. -->
+<script src="{{SYSTEM_FILES_BASE}}/{{SYSTEM_VERSION}}/system.js" defer></script>
+<!--CHAPTER_MODULE_SCRIPTS-->
 <script type="text/javascript">
-	const SYSTEM_FILES_BASE = "https://availabooks-system.pages.dev"
-	const SYSTEM_VERSION = "dev"
-	// Mirrored onto window so other system modules (assessment.js, etc.),
-	// loaded as separate <script> tags, can read them too.
+	// `|| location.origin` matters even though {{SYSTEM_FILES_BASE}} is
+	// usually "" (root-relative, see the <head> comment above): several
+	// frozen tools/system-files modules (assessment.js, sql.js) branch on
+	// `window.SYSTEM_FILES_BASE` being *truthy* to decide "are we
+	// Cloudflare-hosted at all" before building their own lazy-load URLs —
+	// an empty string would read as false and misroute them into decommissioned
+	// Blogger-JSONP code. This keeps the static tags above root-relative
+	// (fast, no extra hop) while still giving those modules a real,
+	// always-truthy origin to build their own {{SYSTEM_VERSION}}-relative
+	// URLs from.
+	const SYSTEM_FILES_BASE = "{{SYSTEM_FILES_BASE}}" || location.origin
+	const SYSTEM_VERSION = "{{SYSTEM_VERSION}}"
+	// Mirrored onto window so other system modules (sql.js, assessment.js,
+	// etc.) can still build SYSTEM_FILES_BASE/SYSTEM_VERSION-relative URLs
+	// for scripts they only decide to lazily load once the page is already
+	// running (e.g. sql-grader.js).
 	window.SYSTEM_FILES_BASE = SYSTEM_FILES_BASE
 	window.SYSTEM_VERSION = SYSTEM_VERSION
 
-	async function initialize(){
-
-      if(location.hostname===`127.0.0.1` || location.hostname===`localhost`){
-        // redirect to local at availabooks to allow cookies to be on same domain
-        location.href=location.href.replace(location.origin, "https://local.availabooks.com:"+location.port)
+	function initialize(){
+      // (127.0.0.1/localhost redirect happens earlier — see the inline
+      // <script> right after <title> — so by the time this runs we're
+      // already on the right host.)
+      const kind = document.getElementById(`kind`).innerHTML
+      if(kind === `redirect`){
+        location.href=document.getElementById(`post-json`).innerText
         return
       }
-
-    //load the local code overrides
-    if(location.hostname.startsWith("local.availabooks.com")){
-        const url = `${location.origin}/tools/localCode/dev.js`
-
-        const response = await fetch(url);
-        if (response.ok) {
-          //we found the local files, so let's do the override.  Otherwise, the override does not happen and we'll still fetch system from blog
-          const data = await response.text();
-          injectJs(data)
-        }
-	}
-
-      const kind = document.getElementById(`kind`).innerHTML
-      switch(kind){
-        case `redirect`:
-          location.href=document.getElementById(`post-json`).innerText
-          return
-        case `chapter`:
-          getSystemModule()
-          // load any modules used in the chapter
-          for(const module of document.querySelectorAll(`div.module`)){
-            getSystemModule(module.innerText)
-          }
-      }
-    }
-
-  function getSystemModule(moduleName="system"){
-    // Plain static file on Cloudflare Pages — no JSONP wrapper needed.
-    loadCrossOrigin(`${SYSTEM_FILES_BASE}/${SYSTEM_VERSION}/${moduleName}.js`);
     }
 
     function loadCrossOrigin(src){

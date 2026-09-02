@@ -3,7 +3,7 @@ import { Icon } from "./icons.js";
 
 const vscode = acquireVsCodeApi();
 const {
-  button, details, div, h2, header, input, label, p, section, span, strong, summary,
+  button, details, div, h2, header, input, label, option, p, section, select, span, strong, summary,
 } = van.tags;
 
 const saveMessage = van.state("");
@@ -39,6 +39,26 @@ function textField(labelText, value, onInput, opts = {}) {
     { class: "field" },
     span({ class: "field-label" }, labelText),
     input(props),
+    opts.hint ? p({ class: "field-hint" }, opts.hint) : undefined,
+  );
+}
+
+/**
+ * Single-select dropdown field, matching textField's label/hint layout.
+ * @param {string} labelText
+ * @param {string} value - Initial selected value.
+ * @param {{ value: string, text: string }[]} choices
+ * @param {(value: string) => void} onChange
+ * @param {{ hint?: string }} [opts]
+ */
+function selectField(labelText, value, choices, onChange, opts = {}) {
+  return label(
+    { class: "field" },
+    span({ class: "field-label" }, labelText),
+    select(
+      { value: value || choices[0].value, onchange: (e) => onChange(e.target.value) },
+      ...choices.map((choice) => option({ value: choice.value, selected: choice.value === value }, choice.text)),
+    ),
     opts.hint ? p({ class: "field-hint" }, opts.hint) : undefined,
   );
 }
@@ -327,6 +347,7 @@ function doSave() {
 function App() {
   formData.authors = formData.authors || [];
   formData.tools = formData.tools || [];
+  formData.system = formData.system === "stable" ? "stable" : "dev";
   versionEntries = Object.entries(formData.versions || {}).map(([name, v]) => ({
     name,
     chapters: ((v && v.chapters) || []).map((c) => ({ id: c.id || "", title: c.title || "", filename: c.filename || "" })),
@@ -363,6 +384,16 @@ function App() {
       textField("App Slug", formData.appSlug, (v) => { formData.appSlug = v; }, { hint: "Must match this book's slug at availabooks.com, or access/publish will break." }),
       textField("Pages Project Name", formData.pagesProjectName, (v) => { formData.pagesProjectName = v; }),
       textField("Cloudflare Account ID", formData.cloudflareAccountId, (v) => { formData.cloudflareAccountId = v; }),
+      selectField(
+        "System Files",
+        formData.system === "stable" ? "stable" : "dev",
+        [
+          { value: "dev", text: "dev" },
+          { value: "stable", text: "stable" },
+        ],
+        (v) => { formData.system = v; },
+        { hint: "Which version of the shared system.js/css.css/module scripts (tools/system-files/) this book loads, in both preview and production." },
+      ),
     ),
     VersionsSection(),
   );

@@ -72,6 +72,8 @@ function generateAssessmentId(bookDir) {
 function getEditorHtml(webview, extensionUri) {
   const picoUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "pico.min.css"));
   const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "assessmentEditor.css"));
+  const quillCssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "quill.snow.css"));
+  const quillJsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "quill.js"));
   const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "assessmentEditorPanel.js"));
   const nonce = getNonce();
   return `<!DOCTYPE html>
@@ -83,9 +85,11 @@ function getEditorHtml(webview, extensionUri) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Assignment Editor</title>
   <link rel="stylesheet" href="${picoUri}" />
+  <link rel="stylesheet" href="${quillCssUri}" />
   <link rel="stylesheet" href="${cssUri}" />
 </head>
 <body>
+  <script src="${quillJsUri}"></script>
   <script type="module" nonce="${nonce}" src="${jsUri}"></script>
 </body>
 </html>`;
@@ -111,8 +115,10 @@ function getNonce() {
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {object} config - Parsed config.json.
  * @param {string | undefined} fileName - Existing assessments/ filename, or undefined for "new".
+ * @param {() => void} [onSaved] - Called after every successful save, so the
+ *   sidebar can refresh (the assignment's title, shown in its list, may have changed).
  */
-function openAssessmentEditor(context, bookDir, config, fileName) {
+function openAssessmentEditor(context, bookDir, config, fileName, onSaved) {
   const isNew = fileName === undefined;
   // Only one assessmentType exists today; a real picker belongs here once a second one does.
   const assessmentType = "sql";
@@ -151,6 +157,9 @@ function openAssessmentEditor(context, bookDir, config, fileName) {
     data = { ...nextData, labels: type.labelFields };
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf8");
+    if (onSaved) {
+      onSaved();
+    }
   }
 
   panel.webview.onDidReceiveMessage(async (message) => {

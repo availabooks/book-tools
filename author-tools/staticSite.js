@@ -1,10 +1,13 @@
 const fs = require("fs");
 const path = require("path");
 
-const { listChapters, versionNames } = require("./book");
-const { localChapterHtml } = require("./markdown");
+const { listChapters, versionNames, outputRootFor } = require("./book");
+const { localChapterHtml, chapterModules } = require("./markdown");
 const {
   getTitle,
+  chapterDisplayTitle,
+  prependChapterHeading,
+  insertChapterModuleScripts,
   splitAroundPost,
   joinAroundPost,
   replacePostBodyContent,
@@ -18,6 +21,87 @@ const { buildChaptersFromLocal, buildTocHtml, buildBookFeedJs } = require("./toc
 const { buildAssessmentFiles } = require("./staticAssessments");
 
 const TEMPLATE_PATH = path.join(__dirname, "staticSiteTemplate.html");
+
+// Matches staticSiteTemplate.html's <head> comment: production's own origin
+// proxies /dev/* and /stable/* here so a plain root-relative
+// <script src="/<systemVersion>/..."> tag resolves to the shared system
+// files without a per-book rebuild whenever they change.
+const SYSTEM_FILES_ORIGIN = "https://availabooks-system.pages.dev";
+
+/**
+ * A book's chosen system-files version, from config.json's "system" field
+ * ("dev" or "stable") — defaults to "dev" for books that haven't set it, so
+ * existing config.json files keep building exactly as before. Any other
+ * value also falls back to "dev" rather than emitting a broken path.
+ * @param {object} config - Parsed config.json.
+ */
+function systemVersionFor(config) {
+  return config.system === "stable" ? "stable" : "dev";
+}
+
+// The live, public origin — distinct from SYSTEM_FILES_ORIGIN above (that
+// one is the internal _redirects proxy target). This is what a script tag
+// in the browser actually needs when it can't load system files off local
+// disk, since only the router (router/src/worker.js) knows how to reach
+// the shared system-files project from the outside.
+const PRODUCTION_ORIGIN = "https://availabooks.com";
+
+/**
+ * Whether this machine can see the chosen system-files version locally —
+ * i.e. whether tools/system-files/<systemVersion>/ is reachable via the
+ * dev/stable junction inside local/ (see decision #2 in
+ * MIGRATION_NOTES.md). True for the primary monorepo checkout; false for an
+ * author who only has their own book's repo — outputRootFor(bookDir)
+ * resolves to a "local" folder next to that book's own parent in that case
+ * (see its own doc comment), which has no such junction. Checked by looking
+ * for the version's own system.js rather than just the folder, so a
+ * junction that exists but is empty/broken doesn't false-positive.
+ * @param {string} bookDir - Absolute path to the book folder.
+ * @param {string} systemVersion - "dev" or "stable", see systemVersionFor.
+ */
+function systemFilesAvailableLocally(bookDir, systemVersion) {
+  return fs.existsSync(path.join(outputRootFor(bookDir), systemVersion, "system.js"));
+}
+
+/**
+ * Base to prepend to every /<systemVersion>/... system-files reference in
+ * the built page: "" (root-relative — resolves locally via the dev/stable
+ * junction, and in production via the router) when this machine can see
+ * them locally, or the live production origin when it can't, so the build
+ * still works for an author previewing/publishing without the private
+ * tools/system-files codebase — @see systemFilesAvailableLocally.
+ * @param {string} bookDir - Absolute path to the book folder.
+ * @param {string} systemVersion - "dev" or "stable", see systemVersionFor.
+ * @param {(text: string) => void} log - Output sink for progress lines.
+ */
+function systemFilesBaseFor(bookDir, systemVersion, log) {
+  if (systemFilesAvailableLocally(bookDir, systemVersion)) {
+    return "";
+  }
+  log(
+    `  No local ${systemVersion}/system.js found (outputRootFor(bookDir) has no dev/stable junction) — ` +
+      `building as if this is an author without the private tools/system-files codebase: system-files script tags ` +
+      `will point at ${PRODUCTION_ORIGIN} instead of loading off local disk.`,
+  );
+  return PRODUCTION_ORIGIN;
+}
+
+/**
+ * Writes outDir's _redirects file: a Cloudflare Pages same-origin proxy
+ * rewrite (status 200, not a redirect) so /<systemVersion>/* resolves to the
+ * shared availabooks-system Pages project. Written once at the deployed
+ * root, since a versioned book's outDir/<versionName>/ subfolders are all
+ * part of the same Cloudflare Pages deployment (see buildVersionedStaticSite).
+ * @param {string} outDir - Absolute path to the site being built.
+ * @param {string} systemVersion - "dev" or "stable", see systemVersionFor.
+ */
+function writeSystemRedirects(outDir, systemVersion) {
+  fs.writeFileSync(
+    path.join(outDir, "_redirects"),
+    `/${systemVersion}/* ${SYSTEM_FILES_ORIGIN}/${systemVersion}/:splat 200\n`,
+    "utf8",
+  );
+}
 
 /**
  * Splices bodyHtml into templateHtml's post-body div and sets its title
@@ -82,15 +166,28 @@ async function buildStaticSite(bookDir, config, outDir, log, chapterBases) {
     return buildVersionedStaticSite(bookDir, config, outDir, log, chapterBases);
   }
 
+  const systemVersion = systemVersionFor(config);
+  const systemFilesBase = systemFilesBaseFor(bookDir, systemVersion, log);
   const rawTemplate = fs.readFileSync(TEMPLATE_PATH, "utf8");
-  const templateHtml = rawTemplate.replace("{{BOOK_TITLE}}", config.title || "Availabooks");
+  const templateHtml = rawTemplate
+    .replace("{{BOOK_TITLE}}", config.title || "Availabooks")
+    .replaceAll("{{SYSTEM_VERSION}}", systemVersion)
+    .replaceAll("{{SYSTEM_FILES_BASE}}", systemFilesBase);
   fs.mkdirSync(outDir, { recursive: true });
 
+  const chapterLabel = config.chapterLabel || "Chapter";
   const basesToBuild = chapterBases || listChapters(bookDir);
   for (const base of basesToBuild) {
-    const html = await localChapterHtml(bookDir, base);
-    const title = getTitle(html, base);
-    const page = chapterPageHtml(templateHtml, html, title);
+    const rawHtml = await localChapterHtml(bookDir, base);
+    const title = getTitle(rawHtml, base);
+    const heading = `${chapterLabel} ${base}: ${chapterDisplayTitle(rawHtml)}`;
+    const html = prependChapterHeading(rawHtml, heading);
+    const page = insertChapterModuleScripts(
+      chapterPageHtml(templateHtml, html, title),
+      chapterModules(bookDir, base),
+      systemVersion,
+      systemFilesBase,
+    );
     fs.writeFileSync(path.join(outDir, `${base}.html`), page, "utf8");
     log(`  Wrote ${base}.html`);
   }
@@ -99,11 +196,18 @@ async function buildStaticSite(bookDir, config, outDir, log, chapterBases) {
   const tocHtml = buildTocHtml(config, chapters);
   const tocPage = tocPageHtml(templateHtml, tocHtml, config.title || "Table of Contents");
   // Also serves as the site root — visiting the bare domain shows the TOC.
-  fs.writeFileSync(path.join(outDir, "index.html"), tocPage, "utf8");
+  fs.writeFileSync(
+    path.join(outDir, "index.html"),
+    insertChapterModuleScripts(tocPage, [], systemVersion, systemFilesBase),
+    "utf8",
+  );
   log("  Wrote index.html");
 
   fs.writeFileSync(path.join(outDir, "book.js"), buildBookFeedJs(config, chapters), "utf8");
   log("  Wrote book.js");
+
+  writeSystemRedirects(outDir, systemVersion);
+  log("  Wrote _redirects");
 
   const { fileCount: assessmentCount } = await buildAssessmentFiles(bookDir, outDir, log);
 
@@ -137,15 +241,25 @@ function sourceBaseForChapterId(bookDir, chapterId) {
  * filenames (rewriteBookLinks) — see html.js for both.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {object} config - Parsed config.json.
- * @param {string} templateHtml - Canonical page template (BOOK_TITLE already substituted).
+ * @param {string} templateHtml - Canonical page template (BOOK_TITLE and
+ *   SYSTEM_VERSION already substituted).
  * @param {string} versionOutDir - Absolute path to write this version's site into.
  * @param {string} versionName - This version's key in config.json's "versions" object.
  * @param {string[]} allVersionNames - Every declared version's key, for div stripping.
  * @param {string[] | undefined} chapterBases - Source chapter bases to (re)build, or
  *   undefined to build every chapter this version declares.
+ * @param {string} systemVersion - "dev" or "stable", see systemVersionFor. Computed
+ *   once by the caller (shared across every version being built) rather than
+ *   re-derived here.
+ * @param {string} systemFilesBase - "" or the production origin, see
+ *   systemFilesBaseFor. Also computed once by the caller — besides being
+ *   the same value for every version, systemFilesBaseFor logs when it falls
+ *   back, and that should only happen once per build, not once per version.
  * @param {(text: string) => void} log - Output sink for progress lines.
  */
-async function buildOneVersion(bookDir, config, templateHtml, versionOutDir, versionName, allVersionNames, chapterBases, log) {
+async function buildOneVersion(
+  bookDir, config, templateHtml, versionOutDir, versionName, allVersionNames, chapterBases, systemVersion, systemFilesBase, log,
+) {
   const chapterLabel = config.chapterLabel || "Chapter";
   const versionChapters = config.versions[versionName].chapters || [];
   const otherVersionNames = allVersionNames.filter((name) => name !== versionName);
@@ -158,7 +272,9 @@ async function buildOneVersion(bookDir, config, templateHtml, versionOutDir, ver
     const base = sourceBaseForChapterId(bookDir, chapter.id);
     const rawHtml = await localChapterHtml(bookDir, base, index + 1);
     const stripped = removeDivsWithAnyClass(rawHtml, otherVersionNames);
-    const html = rewriteBookLinks(stripped, chapterLabel, versionChapters);
+    const linked = rewriteBookLinks(stripped, chapterLabel, versionChapters);
+    const heading = `${chapterLabel} ${chapterNumberFromFilename(chapter.filename)}: ${chapter.title}`;
+    const html = prependChapterHeading(linked, heading);
     built.push({ chapter, base, html });
   }
 
@@ -167,7 +283,12 @@ async function buildOneVersion(bookDir, config, templateHtml, versionOutDir, ver
     if (chapterBases && !chapterBases.includes(base)) {
       continue;
     }
-    const page = chapterPageHtml(templateHtml, html, chapter.title);
+    const page = insertChapterModuleScripts(
+      chapterPageHtml(templateHtml, html, chapter.title),
+      chapterModules(bookDir, base),
+      systemVersion,
+      systemFilesBase,
+    );
     fs.writeFileSync(path.join(versionOutDir, chapter.filename), page, "utf8");
     log(`  Wrote ${logPrefix}${chapter.filename}`);
     writtenCount += 1;
@@ -182,7 +303,11 @@ async function buildOneVersion(bookDir, config, templateHtml, versionOutDir, ver
   }));
   const tocHtml = buildTocHtml(config, tocChapters);
   const tocPage = tocPageHtml(templateHtml, tocHtml, config.title || "Table of Contents");
-  fs.writeFileSync(path.join(versionOutDir, "index.html"), tocPage, "utf8");
+  fs.writeFileSync(
+    path.join(versionOutDir, "index.html"),
+    insertChapterModuleScripts(tocPage, [], systemVersion, systemFilesBase),
+    "utf8",
+  );
   log(`  Wrote ${logPrefix}index.html`);
 
   fs.writeFileSync(path.join(versionOutDir, "book.js"), buildBookFeedJs(config, tocChapters), "utf8");
@@ -208,8 +333,13 @@ async function buildOneVersion(bookDir, config, templateHtml, versionOutDir, ver
  *   picker selection. Applies across every version being built.
  */
 async function buildVersionedStaticSite(bookDir, config, outDir, log, chapterBases) {
+  const systemVersion = systemVersionFor(config);
+  const systemFilesBase = systemFilesBaseFor(bookDir, systemVersion, log);
   const rawTemplate = fs.readFileSync(TEMPLATE_PATH, "utf8");
-  const templateHtml = rawTemplate.replace("{{BOOK_TITLE}}", config.title || "Availabooks");
+  const templateHtml = rawTemplate
+    .replace("{{BOOK_TITLE}}", config.title || "Availabooks")
+    .replaceAll("{{SYSTEM_VERSION}}", systemVersion)
+    .replaceAll("{{SYSTEM_FILES_BASE}}", systemFilesBase);
   const allVersionNames = versionNames(config);
   const flat = allVersionNames.length === 1;
   fs.mkdirSync(outDir, { recursive: true });
@@ -219,7 +349,8 @@ async function buildVersionedStaticSite(bookDir, config, outDir, log, chapterBas
   for (const versionName of allVersionNames) {
     const versionOutDir = flat ? outDir : path.join(outDir, versionName);
     const result = await buildOneVersion(
-      bookDir, config, templateHtml, versionOutDir, versionName, allVersionNames, chapterBases, log,
+      bookDir, config, templateHtml, versionOutDir, versionName, allVersionNames, chapterBases,
+      systemVersion, systemFilesBase, log,
     );
     chapterCount += result.chapterCount;
     assessmentCount += result.assessmentCount;
@@ -231,9 +362,16 @@ async function buildVersionedStaticSite(bookDir, config, outDir, log, chapterBas
       .join("\n");
     const chooserHtml = `<div class="book-title">${config.title || ""}</div>\n<div class="book-toc"><div class="book-chapters">\n${links}\n</div></div>`;
     const chooserPage = tocPageHtml(templateHtml, chooserHtml, config.title || "Choose a version");
-    fs.writeFileSync(path.join(outDir, "index.html"), chooserPage, "utf8");
+    fs.writeFileSync(
+      path.join(outDir, "index.html"),
+      insertChapterModuleScripts(chooserPage, [], systemVersion, systemFilesBase),
+      "utf8",
+    );
     log("  Wrote index.html (version chooser)");
   }
+
+  writeSystemRedirects(outDir, systemVersion);
+  log("  Wrote _redirects");
 
   return { chapterCount, assessmentCount, outDir };
 }

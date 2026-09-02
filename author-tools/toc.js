@@ -40,7 +40,7 @@ function buildBookJson(bookInfo, chapters) {
 
 /**
  * Builds the JSONP-shaped static book feed: a plain `initialize(...)` call
- * wrapping bookJson in the shape tools/api/system.js's loadBook() expects.
+ * wrapping bookJson in the shape tools/system-files/dev/system.js's loadBook() expects.
  * Used by staticSite.js's buildStaticSite (Cloudflare Pages build).
  * @param {object} bookInfo - Parsed config.json.
  * @param {object[]} chapters - TOC chapter objects with label, id, text, sections.

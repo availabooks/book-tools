@@ -1,7 +1,7 @@
 {
   "name": "availabooks-developer-tools",
   "displayName": "Availabooks Developer Tools",
-  "description": "Deploy tools/api/ modules (unobfuscated dev/ + obfuscated stable/) to Cloudflare Pages",
+  "description": "Deploy tools/system-files/ modules to Cloudflare Pages, and promote dev to stable",
   "version": "0.0.1",
   "publisher": "availabooks",
   "private": true,
@@ -45,6 +45,10 @@
       {
         "command": "developerTools.deploySystemFiles",
         "title": "Availabooks: Deploy System Files to Cloudflare Pages"
+      },
+      {
+        "command": "developerTools.promoteToStable",
+        "title": "Availabooks: Promote System Files (dev to stable)"
       }
     ]
   },

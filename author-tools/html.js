@@ -56,18 +56,64 @@ function loadFragment(html) {
 }
 
 /**
+ * staticSiteTemplate.html's marker for where a page's own chapter-module
+ * <script> tags go, in its <head> — see insertChapterModuleScripts.
+ */
+const CHAPTER_MODULE_SCRIPTS_PLACEHOLDER = "<!--CHAPTER_MODULE_SCRIPTS-->";
+
+/**
+ * Replaces the CHAPTER_MODULE_SCRIPTS_PLACEHOLDER marker in a built page
+ * with one deferred <script> tag per module name declared in that chapter's
+ * frontmatter (see markdown.js's chapterModules) — matching the template's
+ * own {{SYSTEM_VERSION}}/{{SYSTEM_FILES_BASE}} substitution so module
+ * scripts load from the same system-files version and base as
+ * system.js/css.css. Empty moduleNames just removes the marker.
+ * @param {string} html - Full page HTML containing the marker.
+ * @param {string[]} moduleNames - Module names to load for this page.
+ * @param {string} systemVersion - "dev" or "stable" — this book's
+ *   config.json "system" field.
+ * @param {string} systemFilesBase - "" (root-relative) or the production
+ *   origin, see staticSite.js's systemFilesBaseFor.
+ */
+function insertChapterModuleScripts(html, moduleNames, systemVersion, systemFilesBase) {
+  const scriptsHtml = moduleNames
+    .map((name) => `<script src="${systemFilesBase}/${systemVersion}/${name}.js" defer></script>`)
+    .join("\n");
+  return html.replace(CHAPTER_MODULE_SCRIPTS_PLACEHOLDER, scriptsHtml);
+}
+
+/**
+ * Chapter title text from its first H1, with pandoc's own -N section-number
+ * prefix (a number and a space) stripped off.
+ * @param {string} html - Generated chapter HTML.
+ */
+function chapterDisplayTitle(html) {
+  const $ = loadFragment(html);
+  const h1Text = $("h1").first().text();
+  const firstSpace = h1Text.indexOf(" ");
+  return firstSpace === -1 ? "" : h1Text.slice(firstSpace + 1);
+}
+
+/**
  * Chapter display title from its first H1, e.g. "1. Becoming an Electrician".
- * Pandoc's -N prefixes the H1 text with its own section number and a space;
- * this drops that and substitutes chapterBase + ". " instead.
  * @param {string} html - Generated chapter HTML.
  * @param {string} chapterBase - Chapter id without extension, e.g. '1'.
  */
 function getTitle(html, chapterBase) {
+  return `${chapterBase}. ${chapterDisplayTitle(html)}`;
+}
+
+/**
+ * Prepends an `<h1>` with headingText as the first element of a chapter's
+ * body content, e.g. "Lesson 1: Becoming an Electrician".
+ * @param {string} html - Generated chapter HTML.
+ * @param {string} headingText - Full chapter name for the heading.
+ */
+function prependChapterHeading(html, headingText) {
   const $ = loadFragment(html);
-  const h1Text = $("h1").first().text();
-  const firstSpace = h1Text.indexOf(" ");
-  const rest = firstSpace === -1 ? "" : h1Text.slice(firstSpace + 1);
-  return `${chapterBase}. ${rest}`;
+  const $heading = $("<h1></h1>").text(headingText);
+  $.root().prepend($heading);
+  return $.html();
 }
 
 /**
@@ -277,7 +323,11 @@ function replacePostBodyContent(postBodyBlock, newInnerHtml) {
 
 module.exports = {
   loadFragment,
+  CHAPTER_MODULE_SCRIPTS_PLACEHOLDER,
+  insertChapterModuleScripts,
   getTitle,
+  chapterDisplayTitle,
+  prependChapterHeading,
   getTitleSpanText,
   setTitleSpanText,
   chapterTitleForToc,

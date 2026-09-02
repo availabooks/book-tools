@@ -2,7 +2,7 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 
-const { findBooks, manuscriptOutDirFor, draftOutDirForBranch, listChapters, listAssessments, readConfig, versionNames } = require("./book");
+const { findBooks, manuscriptOutDirFor, draftOutDirForBranch, listChapters, listAssessments, listAssessmentsWithTitles, readConfig, versionNames } = require("./book");
 const { openAssessmentEditor } = require("./assessmentEditor");
 const { openBookInfoEditor } = require("./bookInfoEditor");
 const { deployPreview } = require("./staticDeploy");
@@ -292,9 +292,11 @@ async function pickOrCreateAssessmentFile(bookDir) {
 
 /**
  * Opens a built index.html with the "Live Server" extension (ritwickdey.
- * liveserver) — Live Server serves from the workspace root, so the built
- * site's relative links (chapters, template chrome, book.js) behave the same
- * as they would live.
+ * liveserver) — configured (via this workspace's .vscode/settings.json,
+ * "liveServer.settings.root": "/local") to serve from local/ rather than the
+ * workspace root, so the built site's root-relative links (e.g. /dev/system.js,
+ * via the dev/stable junctions that now live under local/) resolve the same
+ * way they do in production.
  * @param {string} tocPath - Absolute path to a built index.html (see previewTocPathFor).
  */
 async function openTocWithLiveServer(tocPath) {
@@ -401,6 +403,7 @@ class AuthorToolsController {
     this.webviewListeners = new Map();
     this.selectedBookPath = undefined;
     this.chapterWatcher = undefined;
+    this.assessmentWatcher = undefined;
     this.running = false;
     // Books whose signed-in-author draft branch has already been ensured
     // this session — avoids re-checking out / re-prompting sign-in on every
@@ -550,7 +553,7 @@ class AuthorToolsController {
       books,
       selectedBookPath: bookDir,
       chapters: config ? listChapters(bookDir) : [],
-      assessments: config ? listAssessments(bookDir) : [],
+      assessments: config ? listAssessmentsWithTitles(bookDir) : [],
       versions: config ? versionNames(config) : [],
       gitBacked: isGitRepo(bookDir),
       info,
@@ -585,7 +588,7 @@ class AuthorToolsController {
    * Switches the selected book (a no-op if it's already selected) via the
    * same path pushState() uses, so watching and git setup stay consistent
    * regardless of which of the three places a selection can originate from
-   * (webview dropdown, active-editor sync, or auto-default).
+   * (the webview's book picker, active-editor sync, or auto-default).
    * @param {string | undefined} bookDir
    */
   selectBook(bookDir) {
@@ -594,6 +597,27 @@ class AuthorToolsController {
     }
     this.selectedBookPath = bookDir;
     this.pushState();
+  }
+
+  /**
+   * Shows a native QuickPick over every known book — the sidebar's book
+   * picker button asks for this instead of opening an in-webview dropdown,
+   * so it looks and behaves exactly like VS Code's own list pickers (e.g.
+   * the Git extension's branch/checkout list) rather than a plain <select>.
+   */
+  async handlePickBook() {
+    const books = findBooks(workspaceFolderPaths());
+    if (books.length === 0) {
+      return;
+    }
+    const picked = await vscode.window.showQuickPick(
+      books.map((book) => ({ label: book.label, description: book.path, bookPath: book.path })),
+      { title: "Choose a book", placeHolder: "Select a book to work on" },
+    );
+    if (!picked) {
+      return;
+    }
+    this.selectBook(picked.bookPath);
   }
 
   /**
@@ -624,7 +648,10 @@ class AuthorToolsController {
   }
 
   /**
-   * Watches the selected book folder for numbered chapter files.
+   * Watches the selected book folder for chapter and assessment files —
+   * both lists (assessments by title, so a title edit needs a refresh too)
+   * are otherwise only refreshed on the actions this extension itself
+   * takes, missing changes from outside it (a merge, a discard, ...).
    * @param {string | undefined} bookDir
    */
   watchBook(bookDir) {
@@ -632,17 +659,31 @@ class AuthorToolsController {
       this.chapterWatcher.dispose();
       this.chapterWatcher = undefined;
     }
+    if (this.assessmentWatcher) {
+      this.assessmentWatcher.dispose();
+      this.assessmentWatcher = undefined;
+    }
     if (!bookDir) {
       return;
     }
-    const watcher = vscode.workspace.createFileSystemWatcher(
+    const refresh = () => this.pushState();
+
+    const chapterWatcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(path.join(bookDir, "chapters"), "*.md"),
     );
-    const refresh = () => this.pushState();
-    watcher.onDidCreate(refresh);
-    watcher.onDidDelete(refresh);
-    this.chapterWatcher = watcher;
-    this.context.subscriptions.push(watcher);
+    chapterWatcher.onDidCreate(refresh);
+    chapterWatcher.onDidDelete(refresh);
+    this.chapterWatcher = chapterWatcher;
+    this.context.subscriptions.push(chapterWatcher);
+
+    const assessmentWatcher = vscode.workspace.createFileSystemWatcher(
+      new vscode.RelativePattern(path.join(bookDir, "assessments"), "*.json"),
+    );
+    assessmentWatcher.onDidCreate(refresh);
+    assessmentWatcher.onDidChange(refresh);
+    assessmentWatcher.onDidDelete(refresh);
+    this.assessmentWatcher = assessmentWatcher;
+    this.context.subscriptions.push(assessmentWatcher);
   }
 
   /**
@@ -678,8 +719,8 @@ class AuthorToolsController {
       case "selectBook":
         this.selectBook(message.bookPath);
         break;
-      case "editAssessment":
-        this.handleEditAssessment();
+      case "pickBook":
+        this.handlePickBook();
         break;
       case "editBookInfo":
         this.handleEditBookInfo();
@@ -689,6 +730,12 @@ class AuthorToolsController {
         break;
       case "addChapter":
         this.handleAddChapter();
+        break;
+      case "openAssignmentFile":
+        this.handleOpenAssignmentFile(message.fileName);
+        break;
+      case "addAssignment":
+        this.handleAddAssignment();
         break;
       case "refreshPreviewTargets":
         this.handleRefreshPreviewTargets();
@@ -717,8 +764,14 @@ class AuthorToolsController {
       case "signOut":
         this.handleSignOut();
         break;
-      case "manageBookAccess":
-        this.handleManageBookAccess();
+      case "refreshBookAccess":
+        this.handleRefreshBookAccess();
+        break;
+      case "addBookOwner":
+        this.handleAddBookOwner(message.email);
+        break;
+      case "removeBookOwner":
+        this.handleRemoveBookOwner(message.ownerId, message.label);
         break;
       default:
         break;
@@ -730,7 +783,11 @@ class AuthorToolsController {
    * the signed-in author's own draft branch, and refreshes every webview's
    * status. The branch switch normally happens in ensureGitSetup, but that
    * only runs on a book-selection change — signing in via this button
-   * doesn't cause one, so it's called directly here too.
+   * doesn't cause one, so it's called directly here too. Also re-fetches
+   * the "Preview and Publish" branch list: "My Draft" only ever appears
+   * once signed in (its name comes from the account), so if that task was
+   * already open before signing in, it would otherwise keep showing only
+   * "Manuscript" until closed and reopened.
    */
   async handleSignIn() {
     try {
@@ -739,6 +796,7 @@ class AuthorToolsController {
         await this.ensureGitSetup(this.selectedBookPath);
       }
       this.pushState();
+      this.handleRefreshPreviewTargets();
     } catch (error) {
       vscode.window.showErrorMessage(String(error.message || error));
     }
@@ -756,9 +814,12 @@ class AuthorToolsController {
   }
 
   /**
-   * Opens the add/remove co-author flow for the selected book.
+   * Fetches the current book-access owner list and broadcasts it for the
+   * "Manage Book Access" task — a network call, so this only runs when the
+   * webview asks (opening that task), never as part of the routine
+   * pushState cycle. Mirrors handleRefreshPreviewTargets.
    */
-  async handleManageBookAccess() {
+  async handleRefreshBookAccess() {
     const ctx = this.requireBookAndConfig();
     if (!ctx) {
       return;
@@ -768,10 +829,55 @@ class AuthorToolsController {
       return;
     }
     try {
-      await manageBookAccess(ctx.bookDir, ctx.config);
+      const slug = appSlugFor(ctx.config);
+      const { owners } = await authClient.getBookAccess(slug, (text) => this.log(text));
+      this.broadcast({ type: "bookAccess", bookPath: ctx.bookDir, owners });
     } catch (error) {
-      vscode.window.showErrorMessage(String(error.message || error));
+      this.broadcast({ type: "bookAccess", bookPath: ctx.bookDir, owners: [], error: String(error.message || error) });
     }
+  }
+
+  /**
+   * Grants publish access by email, then refreshes the owner list.
+   * @param {string} email
+   */
+  handleAddBookOwner(email) {
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
+      return;
+    }
+    this.runExclusive(`Granting access to ${email}`, async () => {
+      const name = await ensureOwnDraftReady(ctx.bookDir, (text) => this.log(text));
+      if (name === null) {
+        return;
+      }
+      const slug = appSlugFor(ctx.config);
+      const { owners } = await authClient.addBookOwner(slug, email, (text) => this.log(text));
+      this.log(`Granted ${email} publish access to '${slug}'.`);
+      this.broadcast({ type: "bookAccess", bookPath: ctx.bookDir, owners });
+    });
+  }
+
+  /**
+   * Revokes publish access, then refreshes the owner list.
+   * @param {string} ownerId
+   * @param {string} label - Display label, for the log line only.
+   */
+  handleRemoveBookOwner(ownerId, label) {
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
+      return;
+    }
+    this.runExclusive(`Removing ${label}`, async () => {
+      const name = await ensureOwnDraftReady(ctx.bookDir, (text) => this.log(text));
+      if (name === null) {
+        return;
+      }
+      const slug = appSlugFor(ctx.config);
+      const { owners } = await authClient.removeBookOwner(slug, ownerId, (text) => this.log(text));
+      this.log(`Removed ${label}'s publish access to '${slug}'.`);
+      this.broadcast({ type: "bookAccess", bookPath: ctx.bookDir, owners });
+    });
   }
 
   /**
@@ -958,10 +1064,11 @@ class AuthorToolsController {
   }
 
   /**
-   * Resolves the active book, then opens the assignment editor for a picked
-   * (or brand-new) assessment file.
+   * Resolves the active book, then opens the assignment editor for a
+   * brand-new assessment file — the Edit task's "Assignments" sub-section's
+   * "+" button.
    */
-  async handleEditAssessment() {
+  async handleAddAssignment() {
     const ctx = this.requireBookAndConfig();
     if (!ctx) {
       return;
@@ -970,16 +1077,24 @@ class AuthorToolsController {
     if (name === null) {
       return;
     }
-    const choice = await pickOrCreateAssessmentFile(ctx.bookDir);
-    if (choice.action === "cancel") {
+    openAssessmentEditor(this.context, ctx.bookDir, ctx.config, undefined, () => this.pushState());
+  }
+
+  /**
+   * Opens one of the active book's assessment files in the assignment
+   * editor — the Edit task's "Assignments" sub-section's row click.
+   * @param {string} fileName - Existing assessments/ filename.
+   */
+  async handleOpenAssignmentFile(fileName) {
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
       return;
     }
-    openAssessmentEditor(
-      this.context,
-      ctx.bookDir,
-      ctx.config,
-      choice.action === "open" ? choice.fileName : undefined,
-    );
+    const name = await ensureOwnDraftReady(ctx.bookDir, (text) => this.log(text));
+    if (name === null) {
+      return;
+    }
+    openAssessmentEditor(this.context, ctx.bookDir, ctx.config, fileName, () => this.pushState());
   }
 
   /**
@@ -1257,6 +1372,7 @@ function activate(context) {
           bookDir,
           config,
           choice.action === "open" ? choice.fileName : undefined,
+          () => controller.pushState(),
         );
       }),
     ),

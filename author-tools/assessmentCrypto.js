@@ -52,7 +52,7 @@ function base64UrlToBytes(b64url) {
 
 /**
  * Derives the AES-KW key-encryption-key for an assessment/module id: a
- * BLAKE2b-256 digest of the id. Matches tools/api/assessment.js's getKek()
+ * BLAKE2b-256 digest of the id. Matches tools/system-files/dev/assessment.js's getKek()
  * (the browser-side decryptor) and tools/crypt.py's generate_module_jwk(),
  * so anything encrypted here decrypts correctly on the live assessment page.
  * @param {string} moduleId
@@ -65,7 +65,7 @@ async function getKek(moduleId, usages) {
 
 /**
  * Encrypts data as a compact JWE (A256KW key wrap + A256CBC-HS512) — the
- * inverse of tools/api/assessment.js's decryptJwe(). The key-encryption key
+ * inverse of tools/system-files/dev/assessment.js's decryptJwe(). The key-encryption key
  * is derived from moduleId alone, so the client only needs to know which
  * assessment it's viewing to decrypt it; no key material travels with the post.
  * @param {object} data - Plain assessment JSON to encrypt.
@@ -114,7 +114,7 @@ async function encryptJwe(data, moduleId) {
 
 /**
  * Decrypts a compact JWE produced by encryptJwe() — the inverse operation,
- * and a Node port of tools/api/assessment.js's own decryptJwe() (the browser-
+ * and a Node port of tools/system-files/dev/assessment.js's own decryptJwe() (the browser-
  * side decryptor real assessment viewers use). Used here only to compare a
  * currently-published assignment's content against what's about to be
  * published, so it never needs the task-key re-encryption step that function

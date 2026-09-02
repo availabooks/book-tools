@@ -9,7 +9,7 @@ const { encryptAssessmentDoc } = require("./assessmentCrypto");
  * read, encrypted (encryptAssessmentDoc), and written to
  * outDir/assessments/<file> — the same JSON envelope
  * (`{crypt, published, data}`) Blogger used to store as a post's content, so
- * tools/api/assessment.js's client-side decrypt logic barely changes. Books
+ * tools/system-files/dev/assessment.js's client-side decrypt logic barely changes. Books
  * with no assessments/ folder just produce zero files (listAssessments
  * already returns [] safely).
  * @param {string} bookDir - Absolute path to the book folder.

@@ -4,15 +4,15 @@ const path = require("path");
 const { findRepoRoot } = require("./repo");
 const { buildExtensionVsix } = require("./build");
 const { deploySystemFiles } = require("./systemDeploy");
-
-let outputChannel;
+const { promoteDevToStable } = require("./systemFilesPromote");
+const sharedOutput = require("./outputChannel");
 
 /**
  * Appends a line to the shared output channel.
  * @param {string} text
  */
 function log(text) {
-  outputChannel.appendLine(text);
+  sharedOutput.log(text);
 }
 
 /**
@@ -31,7 +31,7 @@ async function withRepoRoot(callback) {
   const repoRoot = findRepoRoot(workspaceFolderPaths());
   if (!repoRoot) {
     vscode.window.showErrorMessage(
-      "Open the Availabooks monorepo (containing tools/api/) to use Availabooks Developer Tools.",
+      "Open the Availabooks monorepo (containing tools/system-files/) to use Availabooks Developer Tools.",
     );
     return;
   }
@@ -45,13 +45,15 @@ async function withRepoRoot(callback) {
  * @param {() => Promise<void>} task
  */
 function runWithProgress(title, task) {
-  outputChannel.show(true);
+  sharedOutput.show();
   return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, async () => {
     try {
       await task();
     } catch (error) {
       log(`\nError: ${error.message || error}`);
       vscode.window.showErrorMessage(String(error.message || error));
+    } finally {
+      log(`Done. Tool ended execution at ${new Date().toLocaleString()}.`);
     }
   });
 }
@@ -83,13 +85,32 @@ async function runBuildCommand(target) {
 }
 
 /**
- * Command Palette flow for deploying tools/api/ to Cloudflare Pages.
+ * Options for the "dev" vs "stable" system-files deploy target, shared by
+ * the Command Palette QuickPick and the sidebar's picker.
+ */
+const SYSTEM_TARGET_ITEMS = [
+  { label: "dev", description: "Test new tools/system-files/dev/ changes here first" },
+  { label: "stable", description: "What most books load — promote dev here once it's verified" },
+];
+
+/**
+ * Command Palette flow for deploying tools/system-files/ to Cloudflare
+ * Pages: asks which target ("dev" or "stable") to report the URL for, then
+ * deploys (every deploy publishes both dev/ and stable/ as they currently
+ * sit on disk).
  */
 async function runDeploySystemFilesCommand() {
+  const picked = await vscode.window.showQuickPick(SYSTEM_TARGET_ITEMS, {
+    title: "Deploy system files to which target?",
+  });
+  if (!picked) {
+    return;
+  }
+  const target = picked.label;
   await withRepoRoot(async (repoRoot) => {
-    await runWithProgress("Deploying system files…", async () => {
-      log(`$ deploy system files (in ${repoRoot})\n`);
-      await deploySystemFiles(repoRoot, log);
+    await runWithProgress(`Deploying system files (${target})…`, async () => {
+      log(`$ deploy system files (${target}) (in ${repoRoot})\n`);
+      await deploySystemFiles(repoRoot, target, log);
       log("\nDone.");
     });
   });
@@ -107,6 +128,7 @@ class DeveloperToolsController {
     this.webviews = new Set();
     this.webviewListeners = new Map();
     this.running = false;
+    this.systemTarget = "dev";
   }
 
   /**
@@ -152,11 +174,14 @@ class DeveloperToolsController {
   }
 
   /**
-   * Appends a line to every attached webview's log pane.
+   * Appends a line to the shared "Availabooks Developer Tools" output
+   * channel — the same bottom-panel destination command-palette actions log
+   * to (see runWithProgress) — so sidebar-triggered actions show their
+   * progress there too. The sidebar itself has no log pane of its own.
    * @param {string} text
    */
   log(text) {
-    this.broadcast({ type: "log", text: `${text}\n` });
+    sharedOutput.log(text);
   }
 
   /**
@@ -170,21 +195,50 @@ class DeveloperToolsController {
   }
 
   /**
-   * Rebuilds the webview's snapshot: the resolved tools/api/ path, or an error.
+   * Runs task exclusively (guarded by this.running), logging start/finish
+   * and routing any thrown error to both the shared output channel and an
+   * error toast. Shared by every webview-triggered action.
+   * @param {string} description
+   * @param {() => Promise<void>} task
+   */
+  runExclusive(description, task) {
+    if (this.running) {
+      vscode.window.showWarningMessage("Another task is already running. Wait for it to finish.");
+      return;
+    }
+    sharedOutput.show();
+    this.log(`$ ${description}\n`);
+    this.setStatus(description, true);
+    Promise.resolve()
+      .then(task)
+      .catch((error) => {
+        this.log(`\nError: ${error.message || error}`);
+        vscode.window.showErrorMessage(String(error.message || error));
+      })
+      .finally(() => {
+        this.log(`Done. Tool ended execution at ${new Date().toLocaleString()}.`);
+        this.setStatus("Idle", false);
+      });
+  }
+
+  /**
+   * Rebuilds the webview's snapshot: the resolved tools/system-files/ path, or an error.
    */
   snapshot() {
     const repoRoot = findRepoRoot(workspaceFolderPaths());
     if (!repoRoot) {
       return {
-        error: "Open the Availabooks monorepo (containing tools/api/) to use Availabooks Developer Tools.",
+        error: "Open the Availabooks monorepo (containing tools/system-files/) to use Availabooks Developer Tools.",
         info: "",
         running: this.running,
+        systemTarget: this.systemTarget,
       };
     }
     return {
       error: undefined,
-      info: path.join(repoRoot, "tools", "api"),
+      info: path.join(repoRoot, "tools", "system-files"),
       running: this.running,
+      systemTarget: this.systemTarget,
     };
   }
 
@@ -208,8 +262,14 @@ class DeveloperToolsController {
       case "build":
         this.runBuild(message.target);
         break;
+      case "pickSystemTarget":
+        this.handlePickSystemTarget();
+        break;
       case "deploySystem":
         this.runDeploySystemFiles();
+        break;
+      case "promoteToStable":
+        this.runPromoteToStable();
         break;
       default:
         break;
@@ -217,65 +277,78 @@ class DeveloperToolsController {
   }
 
   /**
+   * Shows a native QuickPick to choose the "dev" or "stable" system-files
+   * deploy target — matches Author Tools' book picker (see handlePickBook
+   * there): a real VS Code QuickPick rather than an in-webview <select>.
+   */
+  async handlePickSystemTarget() {
+    const picked = await vscode.window.showQuickPick(SYSTEM_TARGET_ITEMS, {
+      title: "Deploy system files to which target?",
+      placeHolder: this.systemTarget,
+    });
+    if (!picked) {
+      return;
+    }
+    this.systemTarget = picked.label;
+    this.pushState();
+  }
+
+  /**
    * Packages the developer-tools or author-tools extension into a .vsix.
    * @param {'developer'|'author'} target
    */
   runBuild(target) {
-    if (this.running) {
-      vscode.window.showWarningMessage("Another task is already running. Wait for it to finish.");
-      return;
-    }
     const repoRoot = findRepoRoot(workspaceFolderPaths());
     if (!repoRoot) {
       vscode.window.showErrorMessage(
-        "Open the Availabooks monorepo (containing tools/api/) to use Availabooks Developer Tools.",
+        "Open the Availabooks monorepo (containing tools/system-files/) to use Availabooks Developer Tools.",
       );
       return;
     }
 
-    const description = `Building ${target} extension`;
-    this.log(`$ ${description}\n`);
-    this.setStatus(description, true);
-
-    buildExtensionVsix(repoRoot, target, (text) => this.log(text))
-      .then((vsixPath) => installVsix(vsixPath, (text) => this.log(text)))
-      .catch((error) => {
-        this.log(`\nError: ${error.message || error}`);
-        vscode.window.showErrorMessage(String(error.message || error));
-      })
-      .finally(() => {
-        this.setStatus("Idle", false);
-      });
+    this.runExclusive(`Building ${target} extension`, async () => {
+      const vsixPath = await buildExtensionVsix(repoRoot, target, (text) => this.log(text));
+      await installVsix(vsixPath, (text) => this.log(text));
+    });
   }
 
   /**
-   * Builds tools/api/ and deploys it to the shared Cloudflare Pages project.
+   * Deploys tools/system-files/ (dev/ and stable/, as they currently sit on
+   * disk) to the shared Cloudflare Pages project.
    */
   runDeploySystemFiles() {
-    if (this.running) {
-      vscode.window.showWarningMessage("Another task is already running. Wait for it to finish.");
-      return;
-    }
     const repoRoot = findRepoRoot(workspaceFolderPaths());
     if (!repoRoot) {
       vscode.window.showErrorMessage(
-        "Open the Availabooks monorepo (containing tools/api/) to use Availabooks Developer Tools.",
+        "Open the Availabooks monorepo (containing tools/system-files/) to use Availabooks Developer Tools.",
       );
       return;
     }
 
-    const description = "Deploying system files to Cloudflare Pages";
-    this.log(`$ ${description}\n`);
-    this.setStatus(description, true);
+    const target = this.systemTarget;
+    this.runExclusive(`Deploying system files (${target}) to Cloudflare Pages`, () =>
+      deploySystemFiles(repoRoot, target, (text) => this.log(text)));
+  }
 
-    deploySystemFiles(repoRoot, (text) => this.log(text))
-      .catch((error) => {
-        this.log(`\nError: ${error.message || error}`);
-        vscode.window.showErrorMessage(String(error.message || error));
-      })
-      .finally(() => {
-        this.setStatus("Idle", false);
-      });
+  /**
+   * Copies tools/system-files/dev/ over tools/system-files/stable/ — the
+   * explicit "ship verified dev changes to everyone else" action. Doesn't
+   * deploy by itself; run "Deploy System Files" afterward (target: stable)
+   * to publish the promoted files.
+   */
+  runPromoteToStable() {
+    const repoRoot = findRepoRoot(workspaceFolderPaths());
+    if (!repoRoot) {
+      vscode.window.showErrorMessage(
+        "Open the Availabooks monorepo (containing tools/system-files/) to use Availabooks Developer Tools.",
+      );
+      return;
+    }
+
+    this.runExclusive("Promoting dev to stable", async () => {
+      const { fileCount } = promoteDevToStable(repoRoot, (text) => this.log(text));
+      this.log(`\nPromoted ${fileCount} file(s) from dev/ to stable/. Review the diff in tools/, then deploy stable.`);
+    });
   }
 }
 
@@ -421,8 +494,7 @@ class DeveloperToolsViewProvider {
  * @param {vscode.ExtensionContext} context
  */
 function activate(context) {
-  outputChannel = vscode.window.createOutputChannel("Availabooks Developer Tools");
-  context.subscriptions.push(outputChannel);
+  sharedOutput.init(context);
 
   const controller = new DeveloperToolsController(context);
   const provider = new DeveloperToolsViewProvider(context, controller);
@@ -436,6 +508,14 @@ function activate(context) {
     vscode.commands.registerCommand("developerTools.buildDeveloperExtension", () => runBuildCommand("developer")),
     vscode.commands.registerCommand("developerTools.buildAuthorExtension", () => runBuildCommand("author")),
     vscode.commands.registerCommand("developerTools.deploySystemFiles", () => runDeploySystemFilesCommand()),
+    vscode.commands.registerCommand("developerTools.promoteToStable", () =>
+      withRepoRoot(async (repoRoot) => {
+        await runWithProgress("Promoting dev to stable…", async () => {
+          log("$ promote system files dev -> stable\n");
+          const { fileCount } = promoteDevToStable(repoRoot, log);
+          log(`\nPromoted ${fileCount} file(s) from dev/ to stable/. Review the diff in tools/, then deploy stable.`);
+        });
+      })),
   );
 }
 

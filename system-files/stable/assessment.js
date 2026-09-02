@@ -427,19 +427,12 @@ function getAssessmentJson(id){
   console.log("at getAssessmentJson", id)
   // Assessment posts now live on the current book's own blog (same as the
   // "book"/"toc" posts initialize() reads), not the separate assessments blog.
-    if(location.hostname.startsWith("local.availabooks.com")){
-      fetch("/books/" + location.pathname.split("/").slice(2,3).join("/") + "/assessments/" + id + ".json")
-        .then(response => {
-          return response.text();
-        })
-        .then(data => {
-          gotAssessment(data)
-        })
-      
-    }else if(window.SYSTEM_FILES_BASE){
-      // Cloudflare-hosted: a plain static JSON file, no Blogger feed wrapper.
-      // Relative (not root-relative) so it still resolves correctly when
-      // served under a path prefix (e.g. availabooks.com/js/).
+    if(window.SYSTEM_FILES_BASE){
+      // Cloudflare-hosted (including local preview, where SYSTEM_FILES_BASE
+      // falls back to location.origin — see staticSiteTemplate.html): a
+      // plain static JSON file, no Blogger feed wrapper. Relative (not
+      // root-relative) so it still resolves correctly when served under a
+      // path prefix (e.g. availabooks.com/js/).
       fetch(`assessments/${id}.json`)
         .then(response => response.json())
         .then(doc => gotAssessment(doc))
@@ -468,15 +461,11 @@ async function gotAssessment(x){
   // clear the current body
   document.querySelector("div.post-body").replaceChildren()
   // get the engine to render this assessment - same local-dev vs. production
-  // branch as getAssessmentJson above (and dev.js's getSystemModule): local
-  // dev reads the render engine's own file straight off disk instead of
-  // round-tripping through the blog.
-  if(location.hostname.startsWith("local.availabooks.com")){
-    fetch(`${location.origin}/tools/api/${globals.assessment.data.assessmentType}.js`)
-      .then(response => response.text())
-      .then(code => injectJs(code))
-  }else if(window.SYSTEM_FILES_BASE){
-    // Cloudflare-hosted: plain static file, no JSONP wrapper needed.
+  // branch as getAssessmentJson above.
+  if(window.SYSTEM_FILES_BASE){
+    // Cloudflare-hosted (including local preview, via the dev/stable
+    // junction under local/ — see MIGRATION_NOTES.md): plain static file,
+    // no JSONP wrapper needed.
     loadCrossOrigin(`${window.SYSTEM_FILES_BASE}/${window.SYSTEM_VERSION}/${globals.assessment.data.assessmentType}.js`)
   }else{
     const codeUrl = `${globals.systemUrl}/feeds/posts/default/-/${globals.systemVersion}/${globals.assessment.data.assessmentType}?alt=json-in-script&max-results=1&callback=loadCode`

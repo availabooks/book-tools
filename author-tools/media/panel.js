@@ -2,7 +2,7 @@ import van from "./van.js";
 import { Icon } from "./icons.js";
 
 const vscode = acquireVsCodeApi();
-const { button, details, div, header, input, label, option, p, select, span, strong, summary } = van.tags;
+const { button, details, div, header, input, label, p, span, strong, summary } = van.tags;
 
 // Matches git.js's MANUSCRIPT_BRANCH constant — the webview can't import the
 // Node module, so this string is duplicated here.
@@ -12,66 +12,48 @@ const TASKS = [
   {
     id: "editChapters",
     label: "Edit",
-    hint: "Open a chapter file for editing, or add a new chapter",
-    icon: "book-open",
-    tone: "edit",
+    hint: "Edit the book's info, chapters, or assignments",
   },
   {
     id: "versionControl",
     label: "Version Control",
     hint: "Save your draft, share it with co-authors, or discard it",
-    icon: "refresh-cw",
-    tone: "version",
   },
   {
     id: "preview",
     label: "Preview and Publish",
     hint: "Build and preview the manuscript or a draft; publish the manuscript",
-    icon: "eye",
-    tone: "preview",
-  },
-  {
-    id: "editAssessment",
-    label: "Edit Assignment",
-    hint: "Open a structured editor for an assignment file",
-    icon: "package",
-    tone: "assessment",
   },
   {
     id: "manageBookAccess",
-    label: "Manage Book Access",
+    label: "Manage Access",
     hint: "Add or remove who can publish this book",
-    icon: "package",
-    tone: "download",
   },
 ];
-
-/**
- * Tasks that aren't a wizard at all — clicking them just asks the extension
- * to do something directly (open an editor tab, ...) — keyed by task id,
- * valued by the message type to send.
- */
-const LAUNCHER_TASKS = {
-  editAssessment: "editAssessment",
-  manageBookAccess: "manageBookAccess",
-};
 
 const error = van.state("");
 const books = van.state(/** @type {{ path: string, label: string }[]} */ ([]));
 const selectedBookPath = van.state(/** @type {string | undefined} */ (undefined));
 const chapters = van.state(/** @type {string[]} */ ([]));
+const assessments = van.state(/** @type {{ fileName: string, title: string }[]} */ ([]));
 const versions = van.state(/** @type {string[]} */ ([]));
 const gitBacked = van.state(false);
 const info = van.state("");
 const signedInEmail = van.state(/** @type {string | null} */ (null));
 const running = van.state(false);
 const expandedTasks = van.state(new Set());
+const expandedEditSections = van.state(new Set());
 
 // "Preview and Publish" state: which branch/version to build or open.
 const previewTarget = van.state(MANUSCRIPT_TARGET);
 const previewVersion = van.state(/** @type {string | undefined} */ (undefined));
 const ownDraft = van.state(/** @type {{ branch: string, displayName: string } | null} */ (null));
 const otherDrafts = van.state(/** @type {{ branch: string, displayName: string }[]} */ ([]));
+
+// "Manage Access" state: the fetched owner list, refreshed on open (see
+// toggleTask) and again after every grant/revoke.
+const bookOwners = van.state(/** @type {{ id: string, label: string }[]} */ ([]));
+const bookAccessError = van.state("");
 
 let lastSelectedBookPath;
 
@@ -97,8 +79,26 @@ function toggleTask(taskId) {
     if (taskId === "preview") {
       vscode.postMessage({ type: "refreshPreviewTargets" });
     }
+    if (taskId === "manageBookAccess") {
+      vscode.postMessage({ type: "refreshBookAccess" });
+    }
   }
   expandedTasks.val = next;
+}
+
+/**
+ * Opens or closes one of the Edit task's "Book" / "Chapters" / "Assignments"
+ * sub-sections.
+ * @param {string} sectionId
+ */
+function toggleEditSection(sectionId) {
+  const next = new Set(expandedEditSections.val);
+  if (next.has(sectionId)) {
+    next.delete(sectionId);
+  } else {
+    next.add(sectionId);
+  }
+  expandedEditSections.val = next;
 }
 
 /**
@@ -134,13 +134,14 @@ function ghostButton(text, onclick, opts = {}) {
  * Applies a state snapshot from the extension. Resets the preview-target/
  * version/draft-list selections when the selected book itself changes, so a
  * stale branch from a different book can never linger in the picker.
- * @param {{ error?: string, books: { path: string, label: string }[], selectedBookPath?: string, chapters: string[], versions?: string[], gitBacked?: boolean, info: string, running?: boolean, signedInEmail?: string | null }} state
+ * @param {{ error?: string, books: { path: string, label: string }[], selectedBookPath?: string, chapters: string[], assessments?: { fileName: string, title: string }[], versions?: string[], gitBacked?: boolean, info: string, running?: boolean, signedInEmail?: string | null }} state
  */
 function applyState(state) {
   error.val = state.error || "";
   books.val = state.books || [];
   selectedBookPath.val = state.selectedBookPath;
   chapters.val = state.chapters || [];
+  assessments.val = state.assessments || [];
   versions.val = state.versions || [];
   gitBacked.val = Boolean(state.gitBacked);
   info.val = state.info || "";
@@ -195,6 +196,21 @@ function applyPreviewTargets(message) {
 }
 
 /**
+ * Applies a bookAccess snapshot from the extension (see
+ * handleRefreshBookAccess/handleAddBookOwner/handleRemoveBookOwner in
+ * extension.js) — ignored if it's a late response for a book the author has
+ * since switched away from.
+ * @param {{ bookPath: string, owners: { id: string, label: string }[], error?: string }} message
+ */
+function applyBookAccess(message) {
+  if (message.bookPath !== selectedBookPath.val) {
+    return;
+  }
+  bookOwners.val = message.owners || [];
+  bookAccessError.val = message.error || "";
+}
+
+/**
  * Sign-in status line: "Signed in as <email>" + Sign out, or a Sign in button.
  */
 function AccountRow() {
@@ -211,51 +227,58 @@ function AccountRow() {
 }
 
 /**
- * Book dropdown rebuilt when the book list or selection changes.
+ * Current book's label, or a placeholder when none is selected yet.
+ */
+function currentBookLabel() {
+  const current = books.val.find((book) => book.path === selectedBookPath.val);
+  return current ? current.label : "Choose a book…";
+}
+
+/**
+ * Book picker button, rebuilt when the book list or selection changes.
+ * Clicking it asks the extension to show a native QuickPick (see
+ * handlePickBook in extension.js) rather than opening an in-webview
+ * dropdown, so it looks and behaves exactly like VS Code's own pickers
+ * (e.g. the Git extension's branch/checkout list).
  */
 function BookSelect() {
-  return () => select(
+  return () => button(
     {
-      onchange: (event) => {
-        vscode.postMessage({ type: "selectBook", bookPath: event.target.value });
-      },
+      type: "button",
+      class: "book-picker",
+      disabled: books.val.length === 0,
+      onclick: () => vscode.postMessage({ type: "pickBook" }),
     },
-    ...books.val.map((book) =>
-      option({
-        value: book.path,
-        selected: book.path === selectedBookPath.val,
-      }, book.label),
-    ),
+    Icon("book-open"),
+    span({ class: "book-picker-label" }, currentBookLabel()),
+    Icon("chevron-down", "book-picker-chevron"),
   );
 }
 
 /**
- * Shared collapsible <details> shell for every non-launcher task: a summary
- * row (icon, label, hint, chevron) plus an arbitrary body.
- * @param {{ id: string, label: string, hint: string, icon: string, tone: string }} task
+ * Shared collapsible <details> shell for every non-launcher task: a plain
+ * chevron + bold label summary row (the hint becomes its hover tooltip
+ * rather than a visible subtitle) plus an arbitrary body.
+ * @param {{ id: string, label: string, hint: string }} task
  * @param {*} body - A van.tags child (a node, or a reactive `() => node` function).
  */
 function TaskDetails(task, body) {
   return details(
     {
-      class: `task tone-${task.tone}`,
+      class: "task",
       open: () => expandedTasks.val.has(task.id),
     },
     summary(
       {
         class: "task-summary",
+        title: task.hint,
         onclick: (event) => {
           event.preventDefault();
           toggleTask(task.id);
         },
       },
-      span({ class: "choice-icon" }, Icon(task.icon)),
-      span(
-        { class: "choice-copy" },
-        strong(task.label),
-        span({ class: "choice-hint" }, task.hint),
-      ),
-      Icon("chevron-right", "choice-chevron"),
+      Icon("chevron-right", "task-chevron"),
+      strong(task.label),
     ),
     body,
   );
@@ -279,11 +302,10 @@ function ChapterFileRow(base) {
 }
 
 /**
- * Row at the top of the Edit task's chapter list that opens the book info
- * editor (title, authors, versions, ...) — a structured editor for
- * config.json, in the main editor area rather than expanding in place.
- * Styled just like a chapter file row (see ChapterFileRow) so it reads as
- * part of the same list.
+ * Row in the Edit task's "Book" sub-section that opens the book info editor
+ * (title, authors, versions, ...) — a structured editor for config.json, in
+ * the main editor area rather than expanding in place. Styled just like a
+ * chapter/assignment file row so it reads as part of the same kind of list.
  */
 function BookInfoRow() {
   return button(
@@ -297,28 +319,106 @@ function BookInfoRow() {
 }
 
 /**
- * The Edit task's body: a "Book Info" row, every chapter markdown file
- * (clickable to open, see ChapterFileRow), and an "Add Chapter" button that
- * creates a new one.
+ * One row in the Edit task's assignment list — clicking it asks the
+ * extension to open that assessment file in the assignment editor. Shows
+ * the assignment's own title (see book.js's listAssessmentsWithTitles)
+ * rather than its opaque id-based filename.
+ * @param {{ fileName: string, title: string }} assessment
+ */
+function AssignmentFileRow(assessment) {
+  return button(
+    {
+      type: "button",
+      class: "file-row",
+      onclick: () => vscode.postMessage({ type: "openAssignmentFile", fileName: assessment.fileName }),
+    },
+    assessment.title,
+  );
+}
+
+/**
+ * One collapsible sub-section inside the Edit task ("Book", "Chapters",
+ * "Assignments") — a chevron + plain (unbolded, indented) label, styled as
+ * a lighter-weight nested version of the top-level task rows. When onAdd is
+ * given, a flush-right "+" button on the header row adds a new item without
+ * toggling the section open/closed (its click is stopped from bubbling up
+ * to the summary's own toggle handler).
+ * @param {string} id
+ * @param {string} label
+ * @param {(() => void) | undefined} onAdd
+ * @param {*} body - A van.tags child (a node, or a reactive `() => node` function).
+ */
+function EditSubSection(id, label, onAdd, body) {
+  return details(
+    {
+      class: "sub-section",
+      open: () => expandedEditSections.val.has(id),
+    },
+    summary(
+      {
+        class: "sub-section-summary",
+        onclick: (event) => {
+          event.preventDefault();
+          toggleEditSection(id);
+        },
+      },
+      Icon("chevron-right", "task-chevron sub-chevron"),
+      span({ class: "sub-section-label" }, label),
+      onAdd
+        ? span(
+            { class: "sub-add", onclick: (event) => event.stopPropagation() },
+            button(
+              {
+                type: "button",
+                class: "secondary icon-btn-sm",
+                title: `Add a new ${label.toLowerCase().replace(/s$/, "")}`,
+                onclick: onAdd,
+              },
+              Icon("plus"),
+            ),
+          )
+        : undefined,
+    ),
+    div({ class: "sub-section-body" }, body),
+  );
+}
+
+/**
+ * The Edit task's body: three sub-sections — "Book" (the Book Info row),
+ * "Chapters" (every chapter markdown file, plus a "+" to add one), and
+ * "Assignments" (every assessment file by title, plus a "+" to add one).
  */
 function EditChaptersBody() {
   return () =>
     div(
-      { class: "task-body" },
-      div(
-        { class: "checklist chapter-list" },
-        BookInfoRow(),
-        chapters.val.length === 0
-          ? p({ class: "choice-hint" }, "No chapter files in this book.")
-          : chapters.val.map((base) => ChapterFileRow(base)),
+      { class: "task-body edit-body" },
+      EditSubSection(
+        "book",
+        "Book",
+        undefined,
+        div({ class: "checklist" }, BookInfoRow()),
       ),
-      button(
-        {
-          type: "button",
-          onclick: () => vscode.postMessage({ type: "addChapter" }),
-        },
-        Icon("plus"),
-        "Add Chapter",
+      EditSubSection(
+        "chapters",
+        "Chapters",
+        () => vscode.postMessage({ type: "addChapter" }),
+        div(
+          { class: "checklist" },
+          chapters.val.length === 0
+            ? p({ class: "choice-hint" }, "No chapter files in this book.")
+            : chapters.val.map((base) => ChapterFileRow(base)),
+        ),
+      ),
+      EditSubSection(
+        "assignments",
+        "Assignments",
+        () => vscode.postMessage({ type: "addAssignment" }),
+        div(
+          { class: "checklist" },
+          assessments.val.length === 0
+            ? p({ class: "choice-hint" }, "No assignments in this book.")
+            : assessments.val.map((assessment) => AssignmentFileRow(assessment)),
+        ),
       ),
     );
 }
@@ -451,7 +551,11 @@ function PreviewPublishBody() {
       {
         type: "button",
         disabled: () => running.val,
-        onclick: () => vscode.postMessage({ type: "openPreview", target: previewTarget.val, version: previewVersion.val }),
+        onclick: () => vscode.postMessage({
+          type: "openPreview",
+          target: previewTarget.val,
+          version: versions.val.length > 1 ? previewVersion.val : undefined,
+        }),
       },
       Icon("list"),
       "Open Preview",
@@ -471,30 +575,67 @@ function PreviewPublishBody() {
 }
 
 /**
- * A launcher task rendered as a plain row: clicking it asks the extension to
- * do something directly, with nothing to expand.
- * @param {{ id: string, label: string, hint: string, icon: string, tone: string }} task
+ * One row in the "Manage Access" task's owner list: their display label
+ * plus a remove button.
+ * @param {{ id: string, label: string }} owner
  */
-function LauncherRow(task) {
-  return button(
-    {
-      type: "button",
-      class: `choice tone-${task.tone}`,
-      onclick: () => vscode.postMessage({ type: LAUNCHER_TASKS[task.id] }),
-    },
-    span({ class: "choice-icon" }, Icon(task.icon)),
-    span(
-      { class: "choice-copy" },
-      strong(task.label),
-      span({ class: "choice-hint" }, task.hint),
+function OwnerRow(owner) {
+  return div(
+    { class: "owner-row" },
+    span({ class: "owner-label" }, owner.label),
+    button(
+      {
+        type: "button",
+        class: "secondary icon-btn-sm",
+        title: `Remove ${owner.label}`,
+        disabled: () => running.val,
+        onclick: () => vscode.postMessage({ type: "removeBookOwner", ownerId: owner.id, label: owner.label }),
+      },
+      Icon("trash-2"),
     ),
-    Icon("chevron-right", "choice-chevron"),
   );
 }
 
 /**
- * Full task list: wizard tasks expand in place, launcher tasks act
- * immediately. "Version Control" self-hides for a book with no git repo.
+ * The "Manage Access" task's body: the current owner list (each removable)
+ * plus a full-width email field and "Grant Access" button, stacked, to add
+ * a new co-author. Data arrives via the "bookAccess" message, requested
+ * when this task is opened (see toggleTask) and refreshed again after every
+ * grant/revoke.
+ */
+function ManageAccessBody() {
+  const emailInput = input({ type: "email", placeholder: "coauthor@example.com" });
+
+  function submitAdd() {
+    const email = emailInput.value.trim();
+    if (!email) {
+      return;
+    }
+    vscode.postMessage({ type: "addBookOwner", email });
+    emailInput.value = "";
+  }
+
+  return div(
+    { class: "task-body" },
+    p({ class: "error", hidden: () => !bookAccessError.val }, bookAccessError),
+    () => (bookOwners.val.length === 0
+      ? div({ class: "checklist" }, p({ class: "choice-hint" }, "No co-authors have publish access yet."))
+      : div({ class: "checklist" }, ...bookOwners.val.map((owner) => OwnerRow(owner)))),
+    div(
+      { class: "add-owner-row" },
+      emailInput,
+      button(
+        { type: "button", disabled: () => running.val, onclick: submitAdd },
+        Icon("plus"),
+        "Grant Access",
+      ),
+    ),
+  );
+}
+
+/**
+ * Full task list: every task expands in place. "Version Control" self-hides
+ * for a book with no git repo.
  */
 function TaskList() {
   return div(
@@ -509,7 +650,7 @@ function TaskList() {
       if (task.id === "preview") {
         return TaskDetails(task, PreviewPublishBody());
       }
-      return LAUNCHER_TASKS[task.id] ? LauncherRow(task) : undefined;
+      return TaskDetails(task, ManageAccessBody());
     }),
   );
 }
@@ -574,6 +715,9 @@ window.addEventListener("message", (event) => {
       break;
     case "previewTargets":
       applyPreviewTargets(message);
+      break;
+    case "bookAccess":
+      applyBookAccess(message);
       break;
     case "status":
       running.val = Boolean(message.running);

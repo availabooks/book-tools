@@ -87,12 +87,43 @@ section {
   min-width: 0;
 }
 
-.top select {
+.book-picker {
   width: 100%;
   max-width: 100%;
   margin: 0;
+  justify-content: flex-start;
+  gap: 0.5rem;
+  padding: 0.35rem 0.6rem;
+  background: var(--vscode-dropdown-background);
+  color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
+  border: 1px solid var(--vscode-dropdown-border, var(--pico-muted-border-color));
+  border-radius: var(--pico-border-radius);
+  cursor: pointer;
+  text-align: left;
+}
+
+.book-picker:hover:not(:disabled) {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.book-picker:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.book-picker-label {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.book-picker-chevron {
+  flex-shrink: 0;
+  opacity: 0.7;
+  width: 1rem;
+  height: 1rem;
 }
 
 .row-actions button {
@@ -137,8 +168,8 @@ section {
 }
 
 .task-body > button {
-  width: auto;
-  align-self: flex-start;
+  width: 100%;
+  align-self: stretch;
   margin: 0;
 }
 
@@ -165,37 +196,38 @@ section {
 .tasks {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
 }
 
 .task {
   border: none;
-  border-radius: var(--pico-border-radius);
+  border-radius: 0;
 }
 
-.task-summary,
-button.choice,
-button.choice:hover,
-button.choice:focus,
-button.choice:active {
+.task-summary {
   --pico-color: var(--vscode-foreground);
   --pico-background-color: transparent;
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  justify-content: flex-start;
+  gap: 0.6rem;
   width: 100%;
   height: auto;
   margin: 0;
-  padding: 0.6rem 0.7rem;
+  padding: 0.75rem 0.7rem;
   text-align: left;
   background: transparent;
   color: var(--vscode-foreground);
   border: none;
-  border-radius: var(--pico-border-radius);
-  box-shadow: inset 3px 0 0 var(--tone);
+  border-top: 1px solid var(--pico-muted-border-color);
+  border-radius: 0;
   cursor: pointer;
   list-style: none;
   transition: background 0.12s ease;
+}
+
+.task-summary strong {
+  font-size: 1.05em;
+  font-weight: 700;
 }
 
 .task-summary::-webkit-details-marker,
@@ -204,42 +236,21 @@ button.choice:active {
   content: "";
 }
 
-.task-summary:hover,
-button.choice:hover:not(:disabled),
-button.choice:focus {
+.task-summary:hover {
   background: var(--vscode-list-hoverBackground, transparent);
   color: var(--vscode-foreground);
 }
 
-.task[open] > .task-summary {
-  border-radius: var(--pico-border-radius) var(--pico-border-radius) 0 0;
-}
-
-.task[open] > .task-summary .choice-chevron {
-  transform: rotate(90deg);
-}
-
-.tone-download { --tone: var(--vscode-charts-blue, #3b82f6); }
-.tone-preview { --tone: var(--vscode-charts-green, #22c55e); }
-.tone-publish { --tone: var(--vscode-charts-orange, #f59e0b); }
-.tone-assessment { --tone: var(--vscode-charts-purple, #8b5cf6); }
-.tone-edit { --tone: var(--vscode-charts-yellow, #eab308); }
-.tone-version { --tone: var(--vscode-charts-red, #ef4444); }
-
-.choice-icon {
-  display: grid;
-  place-items: center;
-  width: 2.35rem;
-  height: 2.35rem;
-  border-radius: 0.7rem;
-  background: color-mix(in srgb, var(--tone) 22%, transparent);
-  color: var(--tone);
+.task-chevron {
   flex-shrink: 0;
+  opacity: 0.6;
+  width: 1.15rem;
+  height: 1.15rem;
+  transition: transform 0.15s ease;
 }
 
-.choice-icon .icon {
-  width: 1.2rem;
-  height: 1.2rem;
+.task[open] > .task-summary .task-chevron {
+  transform: rotate(90deg);
 }
 
 .choice-copy {
@@ -260,15 +271,6 @@ button.choice:focus {
   color: var(--vscode-descriptionForeground, var(--vscode-foreground));
   font-weight: 400;
   white-space: normal;
-}
-
-.choice-chevron {
-  margin-left: auto;
-  flex-shrink: 0;
-  opacity: 0.45;
-  width: 1.15rem;
-  height: 1.15rem;
-  transition: transform 0.15s ease;
 }
 
 .row-actions {
@@ -300,7 +302,7 @@ button.choice:focus {
   display: block;
   width: 100%;
   margin: 0;
-  padding: 0.28rem 0.4rem;
+  padding: 0.15rem 0.4rem;
   border: none;
   background: transparent;
   color: var(--vscode-foreground);
@@ -312,6 +314,102 @@ button.choice:focus {
 
 .checklist .file-row:hover {
   background: var(--vscode-list-hoverBackground);
+}
+
+.edit-body {
+  gap: 0;
+  padding: 0.1rem 0.5rem 0.4rem;
+}
+
+.sub-section {
+  border: none;
+}
+
+.sub-section-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.2rem 0.4rem 0.2rem 0.1rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.sub-section-summary::-webkit-details-marker,
+.sub-section-summary::marker {
+  display: none;
+  content: "";
+}
+
+.sub-section-summary:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.sub-section-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.sub-chevron {
+  opacity: 0.45;
+  width: 1rem;
+  height: 1rem;
+}
+
+.sub-section[open] > .sub-section-summary .sub-chevron {
+  transform: rotate(90deg);
+}
+
+.icon-btn-sm {
+  width: 1.7rem;
+  height: 1.7rem;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.sub-section-body {
+  padding: 0.05rem 0 0.15rem 1.5rem;
+}
+
+.sub-section-body .checklist {
+  gap: 0.02rem;
+}
+
+.owner-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.28rem 0.4rem;
+}
+
+.owner-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.owner-row button {
+  width: auto;
+  margin: 0;
+}
+
+.add-owner-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.add-owner-row input {
+  width: 100%;
+  margin: 0;
+}
+
+.add-owner-row button {
+  width: 100%;
+  margin: 0;
 }
 
 .btn-row {

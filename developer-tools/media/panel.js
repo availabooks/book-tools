@@ -2,14 +2,13 @@ import van from "./van.js";
 import { Icon } from "./icons.js";
 
 const vscode = acquireVsCodeApi();
-const { button, div, h2, header, label, p, pre, section, span } = van.tags;
+const { button, div, h2, header, label, p, section } = van.tags;
 
 const error = van.state("");
 const info = van.state("");
 const running = van.state(false);
-const statusText = van.state("Idle");
-const logText = van.state("");
 const refreshing = van.state(false);
+const systemTarget = van.state("dev");
 let refreshSpinTimer;
 
 /**
@@ -50,7 +49,8 @@ function ghostButton(text, onclick, opts = {}) {
 }
 
 /**
- * Reloads the api file list, spinning the refresh icon briefly as feedback.
+ * Reloads the resolved tools/system-files/ path, spinning the refresh icon
+ * briefly as feedback.
  */
 function refresh() {
   vscode.postMessage({ type: "refresh" });
@@ -73,15 +73,22 @@ function runBuild(target) {
 }
 
 /**
- * Sends a request to build+deploy tools/api/ to Cloudflare Pages.
+ * Sends a request to deploy tools/system-files/ to Cloudflare Pages.
  */
 function runDeploySystem() {
   vscode.postMessage({ type: "deploySystem" });
 }
 
 /**
+ * Sends a request to copy tools/system-files/dev/ over stable/.
+ */
+function runPromoteToStable() {
+  vscode.postMessage({ type: "promoteToStable" });
+}
+
+/**
  * Applies a state snapshot from the extension.
- * @param {{ error?: string, info: string, running?: boolean }} state
+ * @param {{ error?: string, info: string, running?: boolean, systemTarget?: string }} state
  */
 function applyState(state) {
   error.val = state.error || "";
@@ -89,35 +96,33 @@ function applyState(state) {
   if (typeof state.running === "boolean") {
     running.val = state.running;
   }
+  if (state.systemTarget) {
+    systemTarget.val = state.systemTarget;
+  }
 }
 
 /**
- * Appends text to the output pane, optionally replacing it first.
- * @param {string} text - Chunk to add.
- * @param {boolean} [clear] - When true, replace the log instead of appending.
+ * System-files deploy-target picker button. Clicking it asks the extension
+ * to show a native QuickPick (see handlePickSystemTarget in extension.js)
+ * rather than an in-webview <select>, matching the book picker pattern.
  */
-function appendLog(text, clear) {
-  logText.val = clear ? text : logText.val + text;
+function SystemTargetPicker() {
+  return () => ghostButton(
+    `Target: ${systemTarget.val}`,
+    () => vscode.postMessage({ type: "pickSystemTarget" }),
+    { disabled: () => running.val },
+  );
 }
 
 /**
  * Full tools panel: one screen, since there's only one task.
  */
 function App() {
-  const logEl = pre({ class: "log" }, logText);
-
-  van.derive(() => {
-    logText.val;
-    queueMicrotask(() => {
-      logEl.scrollTop = logEl.scrollHeight;
-    });
-  });
-
   return div(
     { class: "app" },
     header(
       { class: "top" },
-      label({ class: "book-label" }, Icon("code"), "tools/api/ in", info),
+      label({ class: "book-label" }, Icon("code"), "tools/system-files/ in", info),
       div(
         { class: "top-actions" },
         ghostButton("", refresh, {
@@ -151,35 +156,41 @@ function App() {
     ),
     section(
       { class: "card" },
-      h2("Deploy to Cloudflare"),
+      h2("Promote"),
       p(
         { class: "choice-hint" },
-        "Rebuilds every file in tools/api/ into dev/ (plain) and stable/ " +
-          "(obfuscated) and deploys both to the shared availabooks-system " +
-          "Pages project.",
+        "Copies tools/system-files/dev/ over stable/ — the explicit " +
+          "\"ship verified dev changes to everyone else\" step. Review the " +
+          "resulting diff in tools/ before deploying stable.",
       ),
       div(
         { class: "top-actions" },
+        ghostButton(
+          "Promote dev to Stable",
+          runPromoteToStable,
+          { icon: "file-up", disabled: () => running.val },
+        ),
+      ),
+    ),
+    section(
+      { class: "card" },
+      h2("Deploy to Cloudflare"),
+      p(
+        { class: "choice-hint" },
+        "Uploads tools/system-files/ (dev/ and stable/, as they currently " +
+          "sit on disk) — only the files that changed since the last " +
+          "deploy. Most books load stable/ — test changes against dev/ " +
+          "first, then Promote before deploying stable.",
+      ),
+      div(
+        { class: "top-actions" },
+        SystemTargetPicker(),
         ghostButton(
           "Deploy System Files",
           runDeploySystem,
           { icon: "upload", disabled: () => running.val },
         ),
       ),
-    ),
-    section(
-      {
-        class: "log-card",
-        hidden: () => !running.val && !logText.val,
-      },
-      div(
-        { class: "card-head" },
-        h2(Icon("terminal"), "Output"),
-        span({
-          class: () => (running.val ? "status running" : "status"),
-        }, statusText),
-      ),
-      logEl,
     ),
   );
 }
@@ -219,11 +230,7 @@ window.addEventListener("message", (event) => {
       applyState(message);
       mountApp();
       break;
-    case "log":
-      appendLog(message.text, message.clear);
-      break;
     case "status":
-      statusText.val = message.text;
       running.val = Boolean(message.running);
       break;
     default:

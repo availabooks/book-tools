@@ -76,7 +76,7 @@ function compress(h, block, t, isLast) {
 
 /**
  * BLAKE2b (RFC 7693), unkeyed. A port of the copy already living in
- * tools/api/assessment.js (which matches Python's hashlib.blake2b(data,
+ * tools/system-files/dev/assessment.js (which matches Python's hashlib.blake2b(data,
  * digest_size=outlenBytes)) — kept as its own module so both the browser-side
  * decryptor and this extension's encryptor derive identical key material from
  * an assessment id.

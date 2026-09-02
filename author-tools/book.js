@@ -81,21 +81,26 @@ function findBooks(workspaceFolderPaths) {
 }
 
 /**
- * The root directory a book's build outputs live under: the directory
- * containing the "books" folder (or, for a book opened as its own workspace
- * folder with no "books" wrapper, the book folder's own parent).
+ * The root directory a book's build outputs live under: "local" inside the
+ * directory containing the "books" folder (or, for a book opened as its own
+ * workspace folder with no "books" wrapper, "local" inside the book folder's
+ * own parent). Everything under here — manuscript/, draft/, and the dev/
+ * stable system-files junctions — is local build/preview output, gitignored
+ * as a whole rather than piece by piece.
  * @param {string} bookDir - Absolute path to a book folder.
  */
 function outputRootFor(bookDir) {
   const parent = path.dirname(bookDir);
-  return path.basename(parent) === "books" ? path.dirname(parent) : parent;
+  const root = path.basename(parent) === "books" ? path.dirname(parent) : parent;
+  return path.join(root, "local");
 }
 
 /**
  * Absolute path to a book's manuscript-branch build output:
- * <root>/manuscript/<bookName> — a sister of "books" and "draft", not nested
- * inside the book folder. This is the only output ever deployed to
- * Cloudflare Pages (see staticDeploy.js).
+ * <root>/local/manuscript/<bookName>, not nested inside the book folder.
+ * This is the only output ever deployed to Cloudflare Pages (see
+ * staticDeploy.js) — "local" here just means "gitignored build output", not
+ * "local-only": deploy reads from this same folder.
  * @param {string} bookDir - Absolute path to a book folder.
  */
 function manuscriptOutDirFor(bookDir) {
@@ -104,9 +109,9 @@ function manuscriptOutDirFor(bookDir) {
 
 /**
  * Absolute path to one author's draft-branch build output:
- * <root>/draft/<firstName-lastName>/<bookName> — a sister of "books" and
- * "manuscript", one folder per author holding all of that author's books.
- * Local preview only; never deployed. Takes the draft branch name directly
+ * <root>/local/draft/<firstName-lastName>/<bookName> — a sister of
+ * "manuscript" inside local/, one folder per author holding all of that
+ * author's books. Local preview only; never deployed. Takes the draft branch name directly
  * (e.g. "draft-gove-allen") rather than firstName/lastName — the folder
  * segment is just that branch name with its "draft-" prefix stripped, since
  * draftBranchNameFor (git.js) already slugs firstName/lastName the same way.
@@ -163,6 +168,27 @@ function listAssessments(bookDir) {
 }
 
 /**
+ * Filename/title pairs for every assessment in a book's assessments/ folder,
+ * sorted by filename — for a UI that lists assignments by their title rather
+ * than their opaque id-based filename. Falls back to the filename itself
+ * when a file can't be parsed or has no title, so a bad file still shows up
+ * rather than silently vanishing from the list.
+ * @param {string} bookDir - Absolute path to a book folder.
+ */
+function listAssessmentsWithTitles(bookDir) {
+  return listAssessments(bookDir).map((fileName) => {
+    let title;
+    try {
+      const data = JSON.parse(fs.readFileSync(path.join(bookDir, "assessments", fileName), "utf8"));
+      title = data.title;
+    } catch {
+      title = undefined;
+    }
+    return { fileName, title: title || fileName };
+  });
+}
+
+/**
  * Reads a book's config.json, or null if it cannot be parsed.
  * @param {string} bookDir - Absolute path to a book folder.
  */
@@ -187,10 +213,12 @@ function versionNames(config) {
 
 module.exports = {
   findBooks,
+  outputRootFor,
   manuscriptOutDirFor,
   draftOutDirForBranch,
   listChapters,
   listAssessments,
+  listAssessmentsWithTitles,
   readConfig,
   versionNames,
 };

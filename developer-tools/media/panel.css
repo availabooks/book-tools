@@ -142,20 +142,6 @@ button.spinning .icon {
   color: var(--vscode-errorForeground);
 }
 
-.card-head h2,
-.log-card h2 {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin: 0;
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  opacity: 0.8;
-  color: var(--vscode-foreground);
-}
-
 .task-card {
   display: flex;
   flex-direction: column;
@@ -190,21 +176,13 @@ button.spinning .icon {
   white-space: normal;
 }
 
-.card, .log-card {
+.card {
   background: var(--vscode-editor-background);
   border: 1px solid var(--pico-muted-border-color);
   border-radius: calc(var(--pico-border-radius) + 2px);
   padding: 0.85rem;
   box-shadow: var(--pico-card-box-shadow);
   color: var(--vscode-foreground);
-}
-
-.card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gap);
-  margin-bottom: 0.65rem;
 }
 
 .checklist {
@@ -264,36 +242,3 @@ button {
   width: 7rem;
 }
 
-.log-card {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 180px;
-}
-
-.log-card[hidden] {
-  display: none;
-}
-
-.log {
-  flex: 1;
-  margin: 0;
-  padding: 0.7rem 0.8rem;
-  overflow: auto;
-  background: var(--vscode-terminal-background, #111);
-  color: var(--vscode-terminal-foreground, var(--vscode-foreground));
-  font-family: var(--vscode-editor-font-family, var(--pico-font-family-monospace));
-  font-size: 12px;
-  white-space: pre-wrap;
-  word-break: break-word;
-  border-radius: var(--pico-border-radius);
-}
-
-.status {
-  font-size: 0.75rem;
-  opacity: 0.8;
-}
-
-.status.running {
-  color: var(--vscode-charts-yellow, #cca700);
-}

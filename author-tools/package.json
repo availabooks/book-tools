@@ -8,7 +8,9 @@
   "engines": {
     "vscode": "^1.80.0"
   },
-  "categories": ["Other"],
+  "categories": [
+    "Other"
+  ],
   "activationEvents": [
     "onStartupFinished"
   ],
@@ -70,7 +72,8 @@
   },
   "dependencies": {
     "cheerio": "^1.0.0",
+    "entities": "^5.0.0",
     "js-yaml": "^4.1.0",
-    "entities": "^5.0.0"
+    "quill": "^2.0.3"
   }
 }

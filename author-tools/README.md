@@ -1,7 +1,7 @@
 # Availabooks Author Tools (VS Code / Cursor)
 
 Native build/preview/deploy commands for Availabooks authors — no Python
-environment and no access to `tools/api/` required. Builds a book's chapters
+environment and no access to `tools/system-files/` required. Builds a book's chapters
 (and assessments, if any) into a static site and deploys it to the book's own
 Cloudflare Pages project. Does not shell out to Python or touch anything
 under `tools/`.

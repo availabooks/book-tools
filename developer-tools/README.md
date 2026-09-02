@@ -1,22 +1,32 @@
 # Availabooks Developer Tools (VS Code / Cursor)
 
-Native deploy tooling for `tools/api/` modules — no Python required. Builds
-every file in `tools/api/` into two copies (`dev/`, plain; `stable/`, `.js`
-files run through `javascript-obfuscator`) and deploys both to the shared
-`availabooks-system` Cloudflare Pages project, which every Cloudflare-hosted
-book's chapter pages load `system.js`/`css.css`/module scripts from at
-runtime.
+Native deploy tooling for `tools/system-files/` — no Python required.
+`tools/system-files/dev/` and `tools/system-files/stable/` are both real,
+git-tracked source (no build step between them and what ships); this
+extension deploys that folder as-is to the shared `availabooks-system`
+Cloudflare Pages project, which every Cloudflare-hosted book's chapter pages
+load `system.js`/`css.css`/module scripts from at runtime.
+
+Development happens in `dev/` and gets tested live against it (not just
+locally) before being explicitly promoted — copied over `stable/`, a real,
+reviewable diff — once verified. Most books load `stable/`; `dev/` exists so
+in-progress changes have somewhere real to be tested without touching what
+those books load. (`javascript-obfuscator` is a listed dependency for a
+possible future "obfuscate stable" step — not currently wired up, so `dev/`
+and `stable/` differ only in *what's been promoted*, not in how the code
+looks.)
 
 This is the developer-facing counterpart to `author-tools/`: where that
-extension deliberately can't reach `tools/api/`, this one is only about
-`tools/api/`.
+extension deliberately can't reach `tools/system-files/`, this one is only
+about `tools/system-files/`.
 
 ## Prerequisites
 
 - The Availabooks monorepo open as (or inside) your VS Code workspace — this
-  extension walks up from your workspace folder(s) looking for `tools/api/`.
-  Unlike `author-tools`, there's no single-book-folder mode: `tools/api/` is
-  shared across the whole repo, not book-specific.
+  extension walks up from your workspace folder(s) looking for
+  `tools/system-files/dev/`. Unlike `author-tools`, there's no
+  single-book-folder mode: `tools/system-files/` is shared across the whole
+  repo, not book-specific.
 - **[Wrangler](https://developers.cloudflare.com/workers/wrangler/)** must be
   installed and on your PATH (`npm install -g wrangler`) to use "Deploy
   System Files". Run `wrangler login` once in a real terminal before first
@@ -38,15 +48,20 @@ pick the generated `.vsix`. Fully reload the window afterward.
 
 Click the **Availabooks Dev** icon in the activity bar to open the panel:
 
-- **Deploy System Files** — rebuilds and redeploys all of `tools/api/` to
-  Cloudflare Pages (both `dev/` and `stable/` in one shot; no per-file or
-  per-version picker — it's always the whole directory).
+- **Promote dev to Stable** — copies `tools/system-files/dev/` over
+  `stable/` on disk. Doesn't deploy by itself; review the diff in `tools/`
+  (and commit it) before deploying stable.
+- **Deploy System Files** — uploads `tools/system-files/` to Cloudflare
+  Pages as it currently sits on disk (both `dev/` and `stable/` in one shot;
+  the target picker only controls which URL gets reported/opened
+  afterward).
 - **Build** — packages `author-tools/` or `developer-tools/` itself into a
   `.vsix` and installs it.
 
-Both are also available from the Command Palette (**Availabooks: Deploy
-System Files to Cloudflare Pages**, **Availabooks: Build Author/Developer
-Tools Extension (.vsix)**).
+All three are also available from the Command Palette (**Availabooks:
+Promote System Files (dev to stable)**, **Availabooks: Deploy System Files
+to Cloudflare Pages**, **Availabooks: Build Author/Developer Tools Extension
+(.vsix)**).
 
 ## Develop without installing
 

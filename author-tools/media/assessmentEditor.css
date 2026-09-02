@@ -230,54 +230,71 @@ label.inline input {
   white-space: pre;
 }
 
+/* Quill (media/quill.js + quill.snow.css) re-themed to match VS Code's
+   editor colors instead of its own light-mode default palette. */
+
 .rich-editor {
-  border: 1px solid var(--pico-form-element-border-color);
   border-radius: var(--pico-border-radius);
   overflow: hidden;
 }
 
-.rich-toolbar {
+.rich-editor .ql-toolbar.ql-snow {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.15rem;
   padding: 0.3rem;
   background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  border: 1px solid var(--pico-form-element-border-color);
   border-bottom: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius) var(--pico-border-radius) 0 0;
 }
 
-.rich-btn {
+.rich-editor .ql-snow.ql-toolbar button {
   width: 1.9rem;
   height: 1.9rem;
-  padding: 0;
-  margin: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: 1px solid transparent;
   border-radius: var(--pico-border-radius);
-  color: var(--vscode-foreground);
-  cursor: pointer;
 }
 
-.rich-btn:hover {
+.rich-editor .ql-snow.ql-toolbar button:hover,
+.rich-editor .ql-snow.ql-toolbar button:focus,
+.rich-editor .ql-snow.ql-toolbar button.ql-active {
   background: var(--vscode-list-hoverBackground);
-  border-color: var(--pico-muted-border-color);
 }
 
-.rich-content {
+.rich-editor .ql-snow .ql-stroke {
+  stroke: var(--vscode-foreground);
+}
+
+.rich-editor .ql-snow .ql-fill,
+.rich-editor .ql-snow .ql-stroke.ql-fill {
+  fill: var(--vscode-foreground);
+}
+
+.rich-editor .ql-container.ql-snow {
+  border: 1px solid var(--pico-form-element-border-color);
+  border-top: none;
+  border-radius: 0 0 var(--pico-border-radius) var(--pico-border-radius);
+  font-family: inherit;
+  font-size: var(--pico-font-size);
+}
+
+.rich-editor .ql-editor {
   min-height: 4.5rem;
   padding: 0.5rem 0.65rem;
   background: var(--pico-form-element-background-color);
   color: var(--pico-form-element-color);
-  font-size: var(--pico-font-size);
   line-height: 1.45;
-  outline: none;
-  overflow-y: auto;
 }
 
-.rich-content:empty::before {
-  content: attr(data-placeholder);
+.rich-editor .ql-editor.ql-blank::before {
+  left: 0.65rem;
+  right: 0.65rem;
   color: var(--pico-form-element-placeholder-color);
+  font-style: normal;
+}
+
+.rich-editor .ql-snow a {
+  color: var(--vscode-textLink-foreground, var(--pico-primary));
 }
 
 .task-card {
