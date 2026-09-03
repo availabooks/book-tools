@@ -56,8 +56,9 @@ function loadFragment(html) {
 }
 
 /**
- * staticSiteTemplate.html's marker for where a page's own chapter-module
- * <script> tags go, in its <head> — see insertChapterModuleScripts.
+ * template.html's (tools/system-files/<version>/template.html) marker for
+ * where a page's own chapter-module <script> tags go, in its <head> — see
+ * insertChapterModuleScripts.
  */
 const CHAPTER_MODULE_SCRIPTS_PLACEHOLDER = "<!--CHAPTER_MODULE_SCRIPTS-->";
 
@@ -83,27 +84,6 @@ function insertChapterModuleScripts(html, moduleNames, systemVersion, systemFile
 }
 
 /**
- * Chapter title text from its first H1, with pandoc's own -N section-number
- * prefix (a number and a space) stripped off.
- * @param {string} html - Generated chapter HTML.
- */
-function chapterDisplayTitle(html) {
-  const $ = loadFragment(html);
-  const h1Text = $("h1").first().text();
-  const firstSpace = h1Text.indexOf(" ");
-  return firstSpace === -1 ? "" : h1Text.slice(firstSpace + 1);
-}
-
-/**
- * Chapter display title from its first H1, e.g. "1. Becoming an Electrician".
- * @param {string} html - Generated chapter HTML.
- * @param {string} chapterBase - Chapter id without extension, e.g. '1'.
- */
-function getTitle(html, chapterBase) {
-  return `${chapterBase}. ${chapterDisplayTitle(html)}`;
-}
-
-/**
  * Prepends an `<h1>` with headingText as the first element of a chapter's
  * body content, e.g. "Lesson 1: Becoming an Electrician".
  * @param {string} html - Generated chapter HTML.
@@ -114,18 +94,6 @@ function prependChapterHeading(html, headingText) {
   const $heading = $("<h1></h1>").text(headingText);
   $.root().prepend($heading);
   return $.html();
-}
-
-/**
- * Chapter display title for the TOC (without the leading 'N. ' blog title prefix).
- * @param {string} html - Generated chapter HTML.
- * @param {string} chapterBase - Chapter id without extension.
- */
-function chapterTitleForToc(html, chapterBase) {
-  const fullTitle = getTitle(html, chapterBase);
-  const prefix = `${chapterBase}. `;
-  const stripped = fullTitle.startsWith(prefix) ? fullTitle.slice(prefix.length) : fullTitle;
-  return stripped.replace(/\s+/g, " ").trim();
 }
 
 /**
@@ -325,12 +293,9 @@ module.exports = {
   loadFragment,
   CHAPTER_MODULE_SCRIPTS_PLACEHOLDER,
   insertChapterModuleScripts,
-  getTitle,
-  chapterDisplayTitle,
   prependChapterHeading,
   getTitleSpanText,
   setTitleSpanText,
-  chapterTitleForToc,
   sectionsFromChapterHtml,
   makeAiConversation,
   runPreProcess,

@@ -11,16 +11,14 @@ const ACCOUNT_ID = "0bfdb544606ce71a8c67be03fabd48ee";
 /**
  * Deploys tools/system-files/ (both dev/ and stable/, as they currently sit
  * on disk — real, git-tracked source, no build step) to the shared
- * "availabooks-system" Cloudflare Pages project, straight to production.
- * `target` only picks which URL to report/offer to open afterward — a Pages
- * deploy is always a full snapshot of the whole directory, so every deploy
- * publishes both dev/ and stable/ as they currently are (see
+ * "availabooks-system" Cloudflare Pages project, straight to production. A
+ * Pages deploy is always a full snapshot of the whole directory, so every
+ * deploy publishes both dev/ and stable/ together (see
  * systemFilesPromote.js for the explicit dev → stable promotion step).
  * @param {string} repoRoot - Absolute path to the monorepo root.
- * @param {'dev'|'stable'} target - Which target's URL to report.
  * @param {(text: string) => void} log - Output sink for progress lines.
  */
-async function deploySystemFiles(repoRoot, target, log) {
+async function deploySystemFiles(repoRoot, log) {
   const outDir = path.join(repoRoot, "tools", "system-files");
 
   log(`\nEnsuring Cloudflare Pages project '${PROJECT_NAME}'...`);
@@ -28,18 +26,24 @@ async function deploySystemFiles(repoRoot, target, log) {
 
   log("\nDeploying (wrangler only uploads files that changed)...");
   const url = await deployToPages(outDir, PROJECT_NAME, log, ACCOUNT_ID);
-  const targetUrl = `${url.replace(/\/+$/, "")}/${target}/`;
-  log(`\nDeployed: ${targetUrl}`);
+  const base = url.replace(/\/+$/, "");
+  const devUrl = `${base}/dev/`;
+  const stableUrl = `${base}/stable/`;
+  log(`\nDeployed dev: ${devUrl}`);
+  log(`Deployed stable: ${stableUrl}`);
 
   const choice = await vscode.window.showInformationMessage(
-    `Deployed ${target}/ to '${PROJECT_NAME}'.`,
-    "Open",
+    `Deployed dev/ and stable/ to '${PROJECT_NAME}'.`,
+    "Open dev",
+    "Open stable",
   );
-  if (choice === "Open") {
-    vscode.env.openExternal(vscode.Uri.parse(targetUrl));
+  if (choice === "Open dev") {
+    vscode.env.openExternal(vscode.Uri.parse(devUrl));
+  } else if (choice === "Open stable") {
+    vscode.env.openExternal(vscode.Uri.parse(stableUrl));
   }
 
-  return targetUrl;
+  return { devUrl, stableUrl };
 }
 
 module.exports = {

@@ -8,7 +8,6 @@ const error = van.state("");
 const info = van.state("");
 const running = van.state(false);
 const refreshing = van.state(false);
-const systemTarget = van.state("dev");
 let refreshSpinTimer;
 
 /**
@@ -87,8 +86,22 @@ function runPromoteToStable() {
 }
 
 /**
+ * Sends a request to start the app/ Worker's local dev server.
+ */
+function runStartAppServer() {
+  vscode.postMessage({ type: "startAppServer" });
+}
+
+/**
+ * Sends a request to publish the app/ Worker to production.
+ */
+function runPublishApp() {
+  vscode.postMessage({ type: "publishApp" });
+}
+
+/**
  * Applies a state snapshot from the extension.
- * @param {{ error?: string, info: string, running?: boolean, systemTarget?: string }} state
+ * @param {{ error?: string, info: string, running?: boolean }} state
  */
 function applyState(state) {
   error.val = state.error || "";
@@ -96,22 +109,6 @@ function applyState(state) {
   if (typeof state.running === "boolean") {
     running.val = state.running;
   }
-  if (state.systemTarget) {
-    systemTarget.val = state.systemTarget;
-  }
-}
-
-/**
- * System-files deploy-target picker button. Clicking it asks the extension
- * to show a native QuickPick (see handlePickSystemTarget in extension.js)
- * rather than an in-webview <select>, matching the book picker pattern.
- */
-function SystemTargetPicker() {
-  return () => ghostButton(
-    `Target: ${systemTarget.val}`,
-    () => vscode.postMessage({ type: "pickSystemTarget" }),
-    { disabled: () => running.val },
-  );
 }
 
 /**
@@ -184,10 +181,30 @@ function App() {
       ),
       div(
         { class: "top-actions" },
-        SystemTargetPicker(),
         ghostButton(
           "Deploy System Files",
           runDeploySystem,
+          { icon: "upload", disabled: () => running.val },
+        ),
+      ),
+    ),
+    section(
+      { class: "card" },
+      h2("App"),
+      p(
+        { class: "choice-hint" },
+        "The app/ Worker (sign-in, courses, roster) at app.availabooks.com.",
+      ),
+      div(
+        { class: "top-actions" },
+        ghostButton(
+          "Start Local Server",
+          runStartAppServer,
+          { icon: "terminal" },
+        ),
+        ghostButton(
+          "Publish App",
+          runPublishApp,
           { icon: "upload", disabled: () => running.val },
         ),
       ),

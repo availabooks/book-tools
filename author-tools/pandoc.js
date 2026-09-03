@@ -65,7 +65,14 @@ async function resolvePandoc() {
  */
 async function convertMarkdownToHtml(markdownText, chapterNumber) {
   await resolvePandoc();
-  const numberOffset = chapterNumber - 1;
+  // Chapter markdown files never contain a real H1 (prependChapterHeading
+  // adds it separately, after this runs), so pandoc has no level-1 heading
+  // to increment past the offset — the offset itself is what shows up as
+  // the parent number on the chapter's H2s. So this must equal
+  // chapterNumber directly, not chapterNumber - 1 (verified against the
+  // pandoc CLI: --number-offset=4 on H2-only markdown numbers sections
+  // "4.1", not "5.1").
+  const numberOffset = chapterNumber;
   const args = [
     "--from=markdown-smart",
     "--to=html",

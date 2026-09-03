@@ -4,8 +4,6 @@ const path = require("path");
 const { listChapters, versionNames, outputRootFor } = require("./book");
 const { localChapterHtml, chapterModules } = require("./markdown");
 const {
-  getTitle,
-  chapterDisplayTitle,
   prependChapterHeading,
   insertChapterModuleScripts,
   splitAroundPost,
@@ -17,12 +15,10 @@ const {
   chapterNumberFromFilename,
   rewriteBookLinks,
 } = require("./html");
-const { buildChaptersFromLocal, buildTocHtml, buildBookFeedJs } = require("./toc");
+const { buildTocHtml, buildBookJson } = require("./toc");
 const { buildAssessmentFiles } = require("./staticAssessments");
 
-const TEMPLATE_PATH = path.join(__dirname, "staticSiteTemplate.html");
-
-// Matches staticSiteTemplate.html's <head> comment: production's own origin
+// Matches template.html's <head> comment: production's own origin
 // proxies /dev/* and /stable/* here so a plain root-relative
 // <script src="/<systemVersion>/..."> tag resolves to the shared system
 // files without a per-book rebuild whenever they change.
@@ -87,11 +83,39 @@ function systemFilesBaseFor(bookDir, systemVersion, log) {
 }
 
 /**
+ * Loads the canonical page template — a system file
+ * (tools/system-files/<systemVersion>/template.html), not something checked
+ * into author-tools, so editing it and promoting/redeploying system files
+ * (see systemFilesPromote.js/systemDeploy.js) updates every book's next
+ * build without an author-tools release. Read straight off disk when this
+ * machine can see system-files locally (same check systemFilesBaseFor
+ * already made for this build), otherwise fetched from the same
+ * systemFilesBase/systemVersion an author without the private
+ * tools/system-files codebase already gets their system.js/css.css from.
+ * @param {string} bookDir - Absolute path to the book folder.
+ * @param {string} systemVersion - "dev" or "stable", see systemVersionFor.
+ * @param {string} systemFilesBase - "" or the production origin, see systemFilesBaseFor.
+ * @param {(text: string) => void} log - Output sink for progress lines.
+ */
+async function loadTemplateHtml(bookDir, systemVersion, systemFilesBase, log) {
+  if (systemFilesAvailableLocally(bookDir, systemVersion)) {
+    return fs.readFileSync(path.join(outputRootFor(bookDir), systemVersion, "template.html"), "utf8");
+  }
+  const url = `${systemFilesBase}/${systemVersion}/template.html`;
+  log(`  Fetching page template from ${url}...`);
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch page template from ${url}: ${response.status} ${response.statusText}`);
+  }
+  return response.text();
+}
+
+/**
  * Writes outDir's _redirects file: a Cloudflare Pages same-origin proxy
  * rewrite (status 200, not a redirect) so /<systemVersion>/* resolves to the
  * shared availabooks-system Pages project. Written once at the deployed
  * root, since a versioned book's outDir/<versionName>/ subfolders are all
- * part of the same Cloudflare Pages deployment (see buildVersionedStaticSite).
+ * part of the same Cloudflare Pages deployment (see buildStaticSite).
  * @param {string} outDir - Absolute path to the site being built.
  * @param {string} systemVersion - "dev" or "stable", see systemVersionFor.
  */
@@ -106,8 +130,8 @@ function writeSystemRedirects(outDir, systemVersion) {
 /**
  * Splices bodyHtml into templateHtml's post-body div and sets its title
  * span, the same way preview.js splices a chapter into a downloaded Blogger
- * mirror page — except templateHtml here is the checked-in canonical
- * template (see staticSiteTemplate.html), not a page fetched from Blogger.
+ * mirror page — except templateHtml here is the canonical template (see
+ * loadTemplateHtml), not a page fetched from Blogger.
  * @param {string} templateHtml - Canonical page template.
  * @param {string} bodyHtml - Replacement content for the post-body div.
  * @param {string} title - Text for the page's id='title' span.
@@ -115,7 +139,7 @@ function writeSystemRedirects(outDir, systemVersion) {
 function splicePage(templateHtml, bodyHtml, title) {
   const split = splitAroundPost(templateHtml);
   if (!split) {
-    throw new Error("Could not find the post-body div in staticSiteTemplate.html.");
+    throw new Error("Could not find the post-body div in the page template (template.html).");
   }
   const spliced = joinAroundPost(split.before, replacePostBodyContent(split.content, bodyHtml), split.after);
   return setTitleSpanText(spliced, title);
@@ -125,7 +149,7 @@ function splicePage(templateHtml, bodyHtml, title) {
  * Builds one chapter's full static page.
  * @param {string} templateHtml - Canonical page template.
  * @param {string} chapterHtml - Chapter HTML (from localChapterHtml).
- * @param {string} title - Chapter title (from html.js's getTitle).
+ * @param {string} title - Chapter title (config.json's chapter.title).
  */
 function chapterPageHtml(templateHtml, chapterHtml, title) {
   return splicePage(templateHtml, chapterHtml, title);
@@ -139,79 +163,6 @@ function chapterPageHtml(templateHtml, chapterHtml, title) {
  */
 function tocPageHtml(templateHtml, tocHtml, title) {
   return splicePage(templateHtml, tocHtml, title);
-}
-
-/**
- * Builds a book's full static site (chapter pages, index.html, book.js,
- * assessments/*.json) into outDir, ready to deploy
- * as-is to Cloudflare Pages. Reuses the same
- * markdown->HTML conversion the Blogger publish path uses (localChapterHtml,
- * buildChaptersFromLocal, buildTocHtml) so generated output matches what a
- * Blogger publish would produce, just wrapped in staticSiteTemplate.html
- * instead of spliced into a page downloaded from Blogger.
- *
- * Delegates to buildVersionedStaticSite when config.json declares a
- * "versions" object — see that function for the versioned layout.
- * @param {string} bookDir - Absolute path to the book folder.
- * @param {object} config - Parsed config.json.
- * @param {string} outDir - Absolute path to write the built site into.
- * @param {(text: string) => void} log - Output sink for progress lines.
- * @param {string[]} [chapterBases] - Chapter ids to (re)build, e.g. from a
- *   picker selection. Defaults to every chapter in the book. index.html/book.js
- *   are always rebuilt from the full chapter list regardless, since they
- *   describe the whole book and are cheap (no network calls) to regenerate.
- */
-async function buildStaticSite(bookDir, config, outDir, log, chapterBases) {
-  if (versionNames(config).length > 0) {
-    return buildVersionedStaticSite(bookDir, config, outDir, log, chapterBases);
-  }
-
-  const systemVersion = systemVersionFor(config);
-  const systemFilesBase = systemFilesBaseFor(bookDir, systemVersion, log);
-  const rawTemplate = fs.readFileSync(TEMPLATE_PATH, "utf8");
-  const templateHtml = rawTemplate
-    .replace("{{BOOK_TITLE}}", config.title || "Availabooks")
-    .replaceAll("{{SYSTEM_VERSION}}", systemVersion)
-    .replaceAll("{{SYSTEM_FILES_BASE}}", systemFilesBase);
-  fs.mkdirSync(outDir, { recursive: true });
-
-  const chapterLabel = config.chapterLabel || "Chapter";
-  const basesToBuild = chapterBases || listChapters(bookDir);
-  for (const base of basesToBuild) {
-    const rawHtml = await localChapterHtml(bookDir, base);
-    const title = getTitle(rawHtml, base);
-    const heading = `${chapterLabel} ${base}: ${chapterDisplayTitle(rawHtml)}`;
-    const html = prependChapterHeading(rawHtml, heading);
-    const page = insertChapterModuleScripts(
-      chapterPageHtml(templateHtml, html, title),
-      chapterModules(bookDir, base),
-      systemVersion,
-      systemFilesBase,
-    );
-    fs.writeFileSync(path.join(outDir, `${base}.html`), page, "utf8");
-    log(`  Wrote ${base}.html`);
-  }
-
-  const chapters = await buildChaptersFromLocal(bookDir, config);
-  const tocHtml = buildTocHtml(config, chapters);
-  const tocPage = tocPageHtml(templateHtml, tocHtml, config.title || "Table of Contents");
-  // Also serves as the site root — visiting the bare domain shows the TOC.
-  fs.writeFileSync(
-    path.join(outDir, "index.html"),
-    insertChapterModuleScripts(tocPage, [], systemVersion, systemFilesBase),
-    "utf8",
-  );
-  log("  Wrote index.html");
-
-  fs.writeFileSync(path.join(outDir, "book.js"), buildBookFeedJs(config, chapters), "utf8");
-  log("  Wrote book.js");
-
-  writeSystemRedirects(outDir, systemVersion);
-  log("  Wrote _redirects");
-
-  const { fileCount: assessmentCount } = await buildAssessmentFiles(bookDir, outDir, log);
-
-  return { chapterCount: basesToBuild.length, assessmentCount, outDir };
 }
 
 /**
@@ -234,7 +185,7 @@ function sourceBaseForChapterId(bookDir, chapterId) {
 /**
  * Builds one version's static site into versionOutDir: its chapter pages (at
  * the filenames config.json declares for this version, not the source
- * chapter's own base name), index.html, book.js, and
+ * chapter's own base name), index.html, book.json, and
  * assessments/*.json. Chapter HTML is post-processed for this version: divs
  * belonging to a sibling version are stripped (removeDivsWithAnyClass), and
  * class="book-link" anchors are rewritten to point at this version's chapter
@@ -268,9 +219,10 @@ async function buildOneVersion(
   fs.mkdirSync(versionOutDir, { recursive: true });
 
   const built = [];
-  for (const [index, chapter] of versionChapters.entries()) {
+  for (const chapter of versionChapters) {
     const base = sourceBaseForChapterId(bookDir, chapter.id);
-    const rawHtml = await localChapterHtml(bookDir, base, index + 1);
+    const chapterNumber = Number(chapterNumberFromFilename(chapter.filename));
+    const rawHtml = await localChapterHtml(bookDir, base, chapterNumber);
     const stripped = removeDivsWithAnyClass(rawHtml, otherVersionNames);
     const linked = rewriteBookLinks(stripped, chapterLabel, versionChapters);
     const heading = `${chapterLabel} ${chapterNumberFromFilename(chapter.filename)}: ${chapter.title}`;
@@ -301,7 +253,7 @@ async function buildOneVersion(
     text: chapter.title,
     sections: sectionsFromChapterHtml(html),
   }));
-  const tocHtml = buildTocHtml(config, tocChapters);
+  const tocHtml = buildTocHtml(config, tocChapters, log);
   const tocPage = tocPageHtml(templateHtml, tocHtml, config.title || "Table of Contents");
   fs.writeFileSync(
     path.join(versionOutDir, "index.html"),
@@ -310,8 +262,8 @@ async function buildOneVersion(
   );
   log(`  Wrote ${logPrefix}index.html`);
 
-  fs.writeFileSync(path.join(versionOutDir, "book.js"), buildBookFeedJs(config, tocChapters), "utf8");
-  log(`  Wrote ${logPrefix}book.js`);
+  fs.writeFileSync(path.join(versionOutDir, "book.json"), buildBookJson(config, tocChapters), "utf8");
+  log(`  Wrote ${logPrefix}book.json`);
 
   const { fileCount: assessmentCount } = await buildAssessmentFiles(bookDir, versionOutDir, log);
 
@@ -319,8 +271,10 @@ async function buildOneVersion(
 }
 
 /**
- * Builds every version config.json declares into outDir. With exactly one
- * version, it's written flat into outDir (published at the book's bare
+ * Builds a book's full static site (chapter pages, index.html, book.json,
+ * assessments/*.json) into outDir, ready to deploy as-is to Cloudflare
+ * Pages. Every book declares config.json's "versions" object; with exactly
+ * one version, it's written flat into outDir (published at the book's bare
  * appSlug); with more than one, each version gets its own outDir/<versionName>
  * subfolder (published at appSlug/<versionName>) plus a simple version-chooser
  * index.html at outDir's root, since deploying outDir as-is otherwise leaves
@@ -332,10 +286,10 @@ async function buildOneVersion(
  * @param {string[]} [chapterBases] - Source chapter bases to (re)build, from a
  *   picker selection. Applies across every version being built.
  */
-async function buildVersionedStaticSite(bookDir, config, outDir, log, chapterBases) {
+async function buildStaticSite(bookDir, config, outDir, log, chapterBases) {
   const systemVersion = systemVersionFor(config);
   const systemFilesBase = systemFilesBaseFor(bookDir, systemVersion, log);
-  const rawTemplate = fs.readFileSync(TEMPLATE_PATH, "utf8");
+  const rawTemplate = await loadTemplateHtml(bookDir, systemVersion, systemFilesBase, log);
   const templateHtml = rawTemplate
     .replace("{{BOOK_TITLE}}", config.title || "Availabooks")
     .replaceAll("{{SYSTEM_VERSION}}", systemVersion)

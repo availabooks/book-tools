@@ -5,6 +5,7 @@ const { findRepoRoot } = require("./repo");
 const { buildExtensionVsix } = require("./build");
 const { deploySystemFiles } = require("./systemDeploy");
 const { promoteDevToStable } = require("./systemFilesPromote");
+const { startAppServer, publishApp } = require("./appTools");
 const sharedOutput = require("./outputChannel");
 
 /**
@@ -85,32 +86,40 @@ async function runBuildCommand(target) {
 }
 
 /**
- * Options for the "dev" vs "stable" system-files deploy target, shared by
- * the Command Palette QuickPick and the sidebar's picker.
- */
-const SYSTEM_TARGET_ITEMS = [
-  { label: "dev", description: "Test new tools/system-files/dev/ changes here first" },
-  { label: "stable", description: "What most books load — promote dev here once it's verified" },
-];
-
-/**
  * Command Palette flow for deploying tools/system-files/ to Cloudflare
- * Pages: asks which target ("dev" or "stable") to report the URL for, then
- * deploys (every deploy publishes both dev/ and stable/ as they currently
- * sit on disk).
+ * Pages: every deploy publishes both dev/ and stable/ as they currently sit
+ * on disk (a Pages deploy is always a full snapshot of the directory).
  */
 async function runDeploySystemFilesCommand() {
-  const picked = await vscode.window.showQuickPick(SYSTEM_TARGET_ITEMS, {
-    title: "Deploy system files to which target?",
-  });
-  if (!picked) {
-    return;
-  }
-  const target = picked.label;
   await withRepoRoot(async (repoRoot) => {
-    await runWithProgress(`Deploying system files (${target})…`, async () => {
-      log(`$ deploy system files (${target}) (in ${repoRoot})\n`);
-      await deploySystemFiles(repoRoot, target, log);
+    await runWithProgress("Deploying system files…", async () => {
+      log(`$ deploy system files (in ${repoRoot})\n`);
+      await deploySystemFiles(repoRoot, log);
+      log("\nDone.");
+    });
+  });
+}
+
+/**
+ * Command Palette flow for starting the app/ Worker's local dev server in a
+ * dedicated terminal. Opening a terminal is immediate — unlike the other
+ * commands, there's no finite task to await or log progress for.
+ */
+async function runStartAppServerCommand() {
+  await withRepoRoot(async (repoRoot) => {
+    startAppServer(repoRoot);
+  });
+}
+
+/**
+ * Command Palette flow for publishing the app/ Worker (`npm run deploy`)
+ * straight to production at app.availabooks.com.
+ */
+async function runPublishAppCommand() {
+  await withRepoRoot(async (repoRoot) => {
+    await runWithProgress("Publishing app…", async () => {
+      log(`$ publish app (in ${repoRoot})\n`);
+      await publishApp(repoRoot, log);
       log("\nDone.");
     });
   });
@@ -128,7 +137,6 @@ class DeveloperToolsController {
     this.webviews = new Set();
     this.webviewListeners = new Map();
     this.running = false;
-    this.systemTarget = "dev";
   }
 
   /**
@@ -231,14 +239,12 @@ class DeveloperToolsController {
         error: "Open the Availabooks monorepo (containing tools/system-files/) to use Availabooks Developer Tools.",
         info: "",
         running: this.running,
-        systemTarget: this.systemTarget,
       };
     }
     return {
       error: undefined,
       info: path.join(repoRoot, "tools", "system-files"),
       running: this.running,
-      systemTarget: this.systemTarget,
     };
   }
 
@@ -262,35 +268,21 @@ class DeveloperToolsController {
       case "build":
         this.runBuild(message.target);
         break;
-      case "pickSystemTarget":
-        this.handlePickSystemTarget();
-        break;
       case "deploySystem":
         this.runDeploySystemFiles();
         break;
       case "promoteToStable":
         this.runPromoteToStable();
         break;
+      case "startAppServer":
+        this.runStartAppServer();
+        break;
+      case "publishApp":
+        this.runPublishApp();
+        break;
       default:
         break;
     }
-  }
-
-  /**
-   * Shows a native QuickPick to choose the "dev" or "stable" system-files
-   * deploy target — matches Author Tools' book picker (see handlePickBook
-   * there): a real VS Code QuickPick rather than an in-webview <select>.
-   */
-  async handlePickSystemTarget() {
-    const picked = await vscode.window.showQuickPick(SYSTEM_TARGET_ITEMS, {
-      title: "Deploy system files to which target?",
-      placeHolder: this.systemTarget,
-    });
-    if (!picked) {
-      return;
-    }
-    this.systemTarget = picked.label;
-    this.pushState();
   }
 
   /**
@@ -325,16 +317,15 @@ class DeveloperToolsController {
       return;
     }
 
-    const target = this.systemTarget;
-    this.runExclusive(`Deploying system files (${target}) to Cloudflare Pages`, () =>
-      deploySystemFiles(repoRoot, target, (text) => this.log(text)));
+    this.runExclusive("Deploying system files to Cloudflare Pages", () =>
+      deploySystemFiles(repoRoot, (text) => this.log(text)));
   }
 
   /**
    * Copies tools/system-files/dev/ over tools/system-files/stable/ — the
    * explicit "ship verified dev changes to everyone else" action. Doesn't
-   * deploy by itself; run "Deploy System Files" afterward (target: stable)
-   * to publish the promoted files.
+   * deploy by itself; run "Deploy System Files" afterward to publish the
+   * promoted files.
    */
   runPromoteToStable() {
     const repoRoot = findRepoRoot(workspaceFolderPaths());
@@ -349,6 +340,38 @@ class DeveloperToolsController {
       const { fileCount } = promoteDevToStable(repoRoot, (text) => this.log(text));
       this.log(`\nPromoted ${fileCount} file(s) from dev/ to stable/. Review the diff in tools/, then deploy stable.`);
     });
+  }
+
+  /**
+   * Opens (or reveals) a terminal running the app/ Worker's local dev
+   * server. Doesn't go through runExclusive — opening a terminal is
+   * immediate, not a task to guard/await.
+   */
+  runStartAppServer() {
+    const repoRoot = findRepoRoot(workspaceFolderPaths());
+    if (!repoRoot) {
+      vscode.window.showErrorMessage(
+        "Open the Availabooks monorepo (containing tools/system-files/) to use Availabooks Developer Tools.",
+      );
+      return;
+    }
+
+    startAppServer(repoRoot);
+  }
+
+  /**
+   * Publishes the app/ Worker (`npm run deploy`) straight to production.
+   */
+  runPublishApp() {
+    const repoRoot = findRepoRoot(workspaceFolderPaths());
+    if (!repoRoot) {
+      vscode.window.showErrorMessage(
+        "Open the Availabooks monorepo (containing tools/system-files/) to use Availabooks Developer Tools.",
+      );
+      return;
+    }
+
+    this.runExclusive("Publishing app", () => publishApp(repoRoot, (text) => this.log(text)));
   }
 }
 
@@ -516,6 +539,8 @@ function activate(context) {
           log(`\nPromoted ${fileCount} file(s) from dev/ to stable/. Review the diff in tools/, then deploy stable.`);
         });
       })),
+    vscode.commands.registerCommand("developerTools.startAppServer", () => runStartAppServerCommand()),
+    vscode.commands.registerCommand("developerTools.publishApp", () => runPublishAppCommand()),
   );
 }
 

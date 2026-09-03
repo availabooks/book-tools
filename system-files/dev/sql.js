@@ -246,11 +246,14 @@ async function restoreCurrentSubmission(){
     return
   }
 
+  // Use system.js's courseFetch (not a raw sessionStorage.getItem read) so a
+  // tab with no course selected omits X-Course-Id entirely instead of
+  // sending the literal string "null" - that string passes the server's
+  // course-id format check and gets looked up as a real (nonexistent)
+  // course, which the enrollment check then rejects as a 403.
   const options = {
-    credentials: "include",
     headers: {
       Accept: "application/json",
-      "X-Course-Id": sessionStorage.getItem("availabooks-course-id"),
     },
   }
 
@@ -258,7 +261,7 @@ async function restoreCurrentSubmission(){
   try{
     const url = `https://app.availabooks.com/api/submissions/current?assessmentId=${encodeURIComponent(globals.assessment.id)}`
     console.log("restoreCurrentSubmission - fetching current submission:", url)
-    const response = await fetch(url, options)
+    const response = await courseFetch(url, options)
     if(!response.ok){ throw new Error(`HTTP error! Status: ${response.status}`) }
     current = await response.json()
   }catch(e){

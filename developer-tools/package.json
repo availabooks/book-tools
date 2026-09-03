@@ -1,7 +1,7 @@
 {
   "name": "availabooks-developer-tools",
   "displayName": "Availabooks Developer Tools",
-  "description": "Deploy tools/system-files/ modules to Cloudflare Pages, and promote dev to stable",
+  "description": "Deploy tools/system-files/ modules to Cloudflare Pages, promote dev to stable, and run/publish the app/ Worker",
   "version": "0.0.1",
   "publisher": "availabooks",
   "private": true,
@@ -49,6 +49,14 @@
       {
         "command": "developerTools.promoteToStable",
         "title": "Availabooks: Promote System Files (dev to stable)"
+      },
+      {
+        "command": "developerTools.startAppServer",
+        "title": "Availabooks: Start Local Server (App)"
+      },
+      {
+        "command": "developerTools.publishApp",
+        "title": "Availabooks: Publish App"
       }
     ]
   },

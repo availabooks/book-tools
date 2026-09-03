@@ -30,7 +30,7 @@ function getPreProcessArgs(fileContents) {
  * processDocument, minus its "import" module divs — the static-site build
  * now reads those straight from frontmatter (see chapterModules) and turns
  * them into <script> tags in the page's <head> instead of markers for a
- * runtime loader to find (see staticSiteTemplate.html).
+ * runtime loader to find (see tools/system-files/<version>/template.html).
  * @param {string} fileContents - Full markdown file contents.
  * @param {string} chapterBase - Chapter id without extension, e.g. '1'.
  * @param {number} [chapterNumber] - Numeric heading offset for pandoc's -N
@@ -66,21 +66,6 @@ function chapterModules(bookDir, chapterBase) {
 }
 
 /**
- * Converts a local markdown chapter to HTML without AI-conversation
- * preprocessing. Used where only the title/headings matter (TOC generation).
- * @param {string} bookDir - Absolute path to the book folder.
- * @param {string} chapterBase - Chapter id without extension, e.g. '1'.
- * @param {number} [chapterNumber] - See processDocument.
- */
-async function localChapterSourceHtml(bookDir, chapterBase, chapterNumber) {
-  const fileContents = fs.readFileSync(
-    path.join(bookDir, "chapters", `${chapterBase}.md`),
-    "utf8",
-  );
-  return processDocument(fileContents, chapterBase, chapterNumber);
-}
-
-/**
  * Converts a local markdown chapter to HTML the same way a published post
  * would render, including the ai-conversation preprocessing pass. Pure (no
  * vscode dependency) so it's usable from both the vscode-aware publish path
@@ -90,13 +75,16 @@ async function localChapterSourceHtml(bookDir, chapterBase, chapterNumber) {
  * @param {number} [chapterNumber] - See processDocument.
  */
 async function localChapterHtml(bookDir, chapterBase, chapterNumber) {
-  return runPreProcess(await localChapterSourceHtml(bookDir, chapterBase, chapterNumber));
+  const fileContents = fs.readFileSync(
+    path.join(bookDir, "chapters", `${chapterBase}.md`),
+    "utf8",
+  );
+  return runPreProcess(await processDocument(fileContents, chapterBase, chapterNumber));
 }
 
 module.exports = {
   getPreProcessArgs,
   processDocument,
   chapterModules,
-  localChapterSourceHtml,
   localChapterHtml,
 };

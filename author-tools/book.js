@@ -147,6 +147,42 @@ function listChapters(bookDir) {
 }
 
 /**
+ * The display title config.json declares for a chapter file base, or
+ * undefined if no declared version's chapter list mentions it. Matched the
+ * same way staticSite.js's sourceBaseForChapterId matches in the opposite
+ * direction: a version chapter's id must equal the base, or the base must
+ * end with it (source files keep their own numeric-prefixed names, e.g.
+ * "01-welcome", while config.json declares the chapter by its bare id,
+ * "welcome"). Checks every declared version in order, so a chapter shared
+ * across versions only needs a title in one of them.
+ * @param {object} config - Parsed config.json.
+ * @param {string} base - A chapter file base, from listChapters.
+ */
+function chapterTitleForBase(config, base) {
+  for (const name of versionNames(config)) {
+    const chapters = config.versions[name].chapters || [];
+    const match = chapters.find((chapter) => chapter.id === base || base.endsWith(chapter.id));
+    if (match) {
+      return match.title;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Chapter base/title pairs for a book's chapters/ folder — for a UI that
+ * lists chapters by their declared name rather than their raw markdown
+ * filename. Falls back to the base itself for a book with no "versions" in
+ * config.json (or a chapter no version mentions), the same way
+ * listAssessmentsWithTitles falls back to the filename.
+ * @param {string} bookDir - Absolute path to a book folder.
+ * @param {object} config - Parsed config.json.
+ */
+function listChaptersWithTitles(bookDir, config) {
+  return listChapters(bookDir).map((base) => ({ base, title: chapterTitleForBase(config, base) || base }));
+}
+
+/**
  * Filenames directly inside a book's assessments/ folder, sorted.
  * @param {string} bookDir - Absolute path to a book folder.
  */
@@ -217,6 +253,7 @@ module.exports = {
   manuscriptOutDirFor,
   draftOutDirForBranch,
   listChapters,
+  listChaptersWithTitles,
   listAssessments,
   listAssessmentsWithTitles,
   readConfig,

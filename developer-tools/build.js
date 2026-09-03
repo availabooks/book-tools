@@ -72,5 +72,6 @@ async function buildExtensionVsix(repoRoot, target, log) {
 }
 
 module.exports = {
+  runCommand,
   buildExtensionVsix,
 };

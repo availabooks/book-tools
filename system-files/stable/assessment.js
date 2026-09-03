@@ -73,15 +73,18 @@ async function loadUserSubmissions(){
   if(!globals.user || !globals.user.id){ return }
 
   console.log("getting assessment submission for user")
+  // Use system.js's courseFetch (not a raw sessionStorage.getItem read) so a
+  // tab with no course selected omits X-Course-Id entirely instead of
+  // sending the literal string "null" - that string passes the server's
+  // course-id format check and gets looked up as a real (nonexistent)
+  // course, which the enrollment check then rejects as a 403.
   const options={
     method: "GET",
-    credentials: "include",
     headers: {
       Accept: "application/json",
-      "X-Course-Id": sessionStorage.getItem("availabooks-course-id"),
     },
   }
-  fetch('https://app.availabooks.com/api/submissions', options)
+  courseFetch('https://app.availabooks.com/api/submissions', options)
     .then(response => {
       if (!response.ok) {
         throw new Error(`HTTP error! Status: ${response.status}`);
@@ -169,13 +172,11 @@ function submissionRow(sub){
     body.textContent = "getting submission detail"
 
     const options={
-      credentials: "include",
       headers: {
         Accept: "application/json",
-        "X-Course-Id": sessionStorage.getItem("availabooks-course-id"),
       },
     }
-    fetch(`https://app.availabooks.com/api/submissions/item?key=${encodeURIComponent(sub.key)}`, options)
+    courseFetch(`https://app.availabooks.com/api/submissions/item?key=${encodeURIComponent(sub.key)}`, options)
       .then(response => {
         if (!response.ok) {
           throw new Error(`HTTP error! Status: ${response.status}`);

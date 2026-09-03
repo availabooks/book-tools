@@ -308,10 +308,10 @@ function getAssessment(){
 
 }
 
-function initialize(bookInfoFeed) {
-    console.log("this is the book info feed======>", bookInfoFeed)
-    globals.systemVersion=document.getElementById("cssScript").src.split("/")[7]
-    globals.bookInfo = JSON.parse(bookInfoFeed.feed.entry[0].content.$t)
+function initialize(bookInfo) {
+    console.log("this is the book info======>", bookInfo)
+    globals.systemVersion=window.SYSTEM_VERSION
+    globals.bookInfo = bookInfo
     console.log("globals.bookInfo", globals.bookInfo)
     getAssessment()
     void initAuthSync().then(() => {
@@ -650,11 +650,11 @@ function buildMenu() {
     `]
 
     for (const chapter of globals.bookInfo.chapters) {
-        if (chapter.sections) {
-            let chapterNumber = window.location.pathname.split("/").pop().split(".")[0]
-            if (chapterNumber === chapter.id) {
+        if (chapter.sections && chapter.sections.length > 0) {
+            let currentFile = window.location.pathname.split("/").pop()
+            if (currentFile === chapter.href) {
                 html.push("<details open>")
-                globals.bookInfo.currentChapter = chapterNumber
+                globals.bookInfo.currentChapter = chapter.id
             } else {
                 html.push("<details>")
             }
@@ -665,7 +665,7 @@ function buildMenu() {
             if (chapter.label) {
                 label = chapter.label + ": "
             }
-            html.push(`<div>${label}<a href="${chapter.id}.html">${chapter.text}</a></div>`)
+            html.push(`<div>${label}<a href="${chapter.href}">${chapter.text}</a></div>`)
         }
         window.lastChapterId = parseInt(chapter.id)
     }
@@ -1435,8 +1435,14 @@ function getChaptSections(obj, html) {
         label = obj.label + ": "
     }
 
+    // "" when obj is the chapter currently on screen (a same-page anchor
+    // link), otherwise obj.href (the chapter's own filename, from
+    // config.json's chapter.filename — see staticSite.js's buildOneVersion).
+    const currentFile = window.location.pathname.split("/").pop()
+    const hrefPrefix = obj.href === currentFile ? "" : obj.href
+
     html.push("<summary>")
-    html.push(`<span>${label}</span><span><a href="${newPathName(window.location.pathname, obj.id)}">${obj.text}</a></span>`)
+    html.push(`<span>${label}</span><span><a href="${hrefPrefix}">${obj.text}</a></span>`)
     html.push("</summary>")
     for (const child of obj.sections) {
         if (child.sections) {
@@ -1445,32 +1451,9 @@ function getChaptSections(obj, html) {
             html.push("</details></div>")
         } else {
             html.push('<div class="toc-text-container">')
-            html.push(`<a href="${newPathName(window.location.pathname, obj.id)}#${child.id}"><span></span><span>${child.text}</a></span>`)
+            html.push(`<a href="${hrefPrefix}#${child.id}"><span></span><span>${child.text}</a></span>`)
             html.push("</div>")
         }
-
-    }
-    function lastId(id) {
-        const idArray = id.split("-")
-        return idArray[idArray.length - 1]
-    }
-    function newPathName(path, id) {
-        const pathArray = path.split("/")
-        const fileArray = pathArray[pathArray.length - 1].split(".")
-        const currentChapter = fileArray[0]
-        //console.log("about to split", id, typeof id)
-        const linkChapter = id.split("-").shift()
-
-        if (linkChapter === currentChapter) {
-            // link to a place on the same page
-            return ""
-        } else {
-            //link to a place on a different page
-            fileArray[0] = linkChapter
-            pathArray[pathArray.length - 1] = fileArray.join(".")
-            return pathArray.join("/")
-        }
-
 
     }
 }
@@ -1765,7 +1748,11 @@ function makePrompt(evt, props) {
 
 function handleLogin() {
 
-    window.location.href = getUrl(globals.systemUrl + "/2000/02/login.html?next=" + encodeURI(location.href))
+    if (globals.user) {
+        window.location.href = getUrl(globals.appUrl + "/profile")
+        return
+    }
+    window.location.href = getUrl(globals.appUrl + "/login?next=" + encodeURIComponent(location.href))
 }
 
 function getUrl(url) {

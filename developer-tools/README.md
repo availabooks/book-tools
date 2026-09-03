@@ -53,8 +53,7 @@ Click the **Availabooks Dev** icon in the activity bar to open the panel:
   (and commit it) before deploying stable.
 - **Deploy System Files** — uploads `tools/system-files/` to Cloudflare
   Pages as it currently sits on disk (both `dev/` and `stable/` in one shot;
-  the target picker only controls which URL gets reported/opened
-  afterward).
+  wrangler only uploads files that actually changed).
 - **Build** — packages `author-tools/` or `developer-tools/` itself into a
   `.vsix` and installs it.
 
