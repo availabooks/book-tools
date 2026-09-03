@@ -2,18 +2,21 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 
-const { findBooks, manuscriptOutDirFor, draftOutDirForBranch, listChapters, listAssessments, listAssessmentsWithTitles, readConfig, versionNames } = require("./book");
+const { findBooks, manuscriptOutDirFor, draftOutDirForBranch, listChapters, listChaptersWithTitles, listAssessments, listAssessmentsWithTitles, readConfig, versionNames } = require("./book");
 const { openAssessmentEditor } = require("./assessmentEditor");
 const { openBookInfoEditor } = require("./bookInfoEditor");
 const { deployPreview } = require("./staticDeploy");
 const { buildStaticSite } = require("./staticSite");
+const { scaffoldBook, SLUG_PATTERN } = require("./bookScaffold");
 const authClient = require("./authClient");
 const sharedOutput = require("./outputChannel");
 const {
   isGitRepo,
   MANUSCRIPT_BRANCH,
+  slug: slugify,
   draftBranchNameFor,
   ensureOnOwnDraftBranch,
+  initializeManuscriptBranch,
   returnToOwnDraft,
   checkoutForBuild,
   listRemoteDraftBranches,
@@ -38,6 +41,24 @@ function log(text) {
 function workspaceFolderPaths() {
   const folders = vscode.workspace.workspaceFolders;
   return folders ? folders.map((folder) => folder.uri.fsPath) : [];
+}
+
+/**
+ * The sole open workspace folder, when it's an already-cloned git repo that
+ * isn't a book yet (no config.json) — the one case "Initialize New Book"
+ * applies to. Undefined for anything else (no folder open, more than one
+ * open, a non-git folder, or a folder that's already a book).
+ */
+function initCandidateFolder() {
+  const folders = workspaceFolderPaths();
+  if (folders.length !== 1) {
+    return undefined;
+  }
+  const [folder] = folders;
+  if (!isGitRepo(folder) || fs.existsSync(path.join(folder, "config.json"))) {
+    return undefined;
+  }
+  return folder;
 }
 
 /**
@@ -533,6 +554,7 @@ class AuthorToolsController {
         error: books.length === 0
           ? "Open a book folder (containing config.json) to use Availabooks Author Tools."
           : undefined,
+        initCandidate: books.length === 0 ? initCandidateFolder() : undefined,
         books,
         selectedBookPath: undefined,
         chapters: [],
@@ -552,7 +574,7 @@ class AuthorToolsController {
       error: undefined,
       books,
       selectedBookPath: bookDir,
-      chapters: config ? listChapters(bookDir) : [],
+      chapters: config ? listChaptersWithTitles(bookDir, config) : [],
       assessments: config ? listAssessmentsWithTitles(bookDir) : [],
       versions: config ? versionNames(config) : [],
       gitBacked: isGitRepo(bookDir),
@@ -773,6 +795,9 @@ class AuthorToolsController {
       case "removeBookOwner":
         this.handleRemoveBookOwner(message.ownerId, message.label);
         break;
+      case "initializeBook":
+        this.handleInitializeBook();
+        break;
       default:
         break;
     }
@@ -835,6 +860,72 @@ class AuthorToolsController {
     } catch (error) {
       this.broadcast({ type: "bookAccess", bookPath: ctx.bookDir, owners: [], error: String(error.message || error) });
     }
+  }
+
+  /**
+   * Scaffolds a brand-new book into the sole open workspace folder — an
+   * already-cloned, empty GitHub repo (an admin has created it and added
+   * the author as a contributor) with no config.json yet. Prompts for a
+   * title and slug, writes config.json + a first chapter (bookScaffold.js),
+   * makes the book's first commit/push on both the author's draft branch
+   * and "manuscript" (git.js's initializeManuscriptBranch), then registers
+   * the book with the Availabooks catalog and grants the signed-in author
+   * publish access (authClient.createBook).
+   */
+  async handleInitializeBook() {
+    const folder = initCandidateFolder();
+    if (!folder) {
+      vscode.window.showWarningMessage(
+        "Open the new book's freshly cloned, empty repo folder first.",
+      );
+      return;
+    }
+
+    const name = await ensureSignedInWithName((text) => this.log(text));
+    if (!name) {
+      return;
+    }
+    const email = authClient.signedInEmail();
+
+    const title = await vscode.window.showInputBox({
+      title: "Initialize New Book",
+      prompt: "Book title",
+      placeHolder: "e.g. Personal Productivity with Javascript",
+      validateInput: (value) => (value.trim() ? undefined : "Title is required."),
+    });
+    if (!title) {
+      return;
+    }
+
+    const bookSlug = await vscode.window.showInputBox({
+      title: "Initialize New Book",
+      prompt: "Book slug (used in URLs and the Availabooks catalog)",
+      value: slugify(title),
+      validateInput: (value) =>
+        SLUG_PATTERN.test(value)
+          ? undefined
+          : "Use only lowercase letters, digits, and hyphens (not leading/trailing).",
+    });
+    if (!bookSlug) {
+      return;
+    }
+
+    this.runExclusive(`Initializing '${title}'`, async () => {
+      const runLog = (text) => this.log(text);
+      scaffoldBook(folder, {
+        title: title.trim(),
+        slug: bookSlug,
+        authorName: `${name.firstName} ${name.lastName}`,
+      });
+      await initializeManuscriptBranch(folder, email, name.firstName, name.lastName, runLog);
+      await authClient.createBook(bookSlug, title.trim(), email, runLog);
+      this.log(`\nInitialized '${title}'.`);
+      this.selectedBookPath = folder;
+      this.pushState();
+      vscode.window.showInformationMessage(
+        `Initialized '${title}'. Use Edit Book Info to add co-authors, then Preview and Publish when ready.`,
+      );
+    });
   }
 
   /**
@@ -1417,6 +1508,10 @@ function activate(context) {
 
     vscode.commands.registerCommand("authorTools.manageBookAccess", () =>
       withBookAndConfig((bookDir, config) => manageBookAccess(bookDir, config)),
+    ),
+
+    vscode.commands.registerCommand("authorTools.initializeBook", () =>
+      controller.handleInitializeBook(),
     ),
   );
 }

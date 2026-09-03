@@ -32,9 +32,10 @@ const TASKS = [
 ];
 
 const error = van.state("");
+const initCandidate = van.state("");
 const books = van.state(/** @type {{ path: string, label: string }[]} */ ([]));
 const selectedBookPath = van.state(/** @type {string | undefined} */ (undefined));
-const chapters = van.state(/** @type {string[]} */ ([]));
+const chapters = van.state(/** @type {{ base: string, title: string }[]} */ ([]));
 const assessments = van.state(/** @type {{ fileName: string, title: string }[]} */ ([]));
 const versions = van.state(/** @type {string[]} */ ([]));
 const gitBacked = van.state(false);
@@ -134,10 +135,11 @@ function ghostButton(text, onclick, opts = {}) {
  * Applies a state snapshot from the extension. Resets the preview-target/
  * version/draft-list selections when the selected book itself changes, so a
  * stale branch from a different book can never linger in the picker.
- * @param {{ error?: string, books: { path: string, label: string }[], selectedBookPath?: string, chapters: string[], assessments?: { fileName: string, title: string }[], versions?: string[], gitBacked?: boolean, info: string, running?: boolean, signedInEmail?: string | null }} state
+ * @param {{ error?: string, initCandidate?: string, books: { path: string, label: string }[], selectedBookPath?: string, chapters: { base: string, title: string }[], assessments?: { fileName: string, title: string }[], versions?: string[], gitBacked?: boolean, info: string, running?: boolean, signedInEmail?: string | null }} state
  */
 function applyState(state) {
   error.val = state.error || "";
+  initCandidate.val = state.initCandidate || "";
   books.val = state.books || [];
   selectedBookPath.val = state.selectedBookPath;
   chapters.val = state.chapters || [];
@@ -286,18 +288,20 @@ function TaskDetails(task, body) {
 
 /**
  * One row in the Edit task's chapter file list — clicking it asks the
- * extension to open that chapter's markdown file for editing.
- * @param {string} base - Chapter file base (without ".md"), from the chapters state.
+ * extension to open that chapter's markdown file for editing. Shows the
+ * chapter's declared name (see book.js's listChaptersWithTitles, sourced
+ * from config.json) rather than its raw markdown filename.
+ * @param {{ base: string, title: string }} chapter - From the chapters state.
  */
-function ChapterFileRow(base) {
-  const fileName = `${base}.md`;
+function ChapterFileRow(chapter) {
+  const fileName = `${chapter.base}.md`;
   return button(
     {
       type: "button",
       class: "file-row",
       onclick: () => vscode.postMessage({ type: "openChapterFile", fileName }),
     },
-    fileName,
+    chapter.title,
   );
 }
 
@@ -406,7 +410,7 @@ function EditChaptersBody() {
           { class: "checklist" },
           chapters.val.length === 0
             ? p({ class: "choice-hint" }, "No chapter files in this book.")
-            : chapters.val.map((base) => ChapterFileRow(base)),
+            : chapters.val.map((chapter) => ChapterFileRow(chapter)),
         ),
       ),
       EditSubSection(
@@ -673,6 +677,16 @@ function App() {
         hidden: () => !error.val,
       },
       error,
+    ),
+    button(
+      {
+        type: "button",
+        hidden: () => !initCandidate.val,
+        disabled: () => running.val,
+        onclick: () => vscode.postMessage({ type: "initializeBook" }),
+      },
+      Icon("plus"),
+      "Initialize New Book",
     ),
     TaskList(),
   );

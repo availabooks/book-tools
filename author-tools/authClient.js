@@ -347,6 +347,21 @@ async function removeBookOwner(slug, ownerId, log) {
   return apiRequest(`/api/books/${slug}/access`, { method: "POST", body: { removeOwnerId: ownerId } }, log);
 }
 
+/**
+ * Registers a new book in the Availabooks catalog and grants `ownerEmail`
+ * publish access to it, in one call (see app/src/routes/api/books.ts's
+ * createBook) — the app-side half of initializing a new book, alongside the
+ * locally-scaffolded config.json and first commit/push (see bookScaffold.js
+ * and git.js's initializeManuscriptBranch).
+ * @param {string} slug
+ * @param {string} title
+ * @param {string} ownerEmail
+ * @param {(text: string) => void} [log]
+ */
+async function createBook(slug, title, ownerEmail, log) {
+  return apiRequest("/api/books", { method: "POST", body: { slug, title, ownerEmail } }, log);
+}
+
 module.exports = {
   init,
   signIn,
@@ -357,5 +372,6 @@ module.exports = {
   requestPublishToken,
   getBookAccess,
   addBookOwner,
+  createBook,
   removeBookOwner,
 };

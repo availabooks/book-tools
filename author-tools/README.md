@@ -37,6 +37,28 @@ pick the generated `.vsix`.
 
 ## Use
 
+### Starting a brand-new book
+
+An admin creates the book's GitHub repo (empty, or with just a README) and
+adds you as a contributor. From there, everything else happens through this
+extension:
+
+1. Clone the repo and open its folder in VS Code (nothing else, and no
+   other folder alongside it).
+2. Open the "Availabooks" panel (see below) — since there's no `config.json`
+   yet, it shows an **Initialize New Book** button instead of the usual
+   wizard.
+3. Click it, sign in if prompted, and enter the book's title and slug. This
+   scaffolds `config.json` and a first chapter, makes the book's first
+   commit (on both your own draft branch and `manuscript`), and registers
+   the book with Availabooks with you as its first publish-access owner.
+
+From then on, the book behaves like any other — use **Edit Book Info** to
+add co-authors/details, and **Manage Book Access** to add co-authors'
+publish access.
+
+### The wizard
+
 Open your book folder, then look for the **Availabooks book icon in the
 activity bar** (the vertical bar on the left edge of the window). Click it to
 open the "Availabooks" panel — a small wizard, not just a list:

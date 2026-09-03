@@ -67,6 +67,10 @@
       {
         "command": "authorTools.manageBookAccess",
         "title": "Availabooks: Manage Book Access…"
+      },
+      {
+        "command": "authorTools.initializeBook",
+        "title": "Availabooks: Initialize New Book…"
       }
     ]
   },

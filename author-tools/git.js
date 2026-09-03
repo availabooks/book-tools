@@ -353,6 +353,33 @@ async function saveDraftToCloud(bookDir, email, branch, log) {
 }
 
 /**
+ * Bootstraps a freshly scaffolded book's very first commit: creates the
+ * signed-in author's draft branch and "manuscript" (both from whatever's
+ * currently checked out — a brand-new repo's initial README-only commit),
+ * commits + pushes the scaffolded working-tree files on the draft branch,
+ * then fast-forwards "manuscript" to match and pushes it too.
+ *
+ * Only used for a book's true first commit, when `origin/manuscript`
+ * doesn't exist yet — mergeDraftToManuscript can't be reused here since it
+ * does `git reset --hard origin/manuscript`, which requires that ref to
+ * already exist.
+ * @param {string} bookDir
+ * @param {string} email - Signed-in author's email, used as the commit identity.
+ * @param {string} firstName
+ * @param {string} lastName
+ * @param {(text: string) => void} [log]
+ */
+async function initializeManuscriptBranch(bookDir, email, firstName, lastName, log) {
+  const draftBranch = await ensureOnOwnDraftBranch(bookDir, firstName, lastName, log);
+  await saveDraftToCloud(bookDir, email, draftBranch, log);
+
+  await runGit(bookDir, ["checkout", MANUSCRIPT_BRANCH], log);
+  await runGit(bookDir, withIdentity(email, ["merge", "--ff-only", draftBranch]), log);
+  await runGit(bookDir, ["push", "-u", "origin", MANUSCRIPT_BRANCH], log);
+  await runGit(bookDir, ["checkout", draftBranch], log);
+}
+
+/**
  * Chapter/file titles for a merge-conflict summary: maps each conflicting
  * path to a human label (a chapter's title from config, or the bare filename
  * for anything else, e.g. config.json itself).
@@ -531,6 +558,7 @@ module.exports = {
   draftBranchNameFor,
   currentBranch,
   ensureOnOwnDraftBranch,
+  initializeManuscriptBranch,
   returnToOwnDraft,
   listRemoteDraftBranches,
   checkoutForBuild,
