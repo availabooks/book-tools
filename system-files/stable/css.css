@@ -781,30 +781,31 @@ div.learning p:first-child{
   margin-bottom: .5rem;
 }
 
-.learning blockquote{
+.learning .objectives{
   font-size: 1rem;
   margin-top:0;
   font-family: "Roboto", "Helvetica Neue", Arial, sans-serif;;
 }
 
-.objectives blockquote{
-
+.objectives{
+  display:block;
   background:#E3EDF7;
   border-left:.35rem solid darkblue;
   border-right:.35rem solid darkblue;
   border-bottom:.35rem solid darkblue;
   border-radius:4px;
+  padding:.75rem 1rem;
 }
-.objectives blockquote p:first-child::before {
-  content: "After completing this lesson, the successful student will be able to";
+.objectives::before {
+  content: "After completing this lesson, the successful student will be able to:";
+  display:block;
   font-weight: bold;
   color:darkblue;
-}
-.objectives blockquote p:first-child {
-  font-weight: bold;
-  color:darkblue;
-  
   text-align: left;
+  margin-bottom:.5rem;
+}
+.objectives ol{
+  margin:0;
 }
 
 .ai-conversation blockquote{

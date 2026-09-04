@@ -39,19 +39,32 @@ pick the generated `.vsix`.
 
 ### Starting a brand-new book
 
-An admin creates the book's GitHub repo (empty, or with just a README) and
-adds you as a contributor. From there, everything else happens through this
-extension:
+An admin creates the book's GitHub repo — **private** (it'll hold
+assignment answer keys), empty or with just a README — and adds you as a
+collaborator. From there, everything else happens through this extension —
+no manual `git clone` needed either way:
 
-1. Clone the repo and open its folder in VS Code (nothing else, and no
-   other folder alongside it).
-2. Open the "Availabooks" panel (see below) — since there's no `config.json`
-   yet, it shows an **Initialize New Book** button instead of the usual
-   wizard.
-3. Click it, sign in if prompted, and enter the book's title and slug. This
-   scaffolds `config.json` and a first chapter, makes the book's first
-   commit (on both your own draft branch and `manuscript`), and registers
-   the book with Availabooks with you as its first publish-access owner.
+- **Opening the book on its own** (nothing else open in VS Code): open an
+  empty folder and clone into it yourself, or use VS Code's own "Git:
+  Clone" command, then open that folder. Since there's no `config.json`
+  yet, the "Availabooks" panel (see below) shows an **Initialize New Book**
+  button instead of the usual wizard.
+- **Adding it to a workspace that already has other books open**: click the
+  book picker at the top of the panel and choose **Add Book…**. Enter the
+  repo name (assumed to be under the `availabooks` GitHub org unless you
+  give a full `owner/repo` or URL) and it clones straight into that
+  workspace's `books/` folder.
+
+Either way, once it's cloned: click **Initialize New Book** (or, via "Add
+Book…", you're taken straight into the same prompt), sign in if prompted,
+and enter the book's title. Its slug is always the repo's own name (the
+folder it's cloned into) — not something you type separately, so there's
+exactly one name to keep straight for a book. This scaffolds `config.json`
+and a first chapter, makes the book's first commit (on both your own draft
+branch and `manuscript`), and registers the book with Availabooks with you
+as its first publish-access owner. "Add Book…" also works for a book that
+already exists and is just new to your machine — pick it up with no
+prompts, and start editing.
 
 From then on, the book behaves like any other — use **Edit Book Info** to
 add co-authors/details, and **Manage Book Access** to add co-authors'

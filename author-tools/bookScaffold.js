@@ -9,16 +9,46 @@ const SLUG_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 // existing book's config.json (see books/js and books/sql).
 const DEFAULT_CLOUDFLARE_ACCOUNT_ID = "0bfdb544606ce71a8c67be03fabd48ee";
 
+// Every book's repo lives under this GitHub org today (books/js ->
+// availabooks/js, books/sql -> availabooks/sql) — the default when "Add
+// Book" is given a bare repo name rather than a full owner/repo or URL.
+const AVAILABOOKS_ORG = "availabooks";
+
 const PLACEHOLDER_CHAPTER = "# Chapter 1\n\nStart writing here.\n";
+
+/**
+ * Resolves a clone URL from what "Add Book" was given: a full URL or
+ * git@ SSH remote used verbatim, an "owner/repo" pair assumed to be on
+ * GitHub, or a bare repo name assumed to live under the availabooks org.
+ * @param {string} input
+ */
+function resolveCloneUrl(input) {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(input) || input.startsWith("git@")) {
+    return input;
+  }
+  const slugPath = input.includes("/") ? input : `${AVAILABOOKS_ORG}/${input}`;
+  return `https://github.com/${slugPath}.git`;
+}
+
+/**
+ * The local folder name a clone of `input` (see resolveCloneUrl) should
+ * use — its bare repo name, with any path prefix and trailing ".git"
+ * stripped. Works whether input was a bare name, an "owner/repo" pair, or
+ * a full URL.
+ * @param {string} input
+ */
+function repoFolderNameFor(input) {
+  return input.replace(/\.git$/i, "").split("/").filter(Boolean).pop();
+}
 
 /**
  * Writes a brand-new book's config.json + chapters/1.md into an empty
  * (or at least book-less) folder. Throws if config.json already exists —
  * never scaffolds over an existing book.
  *
- * No "versions" key: book.js's chapterTitleForBase and staticSite.js both
- * fall back to a chapter's bare filename when a book has no declared
- * versions, so the book builds as a flat single-version site immediately.
+ * No "versions" key: staticSite.js falls back to a chapter's bare filename
+ * when a book has no declared versions, so the book builds as a flat
+ * single-version site immediately.
  * chapterLabel and system are left unset too, since both already default
  * sensibly ("Chapter", "dev").
  * @param {string} bookDir - Absolute path to the (already cloned, empty) book folder.
@@ -52,4 +82,6 @@ function scaffoldBook(bookDir, { title, slug, authorName }) {
 module.exports = {
   SLUG_PATTERN,
   scaffoldBook,
+  resolveCloneUrl,
+  repoFolderNameFor,
 };

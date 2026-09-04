@@ -1,0 +1,206 @@
+.editor-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.chapter-name-field {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.chapter-name-field .icon {
+  flex-shrink: 0;
+  opacity: 0.75;
+}
+
+.chapter-name-input {
+  width: auto;
+  min-width: 8rem;
+  max-width: 22rem;
+  margin: 0;
+  font-weight: 600;
+  background: transparent;
+  border-color: transparent;
+}
+
+.chapter-name-input:hover,
+.chapter-name-input:focus {
+  background: var(--pico-form-element-background-color);
+  border-color: var(--pico-form-element-border-color);
+}
+
+.chapter-name-ext {
+  opacity: 0.6;
+  font-size: 0.85em;
+  margin-left: -0.3rem;
+}
+
+.editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  border-bottom: 1px solid var(--pico-muted-border-color);
+}
+
+.toolbar-btn {
+  width: 2.1rem;
+  min-width: 2.1rem;
+  height: 2.1rem;
+  padding: 0;
+}
+
+.toolbar-btn-text {
+  width: auto;
+  height: 2.1rem;
+  padding: 0 0.6rem;
+  font-size: 0.82rem;
+}
+
+.toolbar-btn.is-active,
+.toolbar-btn-text.is-active {
+  background: var(--vscode-list-activeSelectionBackground, var(--vscode-list-hoverBackground));
+  color: var(--vscode-list-activeSelectionForeground, inherit);
+}
+
+.editor-popover[hidden] {
+  display: none;
+}
+
+.popover-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  border-bottom: 1px solid var(--pico-muted-border-color);
+}
+
+.popover-label {
+  font-size: 0.78rem;
+  opacity: 0.75;
+  white-space: nowrap;
+}
+
+.popover-row input,
+.popover-select {
+  width: auto;
+  min-width: 10rem;
+  margin: 0;
+}
+
+.popover-row button {
+  width: auto;
+  margin: 0;
+}
+
+.tiptap-editor {
+  padding: 0.5rem;
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.tiptap-editor .ProseMirror {
+  min-height: 300px;
+  padding: 0.75rem 0.85rem;
+  outline: none;
+  line-height: 1.6;
+}
+
+.tiptap-editor .ProseMirror p.is-empty:first-child::before,
+.tiptap-editor .ProseMirror h1.is-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  opacity: 0.5;
+}
+
+/* Footnotes render as small superscript text, directly editable in place --
+   see chapterMarkdownExtensions/footnote.js's v1 scope note. */
+.tiptap-editor .ProseMirror sup[data-footnote] {
+  background: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 15%, transparent);
+  border-radius: 3px;
+  padding: 0 0.25em;
+  cursor: text;
+}
+
+/* Callout boxes -- one background tint per class, falling back to a plain
+   bordered box for any class not explicitly styled (e.g. ai-conversation,
+   assessment-sql, which are book-specific technical constructs). */
+.tiptap-editor .ProseMirror div[data-callout] {
+  margin: 0.75em 0;
+  padding: 0.65em 0.85em;
+  border: 1px solid var(--pico-muted-border-color);
+  border-left: 4px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent);
+}
+
+.tiptap-editor .ProseMirror div[data-callout]::before {
+  content: attr(data-callout);
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.65;
+  margin-bottom: 0.35em;
+}
+
+.tiptap-editor .ProseMirror div[data-callout="learning"],
+.tiptap-editor .ProseMirror div[data-callout="objectives"] {
+  border-left-color: var(--vscode-charts-blue, #3794ff);
+}
+
+.tiptap-editor .ProseMirror div[data-callout="note"],
+.tiptap-editor .ProseMirror div[data-callout="tip"] {
+  border-left-color: var(--vscode-charts-green, #89d185);
+}
+
+.tiptap-editor .ProseMirror div[data-callout="caution"] {
+  border-left-color: var(--vscode-charts-orange, #d18616);
+}
+
+.tiptap-editor .ProseMirror table {
+  border-collapse: collapse;
+  margin: 0.75em 0;
+  width: 100%;
+}
+
+.tiptap-editor .ProseMirror th,
+.tiptap-editor .ProseMirror td {
+  border: 1px solid var(--pico-muted-border-color);
+  padding: 0.35em 0.55em;
+  vertical-align: top;
+}
+
+.tiptap-editor .ProseMirror th {
+  background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+  font-weight: 600;
+}
+
+.tiptap-editor .ProseMirror img {
+  max-width: 100%;
+}
+
+.tiptap-editor .ProseMirror pre {
+  background: var(--vscode-terminal-background, #111);
+  color: var(--vscode-terminal-foreground, var(--vscode-foreground));
+  padding: 0.65em 0.75em;
+  border-radius: var(--pico-border-radius);
+  overflow-x: auto;
+}
+
+.tiptap-editor .ProseMirror pre code {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.85em;
+}

@@ -319,6 +319,7 @@ function initialize(bookInfo) {
     })
     setVariables()
     buildMenu()
+    buildChapterNav()
     configureBook()
 
     // set up searching the full content of book
@@ -564,46 +565,43 @@ function showSection(section, recordHash = true) {
 }
 
 function navigate(direction) {
-    const path = location.pathname.replace(".", "/").split("/")
+    // Driven entirely by globals.bookInfo.chapterNav (built in buildMenu()
+    // from book.json's ordered chapter list) rather than parsing chapter
+    // number out of the URL - chapter ids/filenames aren't guaranteed to be
+    // numeric or sequential.
+    const nav = globals.bookInfo.chapterNav
+    if (!nav) { return }
 
-    let nextNumber = null
     if (direction === "prior") {
-        nextNumber = parseInt(path[3]) - 1
-        if (nextNumber < 1) {
-            return// no where to go
-        }
+        window.location.href = nav.prior ? nav.prior.href : "index.html"
     } else {
-        nextNumber = parseInt(path[3]) + 1
-        if (nextNumber > window.lastChapterId) {
-            return// no where to go
+        if (nav.next) {
+            window.location.href = nav.next.href
+        } else {
+            message({
+                text: "You have reached the end of this book.  Thank you for using Availabooks.",
+                title: "Book Over",
+                buttons: [{ text: "OK", fn: closeMessage }],
+                seconds: 8,
+            })
         }
     }
+}
 
-
-    path[3] = nextNumber + "." + path.pop()
-    //console.log("I'm navigating",path.join("/"))
-    window.location.href = path.join("/")
-
-    return
-    // assuming full chapter navigation
-
-
-
-    // used for the navigation buttons. direction is 'next' or 'prior'
-    targetNode = tag(direction + "-button")
-    const parentNode = targetNode.parentNode
-
-    const clonedElement = targetNode.cloneNode(true);
-    targetNode.remove()
-
-    if (direction === 'next') {
-        showSection('next')
-    } else {
-        // direction === 'prior'
-        showSection('prior')
-    }
-    parentNode.appendChild(clonedElement)
-
+/**
+ * Renders the floating prior/next chapter buttons (#prior-button/#next-button,
+ * styled by css.css's .nav/button.nav rules) when the current page matched a
+ * chapter in buildMenu()'s pass over globals.bookInfo.chapters - i.e. on
+ * chapter pages, not the table-of-contents page.
+ */
+function buildChapterNav() {
+    if (!globals.bookInfo.chapterNav) { return }
+    const container = document.createElement("div")
+    container.innerHTML = `
+        <button id="prior-button" class="nav material-symbols-outlined" onclick="navigate('prior')">chevron_left</button>
+        <button id="next-button" class="nav material-symbols-outlined" onclick="navigate('next')">chevron_right</button>
+    `
+    document.body.append(...container.childNodes)
 }
 function showMenu() {
     // show the menu
@@ -649,15 +647,20 @@ function buildMenu() {
         <div id='toc'>
     `]
 
-    for (const chapter of globals.bookInfo.chapters) {
-        if (chapter.sections && chapter.sections.length > 0) {
-            let currentFile = window.location.pathname.split("/").pop()
-            if (currentFile === chapter.href) {
-                html.push("<details open>")
-                globals.bookInfo.currentChapter = chapter.id
-            } else {
-                html.push("<details>")
+    const currentFile = window.location.pathname.split("/").pop()
+    globals.bookInfo.chapters.forEach((chapter, i) => {
+        if (currentFile === chapter.href) {
+            globals.bookInfo.currentChapter = chapter.id
+            // Feeds navigate()/buildChapterNav(): the ordered chapter list
+            // already carries everything needed for prior/next links, so
+            // there's no need to re-derive position from the URL.
+            globals.bookInfo.chapterNav = {
+                prior: globals.bookInfo.chapters[i - 1] || null,
+                next: globals.bookInfo.chapters[i + 1] || null,
             }
+        }
+        if (chapter.sections && chapter.sections.length > 0) {
+            html.push(currentFile === chapter.href ? "<details open>" : "<details>")
             getChaptSections(chapter, html)
             html.push("</details>")
         } else {
@@ -667,8 +670,7 @@ function buildMenu() {
             }
             html.push(`<div>${label}<a href="${chapter.href}">${chapter.text}</a></div>`)
         }
-        window.lastChapterId = parseInt(chapter.id)
-    }
+    })
 
     html.push(`</div>
         <div id='tools'>

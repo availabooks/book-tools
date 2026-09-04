@@ -65,6 +65,19 @@ function isGitRepo(bookDir) {
 }
 
 /**
+ * Clones url into a new folder named folderName inside parentDir (which
+ * must already exist) — e.g. cloning a book's repo into an open
+ * workspace's "books" folder for the "Add Book" flow.
+ * @param {string} parentDir
+ * @param {string} url
+ * @param {string} folderName
+ * @param {(text: string) => void} [log]
+ */
+async function cloneRepo(parentDir, url, folderName, log) {
+  await runGit(parentDir, ["clone", url, folderName], log);
+}
+
+/**
  * Lowercases text and collapses every run of non-alphanumeric characters
  * into a single hyphen, trimming leading/trailing hyphens — used for both
  * draft branch names and draft folder names so they stay consistent.
@@ -353,11 +366,15 @@ async function saveDraftToCloud(bookDir, email, branch, log) {
 }
 
 /**
- * Bootstraps a freshly scaffolded book's very first commit: creates the
- * signed-in author's draft branch and "manuscript" (both from whatever's
- * currently checked out — a brand-new repo's initial README-only commit),
- * commits + pushes the scaffolded working-tree files on the draft branch,
- * then fast-forwards "manuscript" to match and pushes it too.
+ * Bootstraps a freshly scaffolded book's very first commit: commits the
+ * scaffolded working-tree files directly on whatever's currently checked
+ * out first — a brand-new GitHub repo can have zero commits (not even a
+ * README), which leaves HEAD unresolvable ("ambiguous argument 'HEAD'")
+ * until something is committed, so branch creation can't come first here
+ * the way ensureOnOwnDraftBranch normally assumes. Once that commit exists,
+ * creates the signed-in author's draft branch and "manuscript" from it,
+ * pushes the draft, then fast-forwards "manuscript" to match and pushes
+ * that too.
  *
  * Only used for a book's true first commit, when `origin/manuscript`
  * doesn't exist yet — mergeDraftToManuscript can't be reused here since it
@@ -370,6 +387,9 @@ async function saveDraftToCloud(bookDir, email, branch, log) {
  * @param {(text: string) => void} [log]
  */
 async function initializeManuscriptBranch(bookDir, email, firstName, lastName, log) {
+  await runGit(bookDir, withIdentity(email, ["add", "-A"]), log);
+  await runGit(bookDir, withIdentity(email, ["commit", "-m", "Initialize book"]), log);
+
   const draftBranch = await ensureOnOwnDraftBranch(bookDir, firstName, lastName, log);
   await saveDraftToCloud(bookDir, email, draftBranch, log);
 
@@ -554,6 +574,7 @@ module.exports = {
   GitError,
   MANUSCRIPT_BRANCH,
   isGitRepo,
+  cloneRepo,
   slug,
   draftBranchNameFor,
   currentBranch,

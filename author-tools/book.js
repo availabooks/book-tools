@@ -147,42 +147,6 @@ function listChapters(bookDir) {
 }
 
 /**
- * The display title config.json declares for a chapter file base, or
- * undefined if no declared version's chapter list mentions it. Matched the
- * same way staticSite.js's sourceBaseForChapterId matches in the opposite
- * direction: a version chapter's id must equal the base, or the base must
- * end with it (source files keep their own numeric-prefixed names, e.g.
- * "01-welcome", while config.json declares the chapter by its bare id,
- * "welcome"). Checks every declared version in order, so a chapter shared
- * across versions only needs a title in one of them.
- * @param {object} config - Parsed config.json.
- * @param {string} base - A chapter file base, from listChapters.
- */
-function chapterTitleForBase(config, base) {
-  for (const name of versionNames(config)) {
-    const chapters = config.versions[name].chapters || [];
-    const match = chapters.find((chapter) => chapter.id === base || base.endsWith(chapter.id));
-    if (match) {
-      return match.title;
-    }
-  }
-  return undefined;
-}
-
-/**
- * Chapter base/title pairs for a book's chapters/ folder — for a UI that
- * lists chapters by their declared name rather than their raw markdown
- * filename. Falls back to the base itself for a book with no "versions" in
- * config.json (or a chapter no version mentions), the same way
- * listAssessmentsWithTitles falls back to the filename.
- * @param {string} bookDir - Absolute path to a book folder.
- * @param {object} config - Parsed config.json.
- */
-function listChaptersWithTitles(bookDir, config) {
-  return listChapters(bookDir).map((base) => ({ base, title: chapterTitleForBase(config, base) || base }));
-}
-
-/**
  * Filenames directly inside a book's assessments/ folder, sorted.
  * @param {string} bookDir - Absolute path to a book folder.
  */
@@ -247,15 +211,67 @@ function versionNames(config) {
   return config.versions ? Object.keys(config.versions) : [];
 }
 
+/**
+ * After renaming a chapter file from oldBase to newBase, the id of a
+ * config.json version chapter that no longer matches the new file name (so
+ * it would silently lose its title and drop out of the build) — or
+ * undefined if every version chapter that matched oldBase also matches
+ * newBase.
+ * @param {object} config - Parsed config.json.
+ * @param {string} oldBase - Chapter file base before the rename.
+ * @param {string} newBase - Chapter file base after the rename.
+ */
+function strandedChapterId(config, oldBase, newBase) {
+  for (const name of versionNames(config)) {
+    const chapters = config.versions[name].chapters || [];
+    for (const chapter of chapters) {
+      const matchedOld = chapter.id === oldBase || oldBase.endsWith(chapter.id);
+      const matchesNew = chapter.id === newBase || newBase.endsWith(chapter.id);
+      if (matchedOld && !matchesNew) {
+        return chapter.id;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Validates a proposed chapter file base name (no extension) for a book:
+ * non-empty, filesystem-safe characters only, and not already used by
+ * another chapter. Returns an error message, or null if the name is valid.
+ * @param {string} bookDir - Absolute path to the book folder.
+ * @param {string} proposedBase - Candidate file base name.
+ * @param {string} [excludeBase] - The chapter's own current base, so
+ *   leaving the name unchanged isn't flagged as a collision with itself.
+ */
+function validateChapterBaseName(bookDir, proposedBase, excludeBase) {
+  const trimmed = (proposedBase || "").trim();
+  if (!trimmed) {
+    return "Enter a file name.";
+  }
+  if (!/^[a-zA-Z0-9._-]+$/.test(trimmed)) {
+    return "Use only letters, numbers, dots, hyphens, and underscores.";
+  }
+  const existing = new Set(listChapters(bookDir));
+  if (excludeBase) {
+    existing.delete(excludeBase);
+  }
+  if (existing.has(trimmed)) {
+    return "A chapter with that name already exists.";
+  }
+  return null;
+}
+
 module.exports = {
   findBooks,
   outputRootFor,
   manuscriptOutDirFor,
   draftOutDirForBranch,
   listChapters,
-  listChaptersWithTitles,
   listAssessments,
   listAssessmentsWithTitles,
   readConfig,
   versionNames,
+  strandedChapterId,
+  validateChapterBaseName,
 };

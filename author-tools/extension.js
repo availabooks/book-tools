@@ -2,18 +2,19 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 
-const { findBooks, manuscriptOutDirFor, draftOutDirForBranch, listChapters, listChaptersWithTitles, listAssessments, listAssessmentsWithTitles, readConfig, versionNames } = require("./book");
+const { findBooks, manuscriptOutDirFor, draftOutDirForBranch, listChapters, listAssessments, listAssessmentsWithTitles, readConfig, versionNames } = require("./book");
 const { openAssessmentEditor } = require("./assessmentEditor");
+const { openChapterEditor } = require("./chapterEditor");
 const { openBookInfoEditor } = require("./bookInfoEditor");
 const { deployPreview } = require("./staticDeploy");
 const { buildStaticSite } = require("./staticSite");
-const { scaffoldBook, SLUG_PATTERN } = require("./bookScaffold");
+const { scaffoldBook, SLUG_PATTERN, resolveCloneUrl, repoFolderNameFor } = require("./bookScaffold");
 const authClient = require("./authClient");
 const sharedOutput = require("./outputChannel");
 const {
   isGitRepo,
+  cloneRepo,
   MANUSCRIPT_BRANCH,
-  slug: slugify,
   draftBranchNameFor,
   ensureOnOwnDraftBranch,
   initializeManuscriptBranch,
@@ -574,7 +575,7 @@ class AuthorToolsController {
       error: undefined,
       books,
       selectedBookPath: bookDir,
-      chapters: config ? listChaptersWithTitles(bookDir, config) : [],
+      chapters: config ? listChapters(bookDir) : [],
       assessments: config ? listAssessmentsWithTitles(bookDir) : [],
       versions: config ? versionNames(config) : [],
       gitBacked: isGitRepo(bookDir),
@@ -622,21 +623,28 @@ class AuthorToolsController {
   }
 
   /**
-   * Shows a native QuickPick over every known book — the sidebar's book
-   * picker button asks for this instead of opening an in-webview dropdown,
-   * so it looks and behaves exactly like VS Code's own list pickers (e.g.
-   * the Git extension's branch/checkout list) rather than a plain <select>.
+   * Shows a native QuickPick over every known book, plus an "Add Book…"
+   * entry — the sidebar's book picker button asks for this instead of
+   * opening an in-webview dropdown, so it looks and behaves exactly like
+   * VS Code's own list pickers (e.g. the Git extension's branch/checkout
+   * list) rather than a plain <select>. Never empty (even with zero books
+   * known yet), since "Add Book…" is always offered.
    */
   async handlePickBook() {
     const books = findBooks(workspaceFolderPaths());
-    if (books.length === 0) {
+    const items = [
+      ...books.map((book) => ({ label: book.label, description: book.path, bookPath: book.path })),
+      { label: "$(plus) Add Book…", addBook: true },
+    ];
+    const picked = await vscode.window.showQuickPick(items, {
+      title: "Choose a book",
+      placeHolder: "Select a book to work on, or add a new one",
+    });
+    if (!picked) {
       return;
     }
-    const picked = await vscode.window.showQuickPick(
-      books.map((book) => ({ label: book.label, description: book.path, bookPath: book.path })),
-      { title: "Choose a book", placeHolder: "Select a book to work on" },
-    );
-    if (!picked) {
+    if (picked.addBook) {
+      await this.handleAddBook();
       return;
     }
     this.selectBook(picked.bookPath);
@@ -749,6 +757,9 @@ class AuthorToolsController {
         break;
       case "openChapterFile":
         this.handleOpenChapterFile(message.fileName);
+        break;
+      case "editChapterVisual":
+        this.handleEditChapterVisual(message.fileName);
         break;
       case "addChapter":
         this.handleAddChapter();
@@ -880,10 +891,37 @@ class AuthorToolsController {
       );
       return;
     }
+    const details = await this.promptNewBookDetails(folder);
+    if (!details) {
+      return;
+    }
+    this.runExclusive(`Initializing '${details.title}'`, () =>
+      this.scaffoldAndRegisterBook(folder, details, (text) => this.log(text)),
+    );
+  }
+
+  /**
+   * Ensures sign-in, then prompts for a new book's title. The slug is
+   * always the repo's own folder name (matching the GitHub repo name it
+   * was cloned from) rather than something typed separately, so there's
+   * exactly one name to keep straight for a book. Returns
+   * `{ name, email, title, slug }`, or undefined if the folder name isn't a
+   * valid slug, or sign-in/the title prompt was cancelled. Shared by
+   * handleInitializeBook and handleAddBook's brand-new-repo path.
+   * @param {string} folder - The book's folder — its basename is the slug.
+   */
+  async promptNewBookDetails(folder) {
+    const bookSlug = path.basename(folder);
+    if (!SLUG_PATTERN.test(bookSlug)) {
+      vscode.window.showErrorMessage(
+        `This repo's name ('${bookSlug}') isn't a valid book slug — use only lowercase letters, digits, and hyphens (not leading/trailing). Rename the GitHub repo and re-clone.`,
+      );
+      return undefined;
+    }
 
     const name = await ensureSignedInWithName((text) => this.log(text));
     if (!name) {
-      return;
+      return undefined;
     }
     const email = authClient.signedInEmail();
 
@@ -894,37 +932,140 @@ class AuthorToolsController {
       validateInput: (value) => (value.trim() ? undefined : "Title is required."),
     });
     if (!title) {
-      return;
+      return undefined;
     }
 
-    const bookSlug = await vscode.window.showInputBox({
-      title: "Initialize New Book",
-      prompt: "Book slug (used in URLs and the Availabooks catalog)",
-      value: slugify(title),
-      validateInput: (value) =>
-        SLUG_PATTERN.test(value)
-          ? undefined
-          : "Use only lowercase letters, digits, and hyphens (not leading/trailing).",
+    return { name, email, title: title.trim(), slug: bookSlug };
+  }
+
+  /**
+   * Scaffolds config.json + a first chapter into `folder` (must not already
+   * be a book), makes the book's first commit/push, and registers it with
+   * the Availabooks catalog. Takes no lock itself — callers must wrap this
+   * in exactly one runExclusive (needed since handleAddBook composes this
+   * inside its own larger exclusive task).
+   * @param {string} folder
+   * @param {{ name: { firstName: string, lastName: string }, email: string, title: string, slug: string }} details
+   * @param {(text: string) => void} runLog
+   */
+  async scaffoldAndRegisterBook(folder, { name, email, title, slug: bookSlug }, runLog) {
+    scaffoldBook(folder, {
+      title,
+      slug: bookSlug,
+      authorName: `${name.firstName} ${name.lastName}`,
     });
-    if (!bookSlug) {
+    await initializeManuscriptBranch(folder, email, name.firstName, name.lastName, runLog);
+    await authClient.createBook(bookSlug, title, email, runLog);
+    this.log(`\nInitialized '${title}'.`);
+    this.selectedBookPath = folder;
+    this.pushState();
+    vscode.window.showInformationMessage(
+      `Initialized '${title}'. Use Edit Book Info to add co-authors, then Preview and Publish when ready.`,
+    );
+  }
+
+  /**
+   * Clones a book's repo into an open workspace folder's "books" subfolder
+   * (creating it if needed) — the multi-book-workspace equivalent of
+   * "Initialize New Book" opening a single freshly cloned repo directly.
+   * Works whether the repo is an existing book someone already has access
+   * to but hasn't cloned locally (picked up as-is, no prompts), or a
+   * brand-new empty repo (scaffolded/registered exactly like Initialize
+   * New Book). Safe to re-run with the same name if a previous attempt's
+   * title/slug prompt was cancelled after the clone succeeded — it resumes
+   * instead of erroring that the folder already exists.
+   */
+  async handleAddBook() {
+    const folders = workspaceFolderPaths();
+    if (folders.length === 0) {
+      vscode.window.showWarningMessage(
+        "Open a folder first — the new book clones into its \"books\" subfolder.",
+      );
       return;
     }
 
-    this.runExclusive(`Initializing '${title}'`, async () => {
-      const runLog = (text) => this.log(text);
-      scaffoldBook(folder, {
-        title: title.trim(),
-        slug: bookSlug,
-        authorName: `${name.firstName} ${name.lastName}`,
-      });
-      await initializeManuscriptBranch(folder, email, name.firstName, name.lastName, runLog);
-      await authClient.createBook(bookSlug, title.trim(), email, runLog);
-      this.log(`\nInitialized '${title}'.`);
-      this.selectedBookPath = folder;
-      this.pushState();
-      vscode.window.showInformationMessage(
-        `Initialized '${title}'. Use Edit Book Info to add co-authors, then Preview and Publish when ready.`,
+    let parentFolder = folders[0];
+    if (folders.length > 1) {
+      const picked = await vscode.window.showQuickPick(
+        folders.map((folder) => ({ label: path.basename(folder), description: folder, folder })),
+        { title: "Add Book", placeHolder: "Add to which open folder's \"books\" subfolder?" },
       );
+      if (!picked) {
+        return;
+      }
+      parentFolder = picked.folder;
+    }
+
+    const input = await vscode.window.showInputBox({
+      title: "Add Book",
+      prompt: "Repo name (assumed to be under the availabooks org), owner/repo, or full clone URL",
+      placeHolder: "e.g. french",
+      validateInput: (value) => (value.trim() ? undefined : "Required."),
+    });
+    if (!input) {
+      return;
+    }
+    const trimmed = input.trim();
+    const url = resolveCloneUrl(trimmed);
+    const folderName = repoFolderNameFor(trimmed);
+    if (!folderName || folderName.includes("..") || /[\\/]/.test(folderName)) {
+      vscode.window.showErrorMessage(`Could not work out a folder name from '${input}'.`);
+      return;
+    }
+
+    const booksRoot = path.join(parentFolder, "books");
+    const bookDir = path.join(booksRoot, folderName);
+    if (fs.existsSync(bookDir) && !isGitRepo(bookDir)) {
+      vscode.window.showErrorMessage(
+        `'${folderName}' already exists in ${booksRoot} and isn't a git repo — remove it first, or choose a different name.`,
+      );
+      return;
+    }
+
+    this.runExclusive(`Adding '${folderName}'`, async () => {
+      const runLog = (text) => this.log(text);
+      if (isGitRepo(bookDir)) {
+        this.log(`\n${bookDir} is already cloned — resuming.`);
+      } else {
+        fs.mkdirSync(booksRoot, { recursive: true });
+        await cloneRepo(booksRoot, url, folderName, runLog);
+        this.log(`\nCloned into ${bookDir}.`);
+      }
+
+      if (fs.existsSync(path.join(bookDir, "config.json"))) {
+        // config.json existing only means the local scaffold succeeded, not
+        // that catalog registration did too (e.g. a prior attempt's git
+        // steps all succeeded but the createBook call itself then failed)
+        // — so opportunistically (re-)register rather than assuming it's
+        // done. Only when already signed in, so simply adding/selecting a
+        // book someone else authored never forces a sign-in prompt.
+        // "slug_taken" back from an already-registered book (this one, or
+        // any other author's) is expected and not an error.
+        const config = readConfig(bookDir);
+        const email = authClient.signedInEmail();
+        if (config && config.appSlug && email) {
+          try {
+            await authClient.createBook(config.appSlug, config.title || folderName, email, runLog);
+            this.log(`Registered '${config.appSlug}' with the Availabooks catalog.`);
+          } catch (error) {
+            if (String(error.message || error) !== "slug_taken") {
+              throw error;
+            }
+          }
+        }
+        this.log("Added existing book.");
+        this.selectedBookPath = bookDir;
+        this.pushState();
+        return;
+      }
+
+      this.log("\nThis is a brand-new, empty repo — enter its title in the prompt at the top of the window.");
+      const details = await this.promptNewBookDetails(bookDir);
+      if (!details) {
+        this.log("Cloned, but not yet initialized — run \"Add Book\" again with the same name to resume.");
+        return;
+      }
+      await this.scaffoldAndRegisterBook(bookDir, details, runLog);
     });
   }
 
@@ -1228,6 +1369,24 @@ class AuthorToolsController {
   }
 
   /**
+   * Opens the WYSIWYG chapter editor for one of the active book's chapter
+   * files. Mirrors handleOpenChapterFile's own draft-branch check -- edits
+   * happen on the author's own draft, same as opening the raw file would.
+   * @param {string} fileName - Chapter file name, e.g. "01-welcome.md".
+   */
+  async handleEditChapterVisual(fileName) {
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
+      return;
+    }
+    const name = await ensureOwnDraftReady(ctx.bookDir, (text) => this.log(text));
+    if (name === null) {
+      return;
+    }
+    openChapterEditor(this.context, ctx.bookDir, ctx.config, fileName);
+  }
+
+  /**
    * Prompts for a new chapter file name, creates it (with a placeholder
    * heading) in the active book's chapters/ folder, and opens it for editing.
    */
@@ -1271,6 +1430,7 @@ class AuthorToolsController {
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
     await vscode.window.showTextDocument(doc, { preview: false });
   }
+
 }
 
 /**
@@ -1468,6 +1628,24 @@ function activate(context) {
       }),
     ),
 
+    vscode.commands.registerCommand("authorTools.editChapter", () =>
+      withBookAndConfig(async (bookDir, config) => {
+        const chapters = listChapters(bookDir);
+        const fileName = await vscode.window.showQuickPick(
+          chapters.map((base) => `${base}.md`),
+          { title: "Choose a chapter to edit visually" },
+        );
+        if (!fileName) {
+          return;
+        }
+        const name = await ensureOwnDraftReady(bookDir, (text) => sharedOutput.log(text));
+        if (name === null) {
+          return;
+        }
+        openChapterEditor(context, bookDir, config, fileName);
+      }),
+    ),
+
     vscode.commands.registerCommand("authorTools.editBookInfo", () =>
       withBookAndConfig(async (bookDir) => {
         openBookInfoEditor(context, bookDir, () => controller.pushState());
@@ -1512,6 +1690,10 @@ function activate(context) {
 
     vscode.commands.registerCommand("authorTools.initializeBook", () =>
       controller.handleInitializeBook(),
+    ),
+
+    vscode.commands.registerCommand("authorTools.addBook", () =>
+      controller.handleAddBook(),
     ),
   );
 }

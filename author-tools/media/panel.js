@@ -29,13 +29,37 @@ const TASKS = [
     label: "Manage Access",
     hint: "Add or remove who can publish this book",
   },
+  {
+    id: "aiPrompts",
+    label: "AI Prompts",
+    hint: "Copy a ready-made prompt to paste into an AI coding session for this book",
+  },
+];
+
+/**
+ * Canned prompts an author can copy into a fresh AI coding session (e.g. a
+ * new Claude Code chat opened on this workspace) to kick off a repeatable
+ * authoring task. Each prompt is self-contained — it names the instructions
+ * file to read and leaves placeholders for whatever's specific to the task
+ * at hand — so it works regardless of which book folder is open.
+ */
+const AI_PROMPTS = [
+  {
+    id: "importPublicDomainBook",
+    label: "Import a public-domain book",
+    prompt:
+      "Read IMPORTING-PUBLIC-DOMAIN-BOOKS.md at the repo root and follow it to import a " +
+      "public-domain book as a new book under books/<slug>.\n\n" +
+      "Source URL: <paste the book's source URL here>\n" +
+      "Target book slug: <slug>",
+  },
 ];
 
 const error = van.state("");
 const initCandidate = van.state("");
 const books = van.state(/** @type {{ path: string, label: string }[]} */ ([]));
 const selectedBookPath = van.state(/** @type {string | undefined} */ (undefined));
-const chapters = van.state(/** @type {{ base: string, title: string }[]} */ ([]));
+const chapters = van.state(/** @type {string[]} */ ([]));
 const assessments = van.state(/** @type {{ fileName: string, title: string }[]} */ ([]));
 const versions = van.state(/** @type {string[]} */ ([]));
 const gitBacked = van.state(false);
@@ -135,7 +159,7 @@ function ghostButton(text, onclick, opts = {}) {
  * Applies a state snapshot from the extension. Resets the preview-target/
  * version/draft-list selections when the selected book itself changes, so a
  * stale branch from a different book can never linger in the picker.
- * @param {{ error?: string, initCandidate?: string, books: { path: string, label: string }[], selectedBookPath?: string, chapters: { base: string, title: string }[], assessments?: { fileName: string, title: string }[], versions?: string[], gitBacked?: boolean, info: string, running?: boolean, signedInEmail?: string | null }} state
+ * @param {{ error?: string, initCandidate?: string, books: { path: string, label: string }[], selectedBookPath?: string, chapters: string[], assessments?: { fileName: string, title: string }[], versions?: string[], gitBacked?: boolean, info: string, running?: boolean, signedInEmail?: string | null }} state
  */
 function applyState(state) {
   error.val = state.error || "";
@@ -248,7 +272,6 @@ function BookSelect() {
     {
       type: "button",
       class: "book-picker",
-      disabled: books.val.length === 0,
       onclick: () => vscode.postMessage({ type: "pickBook" }),
     },
     Icon("book-open"),
@@ -288,20 +311,86 @@ function TaskDetails(task, body) {
 
 /**
  * One row in the Edit task's chapter file list — clicking it asks the
- * extension to open that chapter's markdown file for editing. Shows the
- * chapter's declared name (see book.js's listChaptersWithTitles, sourced
- * from config.json) rather than its raw markdown filename.
- * @param {{ base: string, title: string }} chapter - From the chapters state.
+ * extension to open that chapter's markdown file for editing (raw text, or
+ * visually via the "Edit visually" button, whose own filename field is
+ * where renaming a chapter file now happens). Shows the chapter's own file
+ * name (its base from listChapters), not a config.json-declared title: a
+ * chapter's title can differ per version, but this list only ever acts on
+ * the one underlying file name.
+ * @param {string} base - A chapter file base, from the chapters state.
  */
-function ChapterFileRow(chapter) {
-  const fileName = `${chapter.base}.md`;
-  return button(
-    {
-      type: "button",
-      class: "file-row",
-      onclick: () => vscode.postMessage({ type: "openChapterFile", fileName }),
-    },
-    chapter.title,
+function ChapterFileRow(base) {
+  const fileName = `${base}.md`;
+  return div(
+    { class: "chapter-row" },
+    button(
+      {
+        type: "button",
+        class: "file-row",
+        onclick: () => vscode.postMessage({ type: "openChapterFile", fileName }),
+      },
+      fileName,
+    ),
+    button(
+      {
+        type: "button",
+        class: "secondary icon-btn-sm",
+        title: "Edit visually",
+        onclick: () => vscode.postMessage({ type: "editChapterVisual", fileName }),
+      },
+      Icon("book-open"),
+    ),
+  );
+}
+
+/**
+ * One row in the "AI Prompts" task: clicking it copies that prompt's text to
+ * the clipboard (webview-side only — no round trip to the extension needed).
+ * The button briefly swaps its icon to a checkmark so the click has visible
+ * feedback.
+ * @param {{ id: string, label: string, prompt: string }} entry
+ */
+function AiPromptRow(entry) {
+  const copied = van.state(false);
+  const copy = () => {
+    navigator.clipboard.writeText(entry.prompt).then(() => {
+      copied.val = true;
+      setTimeout(() => { copied.val = false; }, 1500);
+    });
+  };
+  return div(
+    { class: "chapter-row" },
+    button(
+      {
+        type: "button",
+        class: "file-row",
+        title: entry.prompt,
+        onclick: copy,
+      },
+      entry.label,
+    ),
+    button(
+      {
+        type: "button",
+        class: "secondary icon-btn-sm",
+        title: "Copy prompt to clipboard",
+        onclick: copy,
+      },
+      () => (copied.val ? Icon("check-square") : Icon("copy")),
+    ),
+  );
+}
+
+/**
+ * The "AI Prompts" task's body: one row per entry in AI_PROMPTS.
+ */
+function AiPromptsBody() {
+  return div(
+    { class: "task-body" },
+    div(
+      { class: "checklist" },
+      ...AI_PROMPTS.map((entry) => AiPromptRow(entry)),
+    ),
   );
 }
 
@@ -410,7 +499,7 @@ function EditChaptersBody() {
           { class: "checklist" },
           chapters.val.length === 0
             ? p({ class: "choice-hint" }, "No chapter files in this book.")
-            : chapters.val.map((chapter) => ChapterFileRow(chapter)),
+            : chapters.val.map((base) => ChapterFileRow(base)),
         ),
       ),
       EditSubSection(
@@ -653,6 +742,9 @@ function TaskList() {
       }
       if (task.id === "preview") {
         return TaskDetails(task, PreviewPublishBody());
+      }
+      if (task.id === "aiPrompts") {
+        return TaskDetails(task, AiPromptsBody());
       }
       return TaskDetails(task, ManageAccessBody());
     }),

@@ -316,6 +316,17 @@ section {
   background: var(--vscode-list-hoverBackground);
 }
 
+.chapter-row {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.chapter-row .file-row {
+  flex: 1;
+  min-width: 0;
+}
+
 .edit-body {
   gap: 0;
   padding: 0.1rem 0.5rem 0.4rem;

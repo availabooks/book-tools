@@ -49,6 +49,10 @@
         "title": "Availabooks: Edit Assignment…"
       },
       {
+        "command": "authorTools.editChapter",
+        "title": "Availabooks: Edit Chapter Visually…"
+      },
+      {
         "command": "authorTools.editBookInfo",
         "title": "Availabooks: Edit Book Info…"
       },
@@ -71,13 +75,34 @@
       {
         "command": "authorTools.initializeBook",
         "title": "Availabooks: Initialize New Book…"
+      },
+      {
+        "command": "authorTools.addBook",
+        "title": "Availabooks: Add Book…"
       }
     ]
   },
+  "scripts": {
+    "build:chapter-editor": "node scripts/buildChapterEditor.js",
+    "roundtrip-check": "node scripts/roundTripCheck.js"
+  },
   "dependencies": {
+    "@tiptap/core": "3.31.3",
+    "@tiptap/extension-hard-break": "3.31.3",
+    "@tiptap/extension-image": "3.31.3",
+    "@tiptap/extension-link": "3.31.3",
+    "@tiptap/extension-table": "3.31.3",
+    "@tiptap/markdown": "3.31.3",
+    "@tiptap/starter-kit": "3.31.3",
     "cheerio": "^1.0.0",
     "entities": "^5.0.0",
     "js-yaml": "^4.1.0",
     "quill": "^2.0.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }
