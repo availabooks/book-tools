@@ -1,4 +1,6 @@
 const { MarkdownManager } = require("@tiptap/markdown");
+const { getSchema } = require("@tiptap/core");
+const { Node: PMNode } = require("prosemirror-model");
 const StarterKit = require("@tiptap/starter-kit").default;
 const { TableKit } = require("@tiptap/extension-table");
 const { Callout } = require("./chapterMarkdownExtensions/callout");
@@ -11,6 +13,7 @@ const {
 const { CustomHardBreak } = require("./chapterMarkdownExtensions/hardBreak");
 const { CustomLink } = require("./chapterMarkdownExtensions/bookLink");
 const { CustomImage } = require("./chapterMarkdownExtensions/image");
+const { FigureRef } = require("./chapterMarkdownExtensions/figureRef");
 const { RawImageBlock } = require("./chapterMarkdownExtensions/rawImage");
 const { RawCodeBlock } = require("./chapterMarkdownExtensions/rawCodeBlock");
 
@@ -48,19 +51,26 @@ MarkdownManager.prototype.encodeTextForMarkdown = function encodeTextForMarkdown
  * blockquotes, lists, horizontal rules, the default codeBlock node used by
  * RawCodeBlock's parseMarkdown) is used as-is.
  */
-const mgr = new MarkdownManager({
-  extensions: [
-    StarterKit.configure({ hardBreak: false, link: false }),
-    TableKit,
-    CustomImage,
-    CustomLink,
-    Callout,
-    Footnote,
-    CustomHardBreak,
-    RawImageBlock,
-    RawCodeBlock,
-  ],
-});
+const chapterExtensions = [
+  StarterKit.configure({ hardBreak: false, link: false }),
+  TableKit,
+  CustomImage,
+  FigureRef,
+  CustomLink,
+  Callout,
+  Footnote,
+  CustomHardBreak,
+  RawImageBlock,
+  RawCodeBlock,
+];
+
+const mgr = new MarkdownManager({ extensions: chapterExtensions });
+
+// Built once from the same extension list as mgr, purely so
+// estimateBodyOffset (below) can construct a real prosemirror-model Node
+// from a webview-sent doc JSON and use its position/text APIs -- mgr itself
+// only exposes parse/serialize, not the underlying schema or Node class.
+const schema = getSchema(chapterExtensions);
 
 /**
  * Splits trailing footnote-definition paragraphs off the end of a chapter's
@@ -103,6 +113,42 @@ function splitFrontmatter(text) {
 }
 
 /**
+ * Parses a chapter's body markdown (frontmatter already stripped) into a
+ * ProseMirror-JSON doc, handling the same trailing-footnote-definitions
+ * convention as parseChapterMarkdown. Split out of parseChapterMarkdown so
+ * the raw-markdown-modal round trip (chapterEditor.js's "applyMarkdown"
+ * handler) can reparse just the body text a webview textarea holds, without
+ * needing to fabricate a frontmatter fence around it.
+ * @param {string} bodyText - Chapter markdown body, no frontmatter fence.
+ */
+function parseChapterBody(bodyText) {
+  const { body, defs } = extractFootnoteDefs(bodyText.replace(/^\n+/, ""));
+  setFootnoteDefs(defs);
+  const doc = mgr.parse(body);
+  setFootnoteDefs(null);
+  return doc;
+}
+
+/**
+ * Inverse of parseChapterBody: serializes a ProseMirror-JSON doc to just its
+ * markdown body text (no frontmatter fence), renumbering footnotes in
+ * document order and regrouping their definitions at the end. Split out of
+ * serializeChapterMarkdown so the raw-markdown-modal round trip
+ * (chapterEditor.js's "getMarkdown" handler) can show/edit just the body --
+ * frontmatter isn't authored prose and was never part of the live editor doc.
+ * @param {object} doc - ProseMirror-JSON doc.
+ */
+function serializeChapterBody(doc) {
+  beginFootnoteRender();
+  let body = mgr.serialize(doc);
+  const { defs } = endFootnoteRender();
+  if (defs.length > 0) {
+    body += `\n\n------------------------------------------------------------------------\n\n${defs.join("\n\n")}`;
+  }
+  return body;
+}
+
+/**
  * Parses a full chapter markdown file into { frontmatter, doc }, where doc
  * is a ProseMirror-JSON document usable with this module's schema (e.g. via
  * TipTap's Editor in a webview). frontmatter is the raw text between the
@@ -111,10 +157,7 @@ function splitFrontmatter(text) {
  */
 function parseChapterMarkdown(fullText) {
   const { frontmatter, body: afterFrontmatter } = splitFrontmatter(fullText);
-  const { body, defs } = extractFootnoteDefs(afterFrontmatter.replace(/^\n+/, ""));
-  setFootnoteDefs(defs);
-  const doc = mgr.parse(body);
-  setFootnoteDefs(null);
+  const doc = parseChapterBody(afterFrontmatter);
   return { frontmatter, doc };
 }
 
@@ -125,16 +168,65 @@ function parseChapterMarkdown(fullText) {
  * @param {{ frontmatter: string|null, doc: object }} parsed
  */
 function serializeChapterMarkdown({ frontmatter, doc }) {
-  beginFootnoteRender();
-  let body = mgr.serialize(doc);
-  const { defs } = endFootnoteRender();
-  if (defs.length > 0) {
-    body += `\n\n------------------------------------------------------------------------\n\n${defs.join("\n\n")}`;
-  }
+  const body = serializeChapterBody(doc);
   if (frontmatter !== null && frontmatter !== undefined) {
     return `---${frontmatter}---\n\n${body}\n`;
   }
   return `${body}\n`;
 }
 
-module.exports = { parseChapterMarkdown, serializeChapterMarkdown, mgr };
+/**
+ * Best-effort estimate of where a ProseMirror doc position `pos` (e.g. the
+ * live editor's current selection.from) lands as a character offset in that
+ * same doc's serialized markdown body -- used to open the raw-markdown modal
+ * (chapterEditor.js's "getMarkdown" handler) with its cursor already roughly
+ * where the author was working, since there's no exact position mapping
+ * between a ProseMirror doc and its markdown serialization (markdown syntax
+ * characters like "**"/"#"/"> " have no corresponding doc position).
+ *
+ * Locates the top-level block node containing `pos`, serializes doc prefixes
+ * up to (and through) that block to find the block's own span within the
+ * full markdown text, then interpolates linearly within that span by how far
+ * through the block's own plain-text content `pos` falls. Exact at block
+ * boundaries; approximate within a block.
+ * @param {object} doc - ProseMirror-JSON doc.
+ * @param {number} pos - A ProseMirror document position (0..doc content size).
+ */
+function estimateBodyOffset(doc, pos) {
+  const node = PMNode.fromJSON(schema, doc);
+  const clamped = Math.max(0, Math.min(pos, node.content.size));
+  if (node.childCount === 0) {
+    return 0;
+  }
+
+  let childIndex = 0;
+  let childOffset = 0;
+  node.content.forEach((child, offset, index) => {
+    if (clamped >= offset && clamped <= offset + child.nodeSize) {
+      childIndex = index;
+      childOffset = offset;
+    }
+  });
+  const child = node.child(childIndex);
+
+  const posWithinChild = Math.max(0, Math.min(clamped - childOffset - 1, child.content.size));
+  const wholeChildText = child.textBetween(0, child.content.size, "\n", "￼");
+  const prefixChildText = child.textBetween(0, posWithinChild, "\n", "￼");
+  const ratio = wholeChildText.length > 0 ? prefixChildText.length / wholeChildText.length : 0;
+
+  const beforeText = childIndex > 0 ? serializeChapterBody({ type: "doc", content: doc.content.slice(0, childIndex) }) : "";
+  const throughText = serializeChapterBody({ type: "doc", content: doc.content.slice(0, childIndex + 1) });
+  const blockText = throughText.slice(beforeText.length).replace(/^\n+/, "");
+  const blockStart = throughText.length - blockText.length;
+
+  return blockStart + Math.round(ratio * blockText.length);
+}
+
+module.exports = {
+  parseChapterMarkdown,
+  serializeChapterMarkdown,
+  parseChapterBody,
+  serializeChapterBody,
+  estimateBodyOffset,
+  mgr,
+};

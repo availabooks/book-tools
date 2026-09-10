@@ -1,0 +1,143 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        font: 14px/1.5 system-ui, sans-serif;
+        max-width: 520px;
+        margin: 24px auto;
+      }
+      label {
+        display: block;
+        margin-top: 14px;
+        font-weight: 600;
+      }
+      input,
+      select {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 6px;
+        margin-top: 4px;
+      }
+      .hint {
+        color: #666;
+        font-weight: normal;
+        font-size: 12px;
+      }
+      .row {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        margin-top: 18px;
+      }
+      #status {
+        margin-top: 10px;
+        font-weight: 600;
+      }
+      hr {
+        margin-top: 32px;
+      }
+      #prune-results ul {
+        max-height: 240px;
+        overflow-y: auto;
+        font-family: monospace;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h2>Revoicer settings</h2>
+    <p>
+      These describe Revoicer's own page — see this extension's README,
+      "Step 1: selector discovery", for how to find them (open Revoicer,
+      inspect the text field / generate button / result element in DevTools).
+    </p>
+
+    <label
+      >Revoicer origin
+      <span class="hint">e.g. https://app.revoicer.com — no trailing slash or path</span>
+      <input id="origin" type="text" placeholder="https://app.revoicer.com" />
+    </label>
+
+    <div class="row">
+      <button id="grant-btn">Grant access to this origin</button>
+      <span id="grant-status"></span>
+    </div>
+
+    <label
+      >Audio host origin
+      <span class="hint"
+        >Where generated clips are actually hosted (often a different origin than Revoicer itself, e.g. an S3
+        bucket) — needed so the extension can fetch the clip's bytes without hitting CORS. Check a generated clip's
+        download link.</span
+      >
+      <input id="audioHostOrigin" type="text" placeholder="https://revoicer.s3.amazonaws.com" />
+    </label>
+
+    <div class="row">
+      <button id="grant-audio-host-btn">Grant access to this origin</button>
+      <span id="grant-audio-host-status"></span>
+    </div>
+
+    <label
+      >Text input selector
+      <input id="textInputSelector" type="text" />
+    </label>
+
+    <label
+      >Generate button selector
+      <input id="generateButtonSelector" type="text" />
+    </label>
+
+    <label
+      >Result mode
+      <select id="resultMode">
+        <option value="audio-src">An &lt;audio&gt; element's src</option>
+        <option value="download-href">A download link's href</option>
+      </select>
+    </label>
+
+    <label
+      >Result element selector
+      <input id="resultSelector" type="text" />
+    </label>
+
+    <label
+      >Delay between paragraphs (ms)
+      <input id="delayMs" type="number" min="0" />
+    </label>
+
+    <label
+      >Per-paragraph timeout (ms)
+      <input id="timeoutMs" type="number" min="1000" />
+    </label>
+
+    <div class="row">
+      <button id="save-btn">Save</button>
+      <span id="status"></span>
+    </div>
+
+    <hr />
+    <h2>Prune orphaned audio</h2>
+    <p>
+      Finds every audio id a book's published chapters currently reference, then lets you delete any uploaded clip
+      that no paragraph points to anymore (e.g. after editing wording changed that paragraph's id). See
+      <code>AUDIO_PRUNE_TOOL.md</code> in the repo for background.
+    </p>
+
+    <label
+      >Book slug
+      <input id="prune-slug" type="text" placeholder="interpretation" />
+    </label>
+
+    <div class="row">
+      <button id="prune-check-btn">Check for orphaned clips</button>
+      <span id="prune-status"></span>
+    </div>
+
+    <div id="prune-results"></div>
+
+    <script src="options.js" type="module"></script>
+  </body>
+</html>

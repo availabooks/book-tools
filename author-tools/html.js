@@ -1,6 +1,15 @@
 const path = require("path");
+const crypto = require("crypto");
 const cheerio = require("cheerio");
 const { decodeHTML } = require("entities");
+
+// Keyspace for paragraphHashId's 6-character base36 ids (36^6 = 2,176,782,336).
+// 4 characters (36^4 = 1,679,616) gave a ~25% chance of at least one collision
+// in a 1,000-paragraph book once ids became book-wide rather than per-chapter
+// (audio is now a flat /audio/<slug>/<id>.mp3 namespace); 6 characters keeps
+// that risk under 0.03% even for a very large book, with the "-2", "-3", ...
+// dedup suffix below as a safety net regardless.
+const AUDIO_ID_KEYSPACE = 36 ** 6;
 
 const POST_BODY_OPEN_TAG = /<div\b[^>]*\bclass=(["'])[^"']*\bpost-body\b[^"']*\1[^>]*>/i;
 const DIV_TAG = /<div\b[^>]*>|<\/div>/gi;
@@ -153,6 +162,119 @@ function runPreProcess(html) {
 }
 
 /**
+ * A short, content-derived id for a narratable element (see
+ * injectChapterAudio): 6 base36 characters (0-9, a-z) from a SHA-1 hash of
+ * its own normalized text — stable across rebuilds and independent of its
+ * position, so inserting or removing a *different* element elsewhere in
+ * the book never changes it (editing this element's own wording does
+ * change it, which is correct: the old clip no longer matches the new
+ * words anyway). Collisions (two different elements hashing to the same 6
+ * characters) are deduped with a "-2", "-3", ... suffix, same convention as
+ * sections.ts's heading ids.
+ * @param {string} text - Normalized element text.
+ * @param {Set<string>} usedIds - Ids already assigned earlier in this BOOK
+ *   (shared across every chapter, not reset per chapter — see
+ *   injectChapterAudio) — mutated to record the id this call returns.
+ */
+function paragraphHashId(text, usedIds) {
+  const digest = crypto.createHash("sha1").update(text).digest();
+  const base = (digest.readUInt32BE(0) % AUDIO_ID_KEYSPACE).toString(36).padStart(6, "0");
+  let id = base;
+  let suffix = 2;
+  while (usedIds.has(id)) {
+    id = `${base}-${suffix}`;
+    suffix += 1;
+  }
+  usedIds.add(id);
+  return id;
+}
+
+/**
+ * Sets data-audio-id="<hash>" on every narratable element in a chapter
+ * fragment, in document order, using paragraphHashId, and collects the
+ * chapter's audio manifest ({id, src} pairs, in document order) listing
+ * every one of them. src points at "/audio/<bookSlug>/<id>.mp3" — the
+ * public, independently-uploadable endpoint (see
+ * app/src/routes/api/audio.ts), not a build-time copy of a local file.
+ * Whether a given clip actually exists yet is a runtime concern the player
+ * itself handles (audio-player.js), since clips can be uploaded or
+ * replaced at any time without a rebuild.
+ *
+ * "Narratable" = any element with its own text that is a direct child of
+ * the chapter body (not nested inside another narratable element) — so a
+ * callout div like .learning is one narration unit as a whole, not
+ * paragraph-by-paragraph inside it, and a heading is narratable too, same
+ * as a plain <p>. The one exception is a top-level <ul>/<ol>: rather than
+ * the whole list being one unit, each of its own <li> children is marked
+ * individually (so a reader can play/re-record one bullet at a time) — a
+ * nested sub-list inside one of those <li>s is not split further, it stays
+ * absorbed into that <li>'s own flattened text, same as nested content
+ * inside a callout. The one exclusion is the auto-generated footnotes
+ * section (`<section class="footnotes">`, from a chapter's `[^n]:`
+ * definitions) — footnotes are reference notes, not chapter content.
+ * paragraphHashId hashes the element's own *text* (via cheerio's .text(),
+ * which strips all tags), not its markup, so reformatting an element
+ * (wrapping it differently, changing inline emphasis, etc.) without
+ * changing its wording never changes its id or orphans its clip.
+ *
+ * A dedicated data-audio-id attribute is used rather than the plain id
+ * attribute deliberately: a heading already carries a real id for anchor
+ * navigation (Pandoc's own slug, used by cross-chapter book-links and the
+ * on-page outline) — overwriting that would break existing links.
+ * @param {string} html - Chapter body HTML fragment.
+ * @param {string} bookSlug - The book's folder name under books/ — audio
+ *   lives in one flat namespace per book, not per chapter.
+ * @param {Set<string>} usedIds - Ids already assigned earlier in this BOOK
+ *   build — the caller must create ONE Set per book (not per chapter) and
+ *   pass the same instance to every chapter's call, since ids now share a
+ *   single flat namespace across the whole book rather than one per chapter.
+ */
+function injectChapterAudio(html, bookSlug, usedIds) {
+  const $ = loadFragment(html);
+  const audioClips = [];
+
+  function markNarratable(el) {
+    const text = $(el).text().replace(/\s+/g, " ").trim();
+    if (!text) {
+      return;
+    }
+    const id = paragraphHashId(text, usedIds);
+    $(el).attr("data-audio-id", id);
+    audioClips.push({ id, src: `/audio/${bookSlug}/${id}.mp3` });
+  }
+
+  $.root()
+    .children()
+    .filter((_, el) => !$(el).hasClass("footnotes"))
+    .each((_, el) => {
+      const tagName = el.tagName ? el.tagName.toLowerCase() : "";
+      if (tagName === "ul" || tagName === "ol") {
+        $(el)
+          .children("li")
+          .each((_, li) => markNarratable(li));
+        return;
+      }
+      markNarratable(el);
+    });
+
+  return { html: $.html(), audioClips };
+}
+
+/**
+ * A <script type="application/json"> tag embedding a chapter's audio
+ * manifest (see injectChapterAudio) for audio-player.js to read at
+ * runtime — "" when there are no clips, so it's safe to always append to
+ * a chapter's html.
+ * @param {{id: string, src: string}[]} audioClips - Ordered clip manifest.
+ */
+function buildAudioManifestScript(audioClips) {
+  if (audioClips.length === 0) {
+    return "";
+  }
+  return `<script type="application/json" id="audio-manifest">${JSON.stringify(audioClips)}</script>`;
+}
+
+/**
  * Removes every <div> whose class list includes any of classNames. Used by
  * the versioned static-site build (see staticSite.js) to drop content meant
  * only for a sibling version — e.g. a `<div class="beta">` block is stripped
@@ -191,8 +313,12 @@ function chapterNumberFromFilename(filename) {
  * with the target chapter's filename plus a "#"-anchor generated from the
  * link's own text, and prefixes the link text with the target chapter's
  * number (its published filename, e.g. "2.html" -> "2"), label and title,
- * e.g. "Chapter 2. Your First Lines of Code: link text". Anchors whose href
- * doesn't match any chapter in versionChapters are left untouched.
+ * e.g. "Chapter 2. Your First Lines of Code: link text". When the link text
+ * already matches the target chapter's title, the title and colon are
+ * omitted (avoiding "Chapter 2. Your First Lines of Code: Your First Lines
+ * of Code") and the result is just "Chapter 2. Your First Lines of Code".
+ * Anchors whose href doesn't match any chapter in versionChapters are left
+ * untouched.
  * @param {string} html - Chapter HTML.
  * @param {string} chapterLabel - config.json's chapterLabel (e.g. "Chapter").
  * @param {{id: string, title: string, filename: string}[]} versionChapters - This version's chapter list, from config.json.
@@ -210,7 +336,145 @@ function rewriteBookLinks(html, chapterLabel, versionChapters) {
     const anchor = linkText.trim().toLowerCase().replace(/\s+/g, "-");
     const chapterNumber = chapterNumberFromFilename(target.filename);
     $link.attr("href", `${target.filename}#${anchor}`);
-    $link.text(`${chapterLabel} ${chapterNumber}. ${target.title}: ${linkText}`);
+    const prefix = `${chapterLabel} ${chapterNumber}. ${target.title}`;
+    $link.text(
+      linkText.trim() === target.title.trim() ? prefix : `${prefix}: ${linkText}`,
+    );
+  });
+  return $.html();
+}
+
+/**
+ * Prefixes every formal figure's number with its chapter number, e.g.
+ * pandoc-crossref's own "Figure 1: caption" becomes "Figure 6.1: caption" for
+ * chapter 6 — matching the section-numbering convention h2 headings already
+ * get from pandoc's own `-N --number-offset` (see pandoc.js). Figure
+ * numbering itself is unaffected: pandoc-crossref still restarts its own
+ * counter at 1 every chapter (each chapter is its own pandoc invocation, see
+ * pandoc.js), this only changes the displayed text. Three places carry that
+ * literal number as text (verified against a real pandoc + pandoc-crossref
+ * run — neither figures nor their reference links carry any machine-readable
+ * number attribute the way numbered headings do):
+ *   - `<figure id="fig:xxx"><figcaption aria-hidden="true">Figure 1: ...</figcaption>`
+ *   - the sibling `<img alt="Figure 1: ...">` (pandoc-crossref duplicates the
+ *     caption into alt)
+ *   - a same-chapter reference's own `<a href="#fig:xxx">fig. 1</a>` (from
+ *     `[@fig:xxx]`, resolved natively by pandoc-crossref since it's within the
+ *     same pandoc invocation)
+ * Each is matched on its trailing digits rather than exact wording/casing
+ * ("Figure "/"fig. "), so this isn't brittle against a pandoc-crossref
+ * version that phrases either one differently.
+ * @param {string} html - Chapter HTML fresh from pandoc (already crossref-numbered).
+ * @param {number} chapterNumber - This chapter's number, e.g. 6 for "6.html".
+ */
+function prefixFigureNumbers(html, chapterNumber) {
+  const $ = loadFragment(html);
+  const NUMBER_SUFFIX_RE = /^(.*?)(\d+)$/;
+
+  function prefixTrailingNumber(text) {
+    const beforeColon = text.indexOf(":");
+    const head = beforeColon === -1 ? text : text.slice(0, beforeColon);
+    const tail = beforeColon === -1 ? "" : text.slice(beforeColon);
+    const match = NUMBER_SUFFIX_RE.exec(head);
+    if (!match) {
+      return null;
+    }
+    return `${match[1]}${chapterNumber}.${match[2]}${tail}`;
+  }
+
+  $("figure[id^='fig:']").each((_, el) => {
+    const $figure = $(el);
+    const $figcaption = $figure.find("figcaption").first();
+    const $img = $figure.find("img").first();
+    const captionText = $figcaption.text();
+    const newCaption = prefixTrailingNumber(captionText);
+    if (newCaption === null) {
+      return;
+    }
+    $figcaption.text(newCaption);
+    const altText = $img.attr("alt");
+    if (altText) {
+      const newAlt = prefixTrailingNumber(altText);
+      if (newAlt !== null) {
+        $img.attr("alt", newAlt);
+      }
+    }
+  });
+
+  $("a[href^='#fig:']").each((_, el) => {
+    const $link = $(el);
+    const newText = prefixTrailingNumber($link.text());
+    if (newText !== null) {
+      $link.text(newText);
+    }
+  });
+
+  return $.html();
+}
+
+/**
+ * Collects every formal figure's chapter-prefixed display number out of one
+ * already-built chapter's HTML (i.e. after prefixFigureNumbers has run),
+ * keyed by its `fig:xxx` id — e.g. `{"fig:dehn": "6.1"}`. Used to resolve
+ * cross-chapter figure references (see rewriteFigureLinks): those need the
+ * real number of a figure that lives in a *different* chapter's own separate
+ * pandoc invocation, which is only known once that chapter has been built.
+ * @param {string} html - One chapter's built HTML (post prefixFigureNumbers).
+ */
+function collectFigureNumbers(html) {
+  const $ = loadFragment(html);
+  const numbers = {};
+  $("figure[id^='fig:']").each((_, el) => {
+    const $figure = $(el);
+    const id = $figure.attr("id");
+    const captionText = $figure.find("figcaption").first().text();
+    const match = /^Figure\s+([\d.]+):/.exec(captionText);
+    if (id && match) {
+      numbers[id] = match[1];
+    }
+  });
+  return numbers;
+}
+
+/**
+ * Rewrites each `class="figure-link"` anchor for one built version of a
+ * book — the cross-chapter counterpart to rewriteBookLinks, for a reference
+ * to a figure in a *different* chapter (see chapterMarkdownExtensions/
+ * figureRef.js). Such a link comes out of pandoc as
+ * `<a class="figure-link" href="chapter-id#fig:some-id">placeholder</a>`
+ * (from markdown `[...](chapter-id#fig:some-id){.figure-link}`) — pandoc-
+ * crossref can't resolve this itself, since the figure's label lives in a
+ * different chapter's own separate pandoc invocation (unlike a same-chapter
+ * `[@fig:some-id]`, which it resolves natively). This replaces the href with
+ * the target chapter's real filename plus the figure's own anchor, and
+ * replaces the link text with "fig. <number>" — matching pandoc-crossref's
+ * own same-chapter reference wording (see prefixFigureNumbers) so a reader
+ * sees the same phrasing either way. An anchor whose chapter id doesn't match
+ * any chapter in versionChapters, or whose figure id isn't in figureNumbers,
+ * is left untouched, same "silently broken" convention rewriteBookLinks
+ * already uses for a bad `.book-link`.
+ * @param {string} html - Chapter HTML.
+ * @param {Record<string, string>} figureNumbers - Book-wide fig-id -> display-number map, from collectFigureNumbers.
+ * @param {{id: string, title: string, filename: string}[]} versionChapters - This version's chapter list, from config.json.
+ */
+function rewriteFigureLinks(html, figureNumbers, versionChapters) {
+  const $ = loadFragment(html);
+  $("a.figure-link").each((_, el) => {
+    const $link = $(el);
+    const href = ($link.attr("href") || "").trim();
+    const hashIndex = href.indexOf("#");
+    if (hashIndex === -1) {
+      return;
+    }
+    const targetChapterId = href.slice(0, hashIndex);
+    const figId = href.slice(hashIndex + 1);
+    const target = versionChapters.find((chapter) => chapter.id === targetChapterId);
+    const number = figureNumbers[figId];
+    if (!target || !number) {
+      return;
+    }
+    $link.attr("href", `${target.filename}#${figId}`);
+    $link.text(`fig. ${number}`);
   });
   return $.html();
 }
@@ -299,9 +563,14 @@ module.exports = {
   sectionsFromChapterHtml,
   makeAiConversation,
   runPreProcess,
+  injectChapterAudio,
+  buildAudioManifestScript,
   removeDivsWithAnyClass,
   chapterNumberFromFilename,
   rewriteBookLinks,
+  prefixFigureNumbers,
+  collectFigureNumbers,
+  rewriteFigureLinks,
   normalizeHtmlForCompare,
   htmlContentEquals,
   splitAroundPost,

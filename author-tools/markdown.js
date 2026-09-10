@@ -3,7 +3,7 @@ const path = require("path");
 const yaml = require("js-yaml");
 
 const { convertMarkdownToHtml } = require("./pandoc");
-const { runPreProcess } = require("./html");
+const { runPreProcess, prefixFigureNumbers } = require("./html");
 
 /**
  * Pulls "_$_"-prefixed pre-process params out of a chapter's YAML frontmatter.
@@ -72,14 +72,17 @@ function chapterModules(bookDir, chapterBase) {
  * and the static-site build path.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {string} chapterBase - Chapter id without extension, e.g. '1'.
- * @param {number} [chapterNumber] - See processDocument.
+ * @param {number} [chapterNumber] - See processDocument. Also used to prefix
+ *   this chapter's formal figure numbers (see html.js's prefixFigureNumbers).
  */
 async function localChapterHtml(bookDir, chapterBase, chapterNumber) {
   const fileContents = fs.readFileSync(
     path.join(bookDir, "chapters", `${chapterBase}.md`),
     "utf8",
   );
-  return runPreProcess(await processDocument(fileContents, chapterBase, chapterNumber));
+  const resolvedChapterNumber = chapterNumber === undefined ? Number(chapterBase) : chapterNumber;
+  const html = await processDocument(fileContents, chapterBase, resolvedChapterNumber);
+  return runPreProcess(prefixFigureNumbers(html, resolvedChapterNumber));
 }
 
 module.exports = {

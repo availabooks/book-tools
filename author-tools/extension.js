@@ -2,9 +2,10 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 
-const { findBooks, manuscriptOutDirFor, draftOutDirForBranch, listChapters, listAssessments, listAssessmentsWithTitles, readConfig, versionNames } = require("./book");
+const { findBooks, manuscriptOutDirFor, draftOutDirForBranch, listChapters, listAssessments, listAssessmentsWithTitles, listImages, addImageToBook, readConfig, versionNames } = require("./book");
+const { listAiPrompts, PROMPTS_DIR } = require("./aiPrompts");
 const { openAssessmentEditor } = require("./assessmentEditor");
-const { openChapterEditor } = require("./chapterEditor");
+const { ChapterEditorProvider, CHAPTER_EDITOR_VIEW_TYPE } = require("./chapterEditor");
 const { openBookInfoEditor } = require("./bookInfoEditor");
 const { deployPreview } = require("./staticDeploy");
 const { buildStaticSite } = require("./staticSite");
@@ -27,6 +28,21 @@ const {
 } = require("./git");
 
 let selectedBookPath;
+let extensionContext;
+
+// workspaceState (not globalState) since a remembered path is only valid for
+// the workspace it was found in.
+const SELECTED_BOOK_KEY = "authorTools.selectedBookPath";
+
+/**
+ * Remembers bookPath as the module-level (command-palette) selection and
+ * persists it so it survives an extension/window reload.
+ * @param {string | undefined} bookPath
+ */
+function rememberSelectedBookPath(bookPath) {
+  selectedBookPath = bookPath;
+  extensionContext.workspaceState.update(SELECTED_BOOK_KEY, bookPath);
+}
 
 /**
  * Appends a line to the shared output channel.
@@ -86,7 +102,7 @@ async function resolveBook() {
     return undefined;
   }
   if (books.length === 1) {
-    selectedBookPath = books[0].path;
+    rememberSelectedBookPath(books[0].path);
     return selectedBookPath;
   }
   if (selectedBookPath && books.some((book) => book.path === selectedBookPath)) {
@@ -99,7 +115,7 @@ async function resolveBook() {
   if (!picked) {
     return undefined;
   }
-  selectedBookPath = picked.bookPath;
+  rememberSelectedBookPath(picked.bookPath);
   return selectedBookPath;
 }
 
@@ -423,7 +439,10 @@ class AuthorToolsController {
     this.context = context;
     this.webviews = new Set();
     this.webviewListeners = new Map();
-    this.selectedBookPath = undefined;
+    // Restores the book the sidebar was last showing, so it doesn't reset to
+    // the first-found book on every window reload — validated against the
+    // books actually found (see pushState) before ever being trusted.
+    this.selectedBookPath = context.workspaceState.get(SELECTED_BOOK_KEY);
     this.chapterWatcher = undefined;
     this.assessmentWatcher = undefined;
     this.running = false;
@@ -431,6 +450,23 @@ class AuthorToolsController {
     // this session — avoids re-checking out / re-prompting sign-in on every
     // pushState (e.g. a chapter-folder file-watcher tick). Cleared on sign-out.
     this.gitReadyBooks = new Set();
+    this.watchAiPrompts();
+  }
+
+  /**
+   * Watches ai-prompts/ (global, not scoped to the selected book — see
+   * watchBook for that per-book counterpart) so adding, editing, or removing
+   * a prompt file refreshes every open webview without switching books.
+   */
+  watchAiPrompts() {
+    const refresh = () => this.pushState();
+    const watcher = vscode.workspace.createFileSystemWatcher(
+      new vscode.RelativePattern(PROMPTS_DIR, "*.txt"),
+    );
+    watcher.onDidCreate(refresh);
+    watcher.onDidChange(refresh);
+    watcher.onDidDelete(refresh);
+    this.context.subscriptions.push(watcher);
   }
 
   /**
@@ -545,7 +581,8 @@ class AuthorToolsController {
 
   /**
    * Data for the webview: the current book list/selection, its chapters/
-   * assessments/versions, and whether it's git-backed.
+   * assessments/versions, whether it's git-backed, and the global (not
+   * book-scoped) AI Prompts list read fresh from ai-prompts/ every time.
    * @param {{ path: string, label: string }[]} books
    * @param {string | undefined} bookDir
    */
@@ -560,11 +597,13 @@ class AuthorToolsController {
         selectedBookPath: undefined,
         chapters: [],
         assessments: [],
+        images: [],
         versions: [],
         gitBacked: false,
         info: "",
         running: this.running,
         signedInEmail: authClient.signedInEmail(),
+        aiPrompts: listAiPrompts(),
       };
     }
 
@@ -577,11 +616,13 @@ class AuthorToolsController {
       selectedBookPath: bookDir,
       chapters: config ? listChapters(bookDir) : [],
       assessments: config ? listAssessmentsWithTitles(bookDir) : [],
+      images: config ? listImages(bookDir) : [],
       versions: config ? versionNames(config) : [],
       gitBacked: isGitRepo(bookDir),
       info,
       running: this.running,
       signedInEmail: authClient.signedInEmail(),
+      aiPrompts: listAiPrompts(),
     };
   }
 
@@ -597,7 +638,7 @@ class AuthorToolsController {
       ? (books.some((book) => book.path === this.selectedBookPath) ? this.selectedBookPath : books[0].path)
       : undefined;
     const changed = bookDir !== this.selectedBookPath;
-    this.selectedBookPath = bookDir;
+    this.setSelectedBookPath(bookDir);
     if (changed) {
       this.watchBook(bookDir);
     }
@@ -605,6 +646,16 @@ class AuthorToolsController {
     if (changed && bookDir) {
       this.ensureGitSetup(bookDir);
     }
+  }
+
+  /**
+   * Sets this.selectedBookPath and persists it to workspaceState so it's
+   * restored (see constructor) the next time this workspace is opened.
+   * @param {string | undefined} bookDir
+   */
+  setSelectedBookPath(bookDir) {
+    this.selectedBookPath = bookDir;
+    this.context.workspaceState.update(SELECTED_BOOK_KEY, bookDir);
   }
 
   /**
@@ -618,7 +669,7 @@ class AuthorToolsController {
     if (bookDir === this.selectedBookPath) {
       return;
     }
-    this.selectedBookPath = bookDir;
+    this.setSelectedBookPath(bookDir);
     this.pushState();
   }
 
@@ -769,6 +820,15 @@ class AuthorToolsController {
         break;
       case "addAssignment":
         this.handleAddAssignment();
+        break;
+      case "addImage":
+        this.handleAddImage();
+        break;
+      case "openImageFile":
+        this.handleOpenImageFile(message.fileName);
+        break;
+      case "deleteImage":
+        this.handleDeleteImage(message.fileName);
         break;
       case "refreshPreviewTargets":
         this.handleRefreshPreviewTargets();
@@ -957,7 +1017,7 @@ class AuthorToolsController {
     await initializeManuscriptBranch(folder, email, name.firstName, name.lastName, runLog);
     await authClient.createBook(bookSlug, title, email, runLog);
     this.log(`\nInitialized '${title}'.`);
-    this.selectedBookPath = folder;
+    this.setSelectedBookPath(folder);
     this.pushState();
     vscode.window.showInformationMessage(
       `Initialized '${title}'. Use Edit Book Info to add co-authors, then Preview and Publish when ready.`,
@@ -1054,7 +1114,7 @@ class AuthorToolsController {
           }
         }
         this.log("Added existing book.");
-        this.selectedBookPath = bookDir;
+        this.setSelectedBookPath(bookDir);
         this.pushState();
         return;
       }
@@ -1330,6 +1390,85 @@ class AuthorToolsController {
   }
 
   /**
+   * Prompts for an image file (native OS file picker) and copies it into the
+   * active book's images/ folder -- the Edit task's "Images" sub-section's
+   * "+" button. Mirrors handleAddAssignment's draft-branch check, but there's
+   * no editor to open afterward: the image just becomes available to insert
+   * from a chapter's "Insert Image" popover.
+   */
+  async handleAddImage() {
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
+      return;
+    }
+    const name = await ensureOwnDraftReady(ctx.bookDir, (text) => this.log(text));
+    if (name === null) {
+      return;
+    }
+    const uris = await vscode.window.showOpenDialog({
+      title: "Add Image",
+      canSelectMany: false,
+      filters: { Images: ["png", "jpg", "jpeg", "gif", "webp", "svg"] },
+    });
+    if (!uris || uris.length === 0) {
+      return;
+    }
+    sharedOutput.show();
+    this.log(`\nAdding ${path.basename(uris[0].fsPath)}...`);
+    const added = await addImageToBook(ctx.bookDir, uris[0].fsPath, (text) => this.log(text));
+    this.log(`Added image ${added}.`);
+    this.pushState();
+  }
+
+  /**
+   * Opens one of the active book's images/ files with VS Code's built-in
+   * image preview -- the Edit task's "Images" sub-section's row click.
+   * @param {string} fileName - Existing images/ filename.
+   */
+  async handleOpenImageFile(fileName) {
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
+      return;
+    }
+    const filePath = path.join(ctx.bookDir, "images", fileName);
+    try {
+      await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(filePath));
+    } catch (error) {
+      vscode.window.showErrorMessage(`Could not open ${filePath}: ${error.message || error}`);
+    }
+  }
+
+  /**
+   * Deletes one of the active book's images/ files, after an explicit
+   * confirmation (this doesn't check whether any chapter still references
+   * it -- a deleted image just leaves a broken reference to fix up, same as
+   * deleting a chapter file would).
+   * @param {string} fileName - Existing images/ filename.
+   */
+  handleDeleteImage(fileName) {
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
+      return;
+    }
+    vscode.window
+      .showWarningMessage(`Delete image "${fileName}"? This cannot be undone.`, { modal: true }, "Delete")
+      .then((choice) => {
+        if (choice !== "Delete") {
+          return;
+        }
+        this.runExclusive(`Deleting ${fileName}`, async () => {
+          const name = await ensureOwnDraftReady(ctx.bookDir, (text) => this.log(text));
+          if (name === null) {
+            return;
+          }
+          fs.unlinkSync(path.join(ctx.bookDir, "images", fileName));
+          this.log(`\nDeleted ${fileName}.`);
+          this.pushState();
+        });
+      });
+  }
+
+  /**
    * Resolves the active book, then opens the book info editor for its
    * config.json (title, authors, versions, ...).
    */
@@ -1383,7 +1522,8 @@ class AuthorToolsController {
     if (name === null) {
       return;
     }
-    openChapterEditor(this.context, ctx.bookDir, ctx.config, fileName);
+    const uri = vscode.Uri.file(path.join(ctx.bookDir, "chapters", fileName));
+    await vscode.commands.executeCommand("vscode.openWith", uri, CHAPTER_EDITOR_VIEW_TYPE);
   }
 
   /**
@@ -1575,13 +1715,19 @@ class AuthorToolsViewProvider {
  * @param {vscode.ExtensionContext} context
  */
 function activate(context) {
+  extensionContext = context;
+  selectedBookPath = context.workspaceState.get(SELECTED_BOOK_KEY);
   sharedOutput.init(context);
   authClient.init(context);
 
   const controller = new AuthorToolsController(context);
   const provider = new AuthorToolsViewProvider(context, controller);
+  const chapterEditorProvider = new ChapterEditorProvider(context, controller, ensureOwnDraftReady, log);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("authorTools.menu", provider, {
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
+    vscode.window.registerCustomEditorProvider(CHAPTER_EDITOR_VIEW_TYPE, chapterEditorProvider, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
     vscode.window.onDidChangeActiveTextEditor(() => controller.syncActiveEditor()),
@@ -1629,7 +1775,7 @@ function activate(context) {
     ),
 
     vscode.commands.registerCommand("authorTools.editChapter", () =>
-      withBookAndConfig(async (bookDir, config) => {
+      withBookAndConfig(async (bookDir) => {
         const chapters = listChapters(bookDir);
         const fileName = await vscode.window.showQuickPick(
           chapters.map((base) => `${base}.md`),
@@ -1642,7 +1788,8 @@ function activate(context) {
         if (name === null) {
           return;
         }
-        openChapterEditor(context, bookDir, config, fileName);
+        const uri = vscode.Uri.file(path.join(bookDir, "chapters", fileName));
+        await vscode.commands.executeCommand("vscode.openWith", uri, CHAPTER_EDITOR_VIEW_TYPE);
       }),
     ),
 

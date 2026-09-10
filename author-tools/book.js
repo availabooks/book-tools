@@ -1,5 +1,18 @@
 const fs = require("fs");
 const path = require("path");
+const { Jimp } = require("jimp");
+
+// Longest side an added image is allowed to keep, in pixels -- past this, a
+// straight-from-camera/phone photo is far larger than any book page will
+// ever display it, so it's downscaled on the way in rather than shipping
+// (and having every reader download) the original resolution.
+const MAX_IMAGE_DIMENSION = 2000;
+
+// Skipped by downscaling (but still copied in as-is): .svg is vector (Jimp
+// can't read it at all -- falls into readAsImage's own catch below anyway),
+// and .gif is usually animated, where a naive resize would collapse it to a
+// single frame.
+const NEVER_DOWNSCALE_EXTENSIONS = new Set([".svg", ".gif"]);
 
 /**
  * True when dir directly contains a config.json (i.e. is a book folder).
@@ -81,18 +94,25 @@ function findBooks(workspaceFolderPaths) {
 }
 
 /**
- * The root directory a book's build outputs live under: "local" inside the
- * directory containing the "books" folder (or, for a book opened as its own
- * workspace folder with no "books" wrapper, "local" inside the book folder's
- * own parent). Everything under here — manuscript/, draft/, and the dev/
- * stable system-files junctions — is local build/preview output, gitignored
- * as a whole rather than piece by piece.
+ * The monorepo root directory for a book: the directory containing the
+ * "books" folder (or, for a book opened as its own workspace folder with no
+ * "books" wrapper, the book folder's own parent) — the same level as "tools".
+ * @param {string} bookDir - Absolute path to a book folder.
+ */
+function repoRootFor(bookDir) {
+  const parent = path.dirname(bookDir);
+  return path.basename(parent) === "books" ? path.dirname(parent) : parent;
+}
+
+/**
+ * The root directory a book's build outputs live under: "local" inside
+ * repoRootFor(bookDir). Everything under here — manuscript/, draft/, and the
+ * dev/stable system-files junctions — is local build/preview output,
+ * gitignored as a whole rather than piece by piece.
  * @param {string} bookDir - Absolute path to a book folder.
  */
 function outputRootFor(bookDir) {
-  const parent = path.dirname(bookDir);
-  const root = path.basename(parent) === "books" ? path.dirname(parent) : parent;
-  return path.join(root, "local");
+  return path.join(repoRootFor(bookDir), "local");
 }
 
 /**
@@ -146,6 +166,65 @@ function listChapters(bookDir) {
   return bases.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
 }
 
+// A solo `![alt](src)` immediately followed by a pandoc bracketed attribute
+// list carrying a `#fig:some-id` (see chapterMarkdownExtensions/image.js's
+// own IMAGE_ATTRS_RE, which this deliberately keeps simpler than -- it only
+// needs the alt text and the figure id, not width/height/title, since this
+// runs over another chapter's raw markdown text server-side, for the
+// cross-chapter "Figure ref" picker, not over a live editor document).
+const FORMAL_FIGURE_RE = /!\[([^\]]*)\]\([^)]*\)\s*\{[^}]*#fig:([a-z0-9-]+)[^}]*\}/gi;
+
+/**
+ * Every formal (numbered) figure in a chapter's raw markdown text, in
+ * document order -- id and caption only. Used to populate the "Figure ref"
+ * picker's figure list for a chapter *other* than the one currently open in
+ * the editor (chapterEditor.js), where formalFigures() in
+ * media/chapterEditorPanel.js -- which scans the live TipTap document -- has
+ * no access to that other chapter's content.
+ * @param {string} markdownText - Full markdown file contents.
+ */
+function listFormalFigures(markdownText) {
+  const figures = [];
+  FORMAL_FIGURE_RE.lastIndex = 0;
+  let match;
+  while ((match = FORMAL_FIGURE_RE.exec(markdownText))) {
+    const [, alt, figureId] = match;
+    figures.push({ figureId, label: alt.trim() || `(untitled figure ${figureId})` });
+  }
+  return figures;
+}
+
+/**
+ * The source chapter base (e.g. "01-welcome", for chapters/01-welcome.md) for
+ * a version chapter's id (e.g. "welcome") — matched by suffix, since a
+ * version's chapters are declared by id in config.json while source files
+ * keep their own numeric-prefixed names.
+ * @param {string} bookDir - Absolute path to the book folder.
+ * @param {string} chapterId - A version chapter's id, from config.json.
+ */
+function sourceBaseForChapterId(bookDir, chapterId) {
+  const bases = listChapters(bookDir);
+  const match = bases.find((base) => base === chapterId) || bases.find((base) => base.endsWith(chapterId));
+  if (!match) {
+    throw new Error(`No chapter file in ${bookDir}'s chapters/ folder ends with id '${chapterId}'.`);
+  }
+  return match;
+}
+
+/**
+ * Absolute path to the book folder containing a chapter file, given the
+ * chapter file's own absolute path -- inverts the fixed
+ * "<bookDir>/chapters/<file>.md" layout listChapters (above) assumes.
+ * chapterEditor.js's ChapterEditorProvider needs this because
+ * resolveCustomTextEditor is only ever handed a vscode.Uri for the chapter
+ * file itself, not the bookDir/config an ordinary function call could pass
+ * in directly.
+ * @param {string} chapterFilePath - Absolute path to a chapter .md file.
+ */
+function bookDirForChapterFile(chapterFilePath) {
+  return path.dirname(path.dirname(chapterFilePath));
+}
+
 /**
  * Filenames directly inside a book's assessments/ folder, sorted.
  * @param {string} bookDir - Absolute path to a book folder.
@@ -186,6 +265,134 @@ function listAssessmentsWithTitles(bookDir) {
     }
     return { fileName, title: title || fileName };
   });
+}
+
+/**
+ * Filenames directly inside a book's images/ folder, sorted — sister folder
+ * to chapters/ and assessments/, referenced from chapter markdown as
+ * "images/<fileName>" (see chapterMarkdownExtensions/image.js's resolveSrc
+ * and staticSite.js's per-version copy).
+ * @param {string} bookDir - Absolute path to a book folder.
+ */
+function listImages(bookDir) {
+  const imagesDir = path.join(bookDir, "images");
+  let names;
+  try {
+    names = fs.readdirSync(imagesDir);
+  } catch {
+    return [];
+  }
+  return names.filter((name) => {
+    try {
+      return fs.statSync(path.join(imagesDir, name)).isFile();
+    } catch {
+      return false;
+    }
+  }).sort();
+}
+
+/**
+ * Downscales sourcePath into destPath if it's a raster image wider or taller
+ * than MAX_IMAGE_DIMENSION, preserving aspect ratio -- returns true if it did
+ * (destPath was written). Returns false (destPath untouched) for a format
+ * Jimp can't decode (e.g. .svg), one of NEVER_DOWNSCALE_EXTENSIONS, or one
+ * already within the size limit; callers fall back to a plain copy.
+ * @param {string} sourcePath - Absolute path to the source image file.
+ * @param {string} destPath - Absolute path to write the downscaled image to.
+ * @param {(text: string) => void} [log] - Output sink for a progress line.
+ */
+async function downscaleIfNeeded(sourcePath, destPath, log) {
+  if (NEVER_DOWNSCALE_EXTENSIONS.has(path.extname(sourcePath).toLowerCase())) {
+    return false;
+  }
+  let image;
+  try {
+    image = await Jimp.read(sourcePath);
+  } catch {
+    return false;
+  }
+  const { width, height } = image.bitmap;
+  if (width <= MAX_IMAGE_DIMENSION && height <= MAX_IMAGE_DIMENSION) {
+    return false;
+  }
+  image.resize(width >= height ? { w: MAX_IMAGE_DIMENSION } : { h: MAX_IMAGE_DIMENSION });
+  await image.write(destPath);
+  if (log) {
+    log(`  Downscaled ${path.basename(sourcePath)} from ${width}x${height} to ${image.bitmap.width}x${image.bitmap.height}.`);
+  }
+  return true;
+}
+
+/**
+ * Copies an external image file into a book's images/ folder (creating it if
+ * needed), keeping its original file name unless that would clobber an
+ * existing image -- in which case a "-2", "-3", ... suffix is inserted
+ * before the extension until the name is free. A raster image wider or
+ * taller than MAX_IMAGE_DIMENSION is downscaled to fit on the way in (see
+ * downscaleIfNeeded); anything else (already within the limit, a vector/
+ * animated format, or a file Jimp can't decode) is copied through as-is.
+ * Returns the resulting file name (not a full path) so callers can build its
+ * "images/<fileName>" markdown reference.
+ * @param {string} bookDir - Absolute path to a book folder.
+ * @param {string} sourcePath - Absolute path to the image file being added.
+ * @param {(text: string) => void} [log] - Output sink for a progress line.
+ */
+async function addImageToBook(bookDir, sourcePath, log) {
+  const imagesDir = path.join(bookDir, "images");
+  fs.mkdirSync(imagesDir, { recursive: true });
+  const ext = path.extname(sourcePath);
+  const base = path.basename(sourcePath, ext);
+  let destName = `${base}${ext}`;
+  let suffix = 2;
+  while (fs.existsSync(path.join(imagesDir, destName))) {
+    destName = `${base}-${suffix}${ext}`;
+    suffix += 1;
+  }
+  const destPath = path.join(imagesDir, destName);
+  const downscaled = await downscaleIfNeeded(sourcePath, destPath, log);
+  if (!downscaled) {
+    fs.copyFileSync(sourcePath, destPath);
+  }
+  return destName;
+}
+
+/**
+ * A book's accepted-word list for the chapter editor's spell checker
+ * (dictionary.json, sibling to config.json) -- shared per-book rather than
+ * per-author, since the words involved (proper nouns, place names, period
+ * terms) are properties of the book's own content, not personal preference,
+ * and every collaborator editing that book's chapters should see the same
+ * ones as accepted. Empty (not an error) if the file doesn't exist yet --
+ * every book had no custom words before this feature existed.
+ * @param {string} bookDir - Absolute path to a book folder.
+ */
+function readDictionary(bookDir) {
+  try {
+    const raw = fs.readFileSync(path.join(bookDir, "dictionary.json"), "utf8");
+    const words = JSON.parse(raw);
+    return Array.isArray(words) ? words : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Adds a word to a book's dictionary.json (creating it if needed), sorted
+ * and deduped (case-insensitively, keeping the first-seen casing) so the
+ * file stays a clean, low-churn diff for collaborators. Returns the full
+ * updated word list.
+ * @param {string} bookDir - Absolute path to a book folder.
+ * @param {string} word
+ */
+function addDictionaryWord(bookDir, word) {
+  const trimmed = (word || "").trim();
+  const words = readDictionary(bookDir);
+  if (trimmed && !words.some((existing) => existing.toLowerCase() === trimmed.toLowerCase())) {
+    words.push(trimmed);
+  }
+  words.sort((a, b) => a.localeCompare(b));
+  fs.writeFileSync(path.join(bookDir, "dictionary.json"), `${JSON.stringify(words, null, 2)}\n`, "utf8");
+  return words;
 }
 
 /**
@@ -264,12 +471,20 @@ function validateChapterBaseName(bookDir, proposedBase, excludeBase) {
 
 module.exports = {
   findBooks,
+  repoRootFor,
   outputRootFor,
   manuscriptOutDirFor,
   draftOutDirForBranch,
   listChapters,
+  listFormalFigures,
+  sourceBaseForChapterId,
+  bookDirForChapterFile,
   listAssessments,
   listAssessmentsWithTitles,
+  listImages,
+  addImageToBook,
+  readDictionary,
+  addDictionaryWord,
   readConfig,
   versionNames,
   strandedChapterId,

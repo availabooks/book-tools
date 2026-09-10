@@ -57,6 +57,10 @@
       {
         "command": "developerTools.publishApp",
         "title": "Availabooks: Publish App"
+      },
+      {
+        "command": "developerTools.manageBookAllowlist",
+        "title": "Availabooks: Manage Book Access (Cloudflare Router)"
       }
     ]
   },

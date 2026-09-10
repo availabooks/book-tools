@@ -30,7 +30,17 @@ function runPandocProcess(args, input) {
 
     child.on("close", (code) => {
       if (code !== 0) {
-        reject(new Error(`pandoc exited with code ${code}: ${Buffer.concat(stderrChunks).toString("utf8")}`));
+        const stderr = Buffer.concat(stderrChunks).toString("utf8");
+        if (/pandoc-crossref/i.test(stderr) && /(does not exist|not found|no such file|could not find|enoent)/i.test(stderr)) {
+          reject(
+            new Error(
+              "pandoc-crossref was not found on PATH. Install a release matching your pandoc version from " +
+                "https://github.com/lierdakil/pandoc-crossref/releases and reload the window.",
+            ),
+          );
+          return;
+        }
+        reject(new Error(`pandoc exited with code ${code}: ${stderr}`));
         return;
       }
       resolve(Buffer.concat(stdoutChunks).toString("utf8"));
@@ -59,7 +69,14 @@ async function resolvePandoc() {
 /**
  * Converts markdown to HTML the same way tools/utils.py's processDocument does:
  * markdown-smart input, numbered sections offset so the chapter's own H1 lands
- * on chapterNumber, no line wrapping.
+ * on chapterNumber, no line wrapping. Runs pandoc-crossref as a filter so any
+ * formal figure (an image carrying a `#fig:some-id` attribute — see
+ * chapterMarkdownExtensions/image.js) gets numbered, and any
+ * `[@fig:some-id]` reference (chapterMarkdownExtensions/figureRef.js)
+ * resolves to "Figure N" linking to it. Figure numbering is per chapter,
+ * same as the section numbering below — pandoc-crossref only ever sees one
+ * chapter's markdown per call, since each chapter is its own pandoc
+ * invocation.
  * @param {string} markdownText - Raw chapter markdown (may include YAML frontmatter).
  * @param {number} chapterNumber - The chapter's numeric id, e.g. 1 for "1.md".
  */
@@ -76,6 +93,14 @@ async function convertMarkdownToHtml(markdownText, chapterNumber) {
   const args = [
     "--from=markdown-smart",
     "--to=html",
+    "--filter=pandoc-crossref",
+    // pandoc-crossref leaves a [@fig:some-id] reference as plain text by
+    // default (linkReferences defaults to false); nameInLink includes the
+    // "Fig." prefix in the clickable span too, not just the number.
+    "-M",
+    "linkReferences=true",
+    "-M",
+    "nameInLink=true",
     "-N",
     `--number-offset=${numberOffset}`,
     "--wrap=none",

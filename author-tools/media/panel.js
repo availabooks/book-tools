@@ -36,31 +36,17 @@ const TASKS = [
   },
 ];
 
-/**
- * Canned prompts an author can copy into a fresh AI coding session (e.g. a
- * new Claude Code chat opened on this workspace) to kick off a repeatable
- * authoring task. Each prompt is self-contained — it names the instructions
- * file to read and leaves placeholders for whatever's specific to the task
- * at hand — so it works regardless of which book folder is open.
- */
-const AI_PROMPTS = [
-  {
-    id: "importPublicDomainBook",
-    label: "Import a public-domain book",
-    prompt:
-      "Read IMPORTING-PUBLIC-DOMAIN-BOOKS.md at the repo root and follow it to import a " +
-      "public-domain book as a new book under books/<slug>.\n\n" +
-      "Source URL: <paste the book's source URL here>\n" +
-      "Target book slug: <slug>",
-  },
-];
-
 const error = van.state("");
 const initCandidate = van.state("");
 const books = van.state(/** @type {{ path: string, label: string }[]} */ ([]));
 const selectedBookPath = van.state(/** @type {string | undefined} */ (undefined));
 const chapters = van.state(/** @type {string[]} */ ([]));
 const assessments = van.state(/** @type {{ fileName: string, title: string }[]} */ ([]));
+const images = van.state(/** @type {string[]} */ ([]));
+// AI Prompts: read from ai-prompts/*.txt by the extension, not book-scoped —
+// see aiPrompts.js. Each file's first line is the label, the rest is the
+// text copied to the clipboard.
+const aiPrompts = van.state(/** @type {{ id: string, label: string, prompt: string }[]} */ ([]));
 const versions = van.state(/** @type {string[]} */ ([]));
 const gitBacked = van.state(false);
 const info = van.state("");
@@ -168,6 +154,8 @@ function applyState(state) {
   selectedBookPath.val = state.selectedBookPath;
   chapters.val = state.chapters || [];
   assessments.val = state.assessments || [];
+  images.val = state.images || [];
+  aiPrompts.val = state.aiPrompts || [];
   versions.val = state.versions || [];
   gitBacked.val = Boolean(state.gitBacked);
   info.val = state.info || "";
@@ -310,13 +298,14 @@ function TaskDetails(task, body) {
 }
 
 /**
- * One row in the Edit task's chapter file list — clicking it asks the
- * extension to open that chapter's markdown file for editing (raw text, or
- * visually via the "Edit visually" button, whose own filename field is
- * where renaming a chapter file now happens). Shows the chapter's own file
- * name (its base from listChapters), not a config.json-declared title: a
- * chapter's title can differ per version, but this list only ever acts on
- * the one underlying file name.
+ * One row in the Edit task's chapter file list — the file name opens that
+ * chapter's visual (WYSIWYG) editor, since that's the common case; the
+ * book icon opens the raw .md text instead, for when an author needs to
+ * work directly in Markdown (that's also where renaming a chapter file now
+ * happens, via the visual editor's own filename field). Shows the chapter's
+ * own file name (its base from listChapters), not a config.json-declared
+ * title: a chapter's title can differ per version, but this list only ever
+ * acts on the one underlying file name.
  * @param {string} base - A chapter file base, from the chapters state.
  */
 function ChapterFileRow(base) {
@@ -327,7 +316,7 @@ function ChapterFileRow(base) {
       {
         type: "button",
         class: "file-row",
-        onclick: () => vscode.postMessage({ type: "openChapterFile", fileName }),
+        onclick: () => vscode.postMessage({ type: "editChapterVisual", fileName }),
       },
       fileName,
     ),
@@ -335,8 +324,8 @@ function ChapterFileRow(base) {
       {
         type: "button",
         class: "secondary icon-btn-sm",
-        title: "Edit visually",
-        onclick: () => vscode.postMessage({ type: "editChapterVisual", fileName }),
+        title: "Edit raw Markdown",
+        onclick: () => vscode.postMessage({ type: "openChapterFile", fileName }),
       },
       Icon("book-open"),
     ),
@@ -382,14 +371,17 @@ function AiPromptRow(entry) {
 }
 
 /**
- * The "AI Prompts" task's body: one row per entry in AI_PROMPTS.
+ * The "AI Prompts" task's body: one row per *.txt file in ai-prompts/,
+ * read fresh by the extension on every state push (see aiPrompts.js).
  */
 function AiPromptsBody() {
   return div(
     { class: "task-body" },
-    div(
+    () => div(
       { class: "checklist" },
-      ...AI_PROMPTS.map((entry) => AiPromptRow(entry)),
+      aiPrompts.val.length === 0
+        ? p({ class: "choice-hint" }, "No prompt files in tools/author-tools/ai-prompts/.")
+        : aiPrompts.val.map((entry) => AiPromptRow(entry)),
     ),
   );
 }
@@ -426,6 +418,37 @@ function AssignmentFileRow(assessment) {
       onclick: () => vscode.postMessage({ type: "openAssignmentFile", fileName: assessment.fileName }),
     },
     assessment.title,
+  );
+}
+
+/**
+ * One row in the Edit task's "Images" list: clicking the file name asks the
+ * extension to open that image with VS Code's built-in image preview; the
+ * trash button deletes it (after a confirmation) from the book's images/
+ * folder. Unlike chapters/assignments, an image has no editor of its own to
+ * open for renaming/content changes — delete-and-re-add is the only path.
+ * @param {string} fileName - An images/ file name, from the images state.
+ */
+function ImageFileRow(fileName) {
+  return div(
+    { class: "chapter-row" },
+    button(
+      {
+        type: "button",
+        class: "file-row",
+        onclick: () => vscode.postMessage({ type: "openImageFile", fileName }),
+      },
+      fileName,
+    ),
+    button(
+      {
+        type: "button",
+        class: "secondary icon-btn-sm",
+        title: `Delete ${fileName}`,
+        onclick: () => vscode.postMessage({ type: "deleteImage", fileName }),
+      },
+      Icon("trash-2"),
+    ),
   );
 }
 
@@ -477,9 +500,10 @@ function EditSubSection(id, label, onAdd, body) {
 }
 
 /**
- * The Edit task's body: three sub-sections — "Book" (the Book Info row),
- * "Chapters" (every chapter markdown file, plus a "+" to add one), and
- * "Assignments" (every assessment file by title, plus a "+" to add one).
+ * The Edit task's body: four sub-sections — "Book" (the Book Info row),
+ * "Chapters" (every chapter markdown file, plus a "+" to add one),
+ * "Assignments" (every assessment file by title, plus a "+" to add one), and
+ * "Images" (every images/ file, plus a "+" to add one from disk).
  */
 function EditChaptersBody() {
   return () =>
@@ -511,6 +535,17 @@ function EditChaptersBody() {
           assessments.val.length === 0
             ? p({ class: "choice-hint" }, "No assignments in this book.")
             : assessments.val.map((assessment) => AssignmentFileRow(assessment)),
+        ),
+      ),
+      EditSubSection(
+        "images",
+        "Images",
+        () => vscode.postMessage({ type: "addImage" }),
+        div(
+          { class: "checklist" },
+          images.val.length === 0
+            ? p({ class: "choice-hint" }, "No images in this book.")
+            : images.val.map((fileName) => ImageFileRow(fileName)),
         ),
       ),
     );

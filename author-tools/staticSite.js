@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const { listChapters, versionNames, outputRootFor } = require("./book");
+const { versionNames, outputRootFor, sourceBaseForChapterId } = require("./book");
 const { localChapterHtml, chapterModules } = require("./markdown");
 const {
   prependChapterHeading,
@@ -14,6 +14,10 @@ const {
   removeDivsWithAnyClass,
   chapterNumberFromFilename,
   rewriteBookLinks,
+  collectFigureNumbers,
+  rewriteFigureLinks,
+  injectChapterAudio,
+  buildAudioManifestScript,
 } = require("./html");
 const { buildTocHtml, buildBookJson } = require("./toc");
 const { buildAssessmentFiles } = require("./staticAssessments");
@@ -166,20 +170,79 @@ function tocPageHtml(templateHtml, tocHtml, title) {
 }
 
 /**
- * The source chapter base (e.g. "01-welcome", for chapters/01-welcome.md) for
- * a version chapter's id (e.g. "welcome") — matched by suffix, since a
- * version's chapters are declared by id in config.json while source files
- * keep their own numeric-prefixed names.
- * @param {string} bookDir - Absolute path to the book folder.
- * @param {string} chapterId - A version chapter's id, from config.json.
+ * Codes worth retrying a filesystem write/delete on Windows: EBUSY/EPERM/
+ * ENOTEMPTY/EMFILE/ENFILE are what Node's own fs.rmSync's built-in
+ * maxRetries already covers (only for recursive removal, which this file no
+ * longer does wholesale -- see copyImages); EIO is added on top because it's
+ * what libuv can actually surface for the same underlying transient
+ * ERROR_ACCESS_DENIED (antivirus/indexer briefly holding a handle open right
+ * after a file was written), confirmed against a real failure naming this
+ * function's own destDir, and fs.rmSync's own retry list does not include it.
  */
-function sourceBaseForChapterId(bookDir, chapterId) {
-  const bases = listChapters(bookDir);
-  const match = bases.find((base) => base === chapterId) || bases.find((base) => base.endsWith(chapterId));
-  if (!match) {
-    throw new Error(`No chapter file in ${bookDir}'s chapters/ folder ends with id '${chapterId}'.`);
+const RETRYABLE_FS_CODES = new Set(["EBUSY", "EPERM", "ENOTEMPTY", "EMFILE", "ENFILE", "EIO"]);
+
+/**
+ * Runs a synchronous filesystem operation, retrying past a handful of
+ * transient Windows-only errors (see RETRYABLE_FS_CODES) with a short delay
+ * between attempts, before letting a real failure propagate.
+ * @param {() => void} fn - The fs operation to attempt.
+ * @param {number} [retries] - Extra attempts after the first, on a retryable error.
+ */
+async function withFsRetry(fn, retries = 5) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      fn();
+      return;
+    } catch (error) {
+      if (attempt >= retries || !RETRYABLE_FS_CODES.has(error.code)) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)));
+    }
   }
-  return match;
+}
+
+/**
+ * Copies a book's images/ folder (if it has one) into versionOutDir/images/,
+ * so chapter markdown's "images/<fileName>" references resolve the same way
+ * relative to a built chapter page as they do relative to the source
+ * chapters/ folder. Called once per version (see buildOneVersion) rather
+ * than once for the whole build, since a multi-version book's versions each
+ * get their own versionOutDir subfolder — sibling to that version's chapter
+ * pages, not the book's outDir root.
+ *
+ * Syncs file-by-file (copy new/changed files, delete stale ones) rather than
+ * deleting versionOutDir/images wholesale and recopying -- a recursive
+ * delete of a folder immediately after writing to it is exactly the
+ * situation that trips the Windows hazard withFsRetry exists for (confirmed
+ * against a real "EIO, Access is denied" naming this destDir), so avoiding
+ * the wholesale delete removes most of the exposure rather than just
+ * retrying past it.
+ * @param {string} bookDir - Absolute path to the book folder.
+ * @param {string} versionOutDir - Absolute path this version's site is being written into.
+ * @param {(text: string) => void} log - Output sink for progress lines.
+ */
+async function copyImages(bookDir, versionOutDir, log) {
+  const imagesDir = path.join(bookDir, "images");
+  if (!fs.existsSync(imagesDir)) {
+    return 0;
+  }
+  const destDir = path.join(versionOutDir, "images");
+  await withFsRetry(() => fs.mkdirSync(destDir, { recursive: true }));
+
+  const sourceNames = fs.readdirSync(imagesDir).filter((name) => fs.statSync(path.join(imagesDir, name)).isFile());
+  const sourceNameSet = new Set(sourceNames);
+
+  for (const name of fs.readdirSync(destDir)) {
+    if (!sourceNameSet.has(name)) {
+      await withFsRetry(() => fs.rmSync(path.join(destDir, name), { force: true }));
+    }
+  }
+  for (const name of sourceNames) {
+    await withFsRetry(() => fs.copyFileSync(path.join(imagesDir, name), path.join(destDir, name)));
+  }
+
+  return sourceNames.length;
 }
 
 /**
@@ -189,7 +252,14 @@ function sourceBaseForChapterId(bookDir, chapterId) {
  * assessments/*.json. Chapter HTML is post-processed for this version: divs
  * belonging to a sibling version are stripped (removeDivsWithAnyClass), and
  * class="book-link" anchors are rewritten to point at this version's chapter
- * filenames (rewriteBookLinks) — see html.js for both.
+ * filenames (rewriteBookLinks) — see html.js for both. When config.json sets
+ * "audioEnabled": true, every chapter also gets stable content-hash
+ * paragraph ids and an embedded manifest pointing at
+ * "/audio/<slug>/<id>.mp3" (html.js's injectChapterAudio) plus the shared
+ * audio-player module — those clips are uploaded directly to that endpoint
+ * by an external tool, not built or copied from anything local, so whether
+ * a given clip actually exists yet is entirely a runtime concern (see
+ * audio-player.js). Books that don't opt in are completely unaffected.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {object} config - Parsed config.json.
  * @param {string} templateHtml - Canonical page template (BOOK_TITLE and
@@ -215,8 +285,20 @@ async function buildOneVersion(
   const versionChapters = config.versions[versionName].chapters || [];
   const otherVersionNames = allVersionNames.filter((name) => name !== versionName);
   const logPrefix = allVersionNames.length > 1 ? `${versionName}/` : "";
+  const bookSlug = path.basename(bookDir);
+  // One Set shared across every chapter in this book: audio ids now live in
+  // a single flat per-book namespace (/audio/<slug>/<id>.mp3, no chapter
+  // subfolder), so collision-dedup has to see every chapter's ids, not just
+  // one chapter's, to avoid two different paragraphs in different chapters
+  // silently sharing the same clip.
+  const usedAudioIds = new Set();
 
   fs.mkdirSync(versionOutDir, { recursive: true });
+
+  const imageCount = await copyImages(bookDir, versionOutDir, log);
+  if (imageCount > 0) {
+    log(`  Copied ${imageCount} image(s) into ${logPrefix}images/`);
+  }
 
   const built = [];
   for (const chapter of versionChapters) {
@@ -226,18 +308,48 @@ async function buildOneVersion(
     const stripped = removeDivsWithAnyClass(rawHtml, otherVersionNames);
     const linked = rewriteBookLinks(stripped, chapterLabel, versionChapters);
     const heading = `${chapterLabel} ${chapterNumberFromFilename(chapter.filename)}: ${chapter.title}`;
-    const html = prependChapterHeading(linked, heading);
-    built.push({ chapter, base, html });
+    const headed = prependChapterHeading(linked, heading);
+    if (!config.audioEnabled) {
+      built.push({ chapter, base, html: headed, audioClips: [] });
+      continue;
+    }
+    const { html: withAudioIds, audioClips } = injectChapterAudio(headed, bookSlug, usedAudioIds);
+    const html = withAudioIds + buildAudioManifestScript(audioClips);
+    built.push({ chapter, base, html, audioClips });
+  }
+
+  // A figure's real chapter-prefixed number (e.g. "6.1") is only known once
+  // its own chapter has been built (see html.js's prefixFigureNumbers) — so a
+  // cross-chapter figure-link (rewriteFigureLinks) can't be resolved inline
+  // in the loop above, since the chapter it targets may not have been built
+  // yet. Collecting every chapter's figure numbers first, then rewriting
+  // every chapter's figure-links against that complete map, is why `built`
+  // holds every chapter's HTML before anything is written to disk.
+  const figureNumbers = {};
+  for (const { html } of built) {
+    Object.assign(figureNumbers, collectFigureNumbers(html));
+  }
+  for (const entry of built) {
+    entry.html = rewriteFigureLinks(entry.html, figureNumbers, versionChapters);
   }
 
   let writtenCount = 0;
-  for (const { chapter, base, html } of built) {
+  for (const { chapter, base, html, audioClips } of built) {
     if (chapterBases && !chapterBases.includes(base)) {
       continue;
     }
+    const modules = chapterModules(bookDir, base);
+    if (audioClips.length > 0) {
+      // feedback.js's right-click menu only has something to attach to when
+      // this chapter actually carries data-audio-id attributes (set
+      // whenever it has audio clips, regardless of whether any are
+      // recorded yet — see injectChapterAudio).
+      modules.push("audio-player");
+      modules.push("feedback");
+    }
     const page = insertChapterModuleScripts(
       chapterPageHtml(templateHtml, html, chapter.title),
-      chapterModules(bookDir, base),
+      modules,
       systemVersion,
       systemFilesBase,
     );

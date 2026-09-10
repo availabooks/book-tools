@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Availabooks Narration Assistant",
+  "version": "0.1.0",
+  "description": "Extracts narratable paragraphs from an Availabooks chapter, drives Revoicer to generate audio, and uploads clips straight to Availabooks.",
+  "action": {},
+  "side_panel": {
+    "default_path": "sidepanel/sidepanel.html"
+  },
+  "options_page": "options/options.html",
+  "background": {
+    "service_worker": "background/worker.js",
+    "type": "module"
+  },
+  "permissions": ["storage", "scripting", "tabs", "sidePanel"],
+  "host_permissions": [
+    "https://availabooks.com/*",
+    "https://app.availabooks.com/*"
+  ],
+  "optional_host_permissions": ["*://*/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://availabooks.com/*"],
+      "js": ["content/extract.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

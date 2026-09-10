@@ -5,6 +5,11 @@
   "version": "0.0.1",
   "publisher": "availabooks",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/availabooks/tools.git",
+    "directory": "author-tools"
+  },
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -12,7 +17,8 @@
     "Other"
   ],
   "activationEvents": [
-    "onStartupFinished"
+    "workspaceContains:config.json",
+    "workspaceContains:books/*/config.json"
   ],
   "main": "./extension.js",
   "contributes": {
@@ -35,6 +41,18 @@
         }
       ]
     },
+    "customEditors": [
+      {
+        "viewType": "authorTools.chapterEditor",
+        "displayName": "Availabooks Chapter Editor",
+        "selector": [
+          {
+            "filenamePattern": "**/chapters/*.md"
+          }
+        ],
+        "priority": "option"
+      }
+    ],
     "commands": [
       {
         "command": "authorTools.deployStaticPreview",
@@ -95,8 +113,12 @@
     "@tiptap/markdown": "3.31.3",
     "@tiptap/starter-kit": "3.31.3",
     "cheerio": "^1.0.0",
+    "dictionary-en": "^4.0.0",
     "entities": "^5.0.0",
+    "jimp": "^1.6.1",
     "js-yaml": "^4.1.0",
+    "node-diff3": "^3.2.1",
+    "nspell": "^2.1.5",
     "quill": "^2.0.3"
   },
   "devDependencies": {

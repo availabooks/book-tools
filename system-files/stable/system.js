@@ -448,6 +448,14 @@ function tag(id) {
     return document.getElementById(id)
 }
 
+// Strips a trailing ".html" so a book.json chapter.href ("5.html") can be
+// compared against window.location.pathname's last segment, which Cloudflare
+// Pages' clean-URL redirect leaves extensionless ("5") in both production
+// and local preview.
+function stripHtmlExt(name) {
+    return name.endsWith(".html") ? name.slice(0, -5) : name
+}
+
 function dimButtons(brightOrDim) {
     for (const button of document.querySelectorAll('.nav')) {
         if (brightOrDim === 'bright') {
@@ -647,9 +655,14 @@ function buildMenu() {
         <div id='toc'>
     `]
 
-    const currentFile = window.location.pathname.split("/").pop()
+    // Cloudflare Pages 308-redirects a request for "5.html" to the
+    // extensionless "5" (see MIGRATION_NOTES.md's clean-URL discussion), so
+    // window.location.pathname never actually carries the ".html" that
+    // book.json's chapter.href does. Compare with that suffix stripped from
+    // both sides so chapterNav still resolves under either form.
+    const currentFile = stripHtmlExt(window.location.pathname.split("/").pop())
     globals.bookInfo.chapters.forEach((chapter, i) => {
-        if (currentFile === chapter.href) {
+        if (currentFile === stripHtmlExt(chapter.href)) {
             globals.bookInfo.currentChapter = chapter.id
             // Feeds navigate()/buildChapterNav(): the ordered chapter list
             // already carries everything needed for prior/next links, so
@@ -1440,8 +1453,8 @@ function getChaptSections(obj, html) {
     // "" when obj is the chapter currently on screen (a same-page anchor
     // link), otherwise obj.href (the chapter's own filename, from
     // config.json's chapter.filename — see staticSite.js's buildOneVersion).
-    const currentFile = window.location.pathname.split("/").pop()
-    const hrefPrefix = obj.href === currentFile ? "" : obj.href
+    const currentFile = stripHtmlExt(window.location.pathname.split("/").pop())
+    const hrefPrefix = stripHtmlExt(obj.href) === currentFile ? "" : obj.href
 
     html.push("<summary>")
     html.push(`<span>${label}</span><span><a href="${hrefPrefix}">${obj.text}</a></span>`)

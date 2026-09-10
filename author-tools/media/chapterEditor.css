@@ -6,6 +6,63 @@
   overflow: hidden;
 }
 
+/* Covers the whole chapter editor (the .app column, header included) while
+   the raw-Markdown modal is open -- above .top's own z-index: 1 (see
+   assessmentEditor.css), which is otherwise the highest-stacked thing here. */
+.markdown-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  background: color-mix(in srgb, var(--vscode-editor-background) 55%, black 45%);
+}
+
+.markdown-modal-overlay[hidden] {
+  display: none;
+}
+
+.markdown-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: 100%;
+  max-width: 60rem;
+  height: 100%;
+  padding: 1rem;
+  background: var(--vscode-editor-background);
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  box-shadow: var(--pico-card-box-shadow);
+}
+
+.markdown-modal-header {
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+}
+
+.markdown-modal-textarea {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  resize: none;
+}
+
+.markdown-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.markdown-modal-footer button {
+  width: auto;
+  margin: 0;
+}
+
 .chapter-name-field {
   display: flex;
   align-items: center;
@@ -89,7 +146,7 @@
   white-space: nowrap;
 }
 
-.popover-row input,
+.popover-row input:not([type="checkbox"]),
 .popover-select {
   width: auto;
   min-width: 10rem;
@@ -99,6 +156,33 @@
 .popover-row button {
   width: auto;
   margin: 0;
+}
+
+/* Left plain -- Pico already draws [type=checkbox] as a proper square box
+   with a checkmark icon when :checked; the shared ".popover-row input" rule
+   above (min-width: 10rem, margin: 0) would otherwise stretch and misalign
+   it, which is why it's excluded there rather than restyled here. */
+.popover-checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.popover-figure-id {
+  font-size: 0.78rem;
+  opacity: 0.6;
+  white-space: nowrap;
+}
+
+/* Narrower than the shared 10rem min-width above -- a percent value is at
+   most 3 digits, so the field would otherwise dwarf its own content. Matches
+   the base rule's specificity (.popover-row input:not(...)) so this wins on
+   source order instead of needing !important. */
+.popover-row input.popover-width-input {
+  min-width: 5rem;
+  max-width: 5rem;
 }
 
 .tiptap-editor {
@@ -131,6 +215,17 @@
   border-radius: 3px;
   padding: 0 0.25em;
   cursor: text;
+}
+
+/* A [@fig:some-id] reference, shown as a small non-editable chip -- its
+   real "Figure N" text only exists after a pandoc-crossref build. */
+.tiptap-editor .ProseMirror span[data-figure-ref] {
+  background: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 35%, transparent);
+  border-radius: 3px;
+  padding: 0 0.35em;
+  font-size: 0.85em;
+  white-space: nowrap;
 }
 
 /* Callout boxes -- one background tint per class, falling back to a plain
@@ -190,6 +285,24 @@
 
 .tiptap-editor .ProseMirror img {
   max-width: 100%;
+  display: block;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* A captioned image (image.js's renderHTML wraps one in this whenever it
+   has alt text) -- an <img>'s alt attribute isn't visible in a browser on
+   its own, so without this a caption is invisible while editing even
+   though it's what a build actually renders as the figure's caption. */
+.tiptap-editor .ProseMirror figure.editor-image-figure {
+  margin: 0.75em 0;
+}
+
+.tiptap-editor .ProseMirror figure.editor-image-figure figcaption {
+  font-size: 0.85em;
+  opacity: 0.75;
+  margin-top: 0.35em;
+  text-align: center;
 }
 
 .tiptap-editor .ProseMirror pre {
@@ -203,4 +316,32 @@
 .tiptap-editor .ProseMirror pre code {
   font-family: var(--vscode-editor-font-family, monospace);
   font-size: 0.85em;
+}
+
+/* A word the spellcheck extension's nspell instance doesn't recognize (see
+   webviewSrc/spellcheck/spellcheckExtension.js) -- clicking it opens the
+   suggestion/ignore/add-to-dictionary popover (SpellcheckPopover). */
+.tiptap-editor .ProseMirror .spell-error {
+  text-decoration: underline wavy var(--vscode-editorError-foreground, #e51400) 1px;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+/* Ctrl+F find results (see webviewSrc/search/searchExtension.js) -- every
+   match gets the base highlight, the one the find bar is currently on also
+   gets -active for a stronger color, same two-tier convention VS Code's own
+   find widget uses. */
+.tiptap-editor .ProseMirror .search-match {
+  background: color-mix(in srgb, var(--vscode-editor-findMatchHighlightBackground, yellow) 60%, transparent);
+}
+
+.tiptap-editor .ProseMirror .search-match-active {
+  background: var(--vscode-editor-findMatchBackground, orange);
+}
+
+.search-status {
+  font-size: 0.78rem;
+  opacity: 0.75;
+  white-space: nowrap;
+  min-width: 4.5rem;
 }

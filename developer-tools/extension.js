@@ -6,6 +6,13 @@ const { buildExtensionVsix } = require("./build");
 const { deploySystemFiles } = require("./systemDeploy");
 const { promoteDevToStable } = require("./systemFilesPromote");
 const { startAppServer, publishApp } = require("./appTools");
+const {
+  SLUG_PATTERN,
+  listAuthorizedBooks,
+  authorizeBook,
+  revokeBook,
+  discoverBookCandidates,
+} = require("./bookAllowlist");
 const sharedOutput = require("./outputChannel");
 
 /**
@@ -122,6 +129,111 @@ async function runPublishAppCommand() {
       await publishApp(repoRoot, log);
       log("\nDone.");
     });
+  });
+}
+
+/**
+ * Prompts for a brand-new slug/title pair not already on the allowlist —
+ * either picked from a book folder found under books/ (see
+ * bookAllowlist.js's discoverBookCandidates) or typed in by hand.
+ * @param {string} repoRoot
+ * @param {{ slug: string }[]} alreadyAuthorized
+ */
+async function pickBookToAuthorize(repoRoot, alreadyAuthorized) {
+  const authorizedSlugs = new Set(alreadyAuthorized.map((book) => book.slug));
+  const candidates = discoverBookCandidates(repoRoot).filter((candidate) => !authorizedSlugs.has(candidate.slug));
+  const MANUAL = "Enter a slug manually…";
+  const picked = await vscode.window.showQuickPick(
+    [...candidates.map((candidate) => ({ label: candidate.title, description: candidate.slug, candidate })), { label: MANUAL }],
+    { title: "Authorize which book?" },
+  );
+  if (!picked) {
+    return undefined;
+  }
+  if (picked.candidate) {
+    return picked.candidate;
+  }
+
+  const slug = await vscode.window.showInputBox({
+    title: "Book slug",
+    prompt: "Matches config.json's appSlug — becomes availabooks.com/<slug>/",
+    placeHolder: "e.g. interpretation",
+    ignoreFocusOut: true,
+    validateInput: (value) => (SLUG_PATTERN.test(value.trim()) ? undefined : "Use only lowercase letters, digits, and hyphens (not leading/trailing)."),
+  });
+  if (!slug) {
+    return undefined;
+  }
+  const title = await vscode.window.showInputBox({
+    title: "Book title",
+    prompt: "Shown on the availabooks.com landing page",
+    placeHolder: "e.g. Interpreting the American Founding",
+    ignoreFocusOut: true,
+    validateInput: (value) => (value.trim() ? undefined : "Required."),
+  });
+  if (!title) {
+    return undefined;
+  }
+  return { slug: slug.trim(), title: title.trim() };
+}
+
+/**
+ * Command Palette flow for managing which book slugs the router (see
+ * router/src/worker.js) proxies to production — a QuickPick loop, same
+ * shape as author-tools' "Manage publish access" flow: pick "Authorize a
+ * book…" to add one, or pick an existing entry to revoke it.
+ */
+async function runManageBookAllowlistCommand() {
+  await withRepoRoot(async (repoRoot) => {
+    const AUTHORIZE = "$(plus) Authorize a book…";
+    for (;;) {
+      let books;
+      try {
+        books = await listAuthorizedBooks(log);
+      } catch (error) {
+        vscode.window.showErrorMessage(`Could not read the Cloudflare book allowlist: ${error.message || error}`);
+        return;
+      }
+
+      const items = [
+        { label: AUTHORIZE },
+        ...books.map((book) => ({ label: book.title, description: `availabooks.com/${book.slug}/`, slug: book.slug })),
+      ];
+      const picked = await vscode.window.showQuickPick(items, {
+        title: "Manage Book Access (Cloudflare Router)",
+        placeHolder: books.length ? `Authorized: ${books.map((book) => book.slug).join(", ")}` : "No books authorized yet",
+      });
+      if (!picked) {
+        return;
+      }
+
+      if (picked.label === AUTHORIZE) {
+        const chosen = await pickBookToAuthorize(repoRoot, books);
+        if (!chosen) {
+          continue;
+        }
+        await runWithProgress(`Authorizing '${chosen.slug}' on Cloudflare…`, async () => {
+          log(`$ authorize book slug '${chosen.slug}'\n`);
+          await authorizeBook(chosen.slug, chosen.title, log);
+          log(`\nAuthorized. Live at https://availabooks.com/${chosen.slug}/ within about a minute.`);
+        });
+        continue;
+      }
+
+      const confirm = await vscode.window.showWarningMessage(
+        `Revoke '${picked.slug}' — availabooks.com/${picked.slug}/ will start returning 404 within about a minute. Continue?`,
+        { modal: true },
+        "Revoke",
+      );
+      if (confirm !== "Revoke") {
+        continue;
+      }
+      await runWithProgress(`Revoking '${picked.slug}'…`, async () => {
+        log(`$ revoke book slug '${picked.slug}'\n`);
+        await revokeBook(picked.slug, log);
+        log(`\nRevoked '${picked.slug}'.`);
+      });
+    }
   });
 }
 
@@ -541,6 +653,7 @@ function activate(context) {
       })),
     vscode.commands.registerCommand("developerTools.startAppServer", () => runStartAppServerCommand()),
     vscode.commands.registerCommand("developerTools.publishApp", () => runPublishAppCommand()),
+    vscode.commands.registerCommand("developerTools.manageBookAllowlist", () => runManageBookAllowlistCommand()),
   );
 }
 

@@ -12,6 +12,12 @@ const authClient = require("./authClient");
 // pass through wrangler.js's shell:true invocation.
 const PROJECT_NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
+// Reader-facing origin that router/src/worker.js proxies
+// availabooks.com/<slug>/... from — the book's public URL, as opposed to the
+// book-<slug>.pages.dev origin it proxies to or the per-deploy *.pages.dev
+// URL wrangler prints (see deployToPages).
+const PUBLIC_SITE_ORIGIN = "https://availabooks.com";
+
 /**
  * Resolves the Cloudflare Pages project name for a book: config.json's
  * pagesProjectName if set, otherwise book-<folderName>.
@@ -95,8 +101,9 @@ async function deployPreview(bookDir, config, log) {
     await ensurePagesProject(projectName, log, accountId, token);
 
     log("\nPublishing to production...");
-    const url = await deployToPages(outDir, projectName, log, accountId, token);
-    const liveUrl = `${url}/index.html`;
+    const deployUrl = await deployToPages(outDir, projectName, log, accountId, token);
+    log(`Cloudflare deployment: ${deployUrl}`);
+    const liveUrl = `${PUBLIC_SITE_ORIGIN}/${slug}/`;
     log(`\nPublished: ${liveUrl}`);
 
     // Not awaited: the toast stays up until the author dismisses or clicks

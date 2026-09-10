@@ -6,12 +6,23 @@ environment and no access to `tools/system-files/` required. Builds a book's cha
 Cloudflare Pages project. Does not shell out to Python or touch anything
 under `tools/`.
 
+For the markdown conventions chapters are actually written in (callouts,
+cross-chapter links, figures and captions, etc.), see
+[`tools/system-files/authoring-chapters.md`](../system-files/authoring-chapters.md)
+— published at `https://availabooks-system.pages.dev/authoring-chapters.md` once
+system files are next deployed, so it's readable from a book-only clone too, not
+just this monorepo.
+
 ## Prerequisites
 
 - **[Pandoc](https://pandoc.org/installing.html)** must be installed and on
   your PATH. It's used to convert chapter markdown to HTML — this extension
   shells out to the real `pandoc` binary rather than reimplementing its
   markdown engine.
+- **[pandoc-crossref](https://github.com/lierdakil/pandoc-crossref/releases)**
+  must be installed and on your PATH, matching your installed pandoc version.
+  It's run as a pandoc filter on every chapter build to number formal figures
+  and resolve figure references — see "Formal figures" below.
 - **[Wrangler](https://developers.cloudflare.com/workers/wrangler/)** must be
   installed and on your PATH (`npm install -g wrangler`) to use "Publish
   Manuscript to Web". Run `wrangler login` once in a real terminal before
@@ -77,7 +88,7 @@ activity bar** (the vertical bar on the left edge of the window). Click it to
 open the "Availabooks" panel — a small wizard, not just a list:
 
 1. Pick a task: **Edit**, **Version Control**, **Preview and Publish**,
-   **Edit Assignment**, or **Manage Book Access**.
+   **Manage Access**, or **AI Prompts**.
 2. Click a button. Output streams live into the panel's log pane, with a
    status line at the top of it.
 
@@ -85,8 +96,20 @@ For a book with its own git repo (the normal case), signing in switches you
 onto your own **draft** branch (`draft-<your-name>`) for all editing — you
 never edit the shared manuscript directly. Task reference:
 
-- **Edit** → lists the book's chapter markdown files; click one to open it,
-  or **Add Chapter** to create a new one.
+- **Edit** → four collapsible sub-sections:
+  - **Book** → opens the book info editor (title, authors, versions, ...).
+  - **Chapters** → every chapter markdown file; click one to open it as raw
+    text, or the book icon next to it to edit visually. **+** creates a new one.
+  - **Assignments** → every `assessments/*.json` file, by title, opening a
+    structured editor. "Save & Publish" there merges your draft into the
+    manuscript (see Version Control below) and publishes it. **+** creates a
+    new one.
+  - **Images** → every file in the book's `images/` folder; click one to
+    preview it, or the trash icon to delete it. **+** picks a file from disk
+    to add — anything wider or taller than 2000px is downscaled to fit
+    automatically. To actually use an image in a chapter, open that chapter
+    visually and use the toolbar's **Image** button, which can insert one of
+    these or upload a new one on the spot — see "Formal figures" below.
 - **Version Control** → three actions on your own draft branch:
   - **Discard my Current Draft** abandons all of your uncommitted changes
     (asks for confirmation first — this can't be undone).
@@ -103,17 +126,43 @@ never edit the shared manuscript directly. Task reference:
   Server" extension — pick a version too, for a book with more than one).
   **Publish Manuscript to Web** only appears when "Manuscript" is selected —
   it's the only branch that can ever be published, and only after a merge.
-- **Edit Assignment** → opens a structured editor for an `assessments/*.json`
-  file. "Save & Publish" merges your draft into the manuscript (see Version
-  Control above) and publishes it.
-- **Manage Book Access** → add or remove who can publish this book.
+- **Manage Access** → add or remove who can publish this book.
+- **AI Prompts** → click a ready-made prompt to copy it to your clipboard, for
+  pasting into an AI coding session about this book.
 
 A book with no git repo of its own keeps the older, simpler behavior: no
 draft/manuscript distinction, no sign-in required to edit, one flat preview.
 
+### Formal figures
+
+The chapter editor's **Image** popover has a **Caption** field and a
+**Figure** checkbox. Leave the checkbox off for a plain illustrative
+image (still gets a caption/figcaption if you give it one, just never a
+number). Check it, and the image gets a pandoc-crossref id — auto-suggested
+from the caption, editable in the field that appears — so a build numbers it
+("Figure 1", "Figure 2", ...) and makes it referenceable from anywhere else
+in the same chapter. Figure numbers restart in each chapter, same as this
+tool's section numbers (each chapter is its own pandoc run).
+
+To point back at one, use the toolbar's **Figure ref** button — it lists
+every formal figure already in the chapter you're editing (a figure only
+needs to exist earlier in the same file to show up; order doesn't matter).
+It inserts a small chip that becomes "Figure N" (linked to the figure) once
+the chapter is built; in the editor itself it just shows the figure's
+caption, since the real number only exists after a pandoc-crossref build.
+
 The same actions are also available from the Command Palette (Ctrl/Cmd+Shift+P,
 type "Availabooks") if you prefer that over the panel — both drive the same
 underlying code.
+
+### Spell checking
+
+The chapter editor underlines words it doesn't recognize. Click one for
+suggestions, or to **Ignore** it for the rest of this session, or **Add to
+Dictionary** to accept it for good. Added words go into `dictionary.json` at
+the book's root, alongside `config.json` — commit it like any other file so
+every co-author gets the same accepted words (useful for the proper nouns,
+place names, and period terms a general English dictionary won't know).
 
 ## Develop without installing
 

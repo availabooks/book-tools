@@ -156,9 +156,51 @@ async function deployToPages(outDir, projectName, log, accountId, branch) {
   return match[0];
 }
 
+/**
+ * Reads a KV key and JSON-parses its value, or returns undefined if the key
+ * has never been set.
+ * @param {string} namespaceId - Cloudflare KV namespace id.
+ * @param {string} key
+ * @param {(text: string) => void} log - Output sink for progress lines.
+ * @param {string} [accountId] - Cloudflare account id, see ensurePagesProject.
+ */
+async function kvGetJson(namespaceId, key, log, accountId) {
+  await resolveWrangler();
+  const env = accountId ? { CLOUDFLARE_ACCOUNT_ID: accountId } : undefined;
+  try {
+    // --remote: wrangler's kv commands default to a local simulated store
+    // (the same one `wrangler dev` reads/writes) rather than the real
+    // namespace the deployed router Worker reads from.
+    const stdout = await runWranglerProcess(["kv", "key", "get", "--remote", "--namespace-id", namespaceId, key], log, env);
+    return JSON.parse(stdout);
+  } catch (error) {
+    if (error instanceof WranglerError && /not found/i.test(`${error.stdout}\n${error.stderr}`)) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+/**
+ * JSON-serializes value and writes it to a KV key.
+ * @param {string} namespaceId - Cloudflare KV namespace id.
+ * @param {string} key
+ * @param {unknown} value
+ * @param {(text: string) => void} log - Output sink for progress lines.
+ * @param {string} [accountId] - Cloudflare account id, see ensurePagesProject.
+ */
+async function kvPutJson(namespaceId, key, value, log, accountId) {
+  await resolveWrangler();
+  const env = accountId ? { CLOUDFLARE_ACCOUNT_ID: accountId } : undefined;
+  // --remote: see kvGetJson.
+  await runWranglerProcess(["kv", "key", "put", "--remote", "--namespace-id", namespaceId, key, JSON.stringify(value)], log, env);
+}
+
 module.exports = {
   WranglerError,
   resolveWrangler,
   ensurePagesProject,
   deployToPages,
+  kvGetJson,
+  kvPutJson,
 };

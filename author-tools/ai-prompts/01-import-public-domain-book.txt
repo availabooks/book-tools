@@ -1,0 +1,5 @@
+Import a public-domain book
+Read IMPORTING-PUBLIC-DOMAIN-BOOKS.md at the repo root and follow it to import a public-domain book as a new book under books/<slug>.
+
+Source URL: <paste the book's source URL here>
+Target book slug: <slug>
