@@ -1763,9 +1763,22 @@ function makePrompt(evt, props) {
 
 }
 
-function handleLogin() {
+/**
+ * Builds the app sign-in URL that returns to `returnUrl` after login.
+ * @param {string} appUrl - App origin (e.g. https://app.availabooks.com).
+ * @param {string} returnUrl - Absolute URL of the current book page.
+ */
+function buildAppLoginUrl(appUrl, returnUrl) {
+    const origin = String(appUrl || "").replace(/\/$/, "")
+    const loginUrl = new URL("login", `${origin}/`)
+    loginUrl.searchParams.set("next", returnUrl)
+    return loginUrl.toString()
+}
 
-    window.location.href = getUrl(globals.systemUrl + "/2000/02/login.html?next=" + encodeURI(location.href))
+function handleLogin() {
+    window.location.href = getUrl(
+        buildAppLoginUrl(globals.appUrl, location.href),
+    )
 }
 
 function getUrl(url) {
