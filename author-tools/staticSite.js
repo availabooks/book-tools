@@ -11,6 +11,7 @@ const {
   replacePostBodyContent,
   setTitleSpanText,
   sectionsFromChapterHtml,
+  markPagefindBody,
   removeDivsWithAnyClass,
   chapterNumberFromFilename,
   rewriteBookLinks,
@@ -21,6 +22,7 @@ const {
 } = require("./html");
 const { buildTocHtml, buildBookJson } = require("./toc");
 const { buildAssessmentFiles } = require("./staticAssessments");
+const { buildPagefindIndex } = require("./pagefindIndex");
 
 // Matches template.html's <head> comment: production's own origin
 // proxies /dev/* and /stable/* here so a plain root-relative
@@ -248,8 +250,10 @@ async function copyImages(bookDir, versionOutDir, log) {
 /**
  * Builds one version's static site into versionOutDir: its chapter pages (at
  * the filenames config.json declares for this version, not the source
- * chapter's own base name), index.html, book.json, and
- * assessments/*.json. Chapter HTML is post-processed for this version: divs
+ * chapter's own base name), index.html, book.json,
+ * assessments/*.json, and (last, once everything else is on disk) a Pagefind
+ * search index into pagefind/ (see pagefindIndex.js) — the static/client-side
+ * replacement for Blogger's feed-API search. Chapter HTML is post-processed for this version: divs
  * belonging to a sibling version are stripped (removeDivsWithAnyClass), and
  * class="book-link" anchors are rewritten to point at this version's chapter
  * filenames (rewriteBookLinks) — see html.js for both. When config.json sets
@@ -348,7 +352,7 @@ async function buildOneVersion(
       modules.push("feedback");
     }
     const page = insertChapterModuleScripts(
-      chapterPageHtml(templateHtml, html, chapter.title),
+      markPagefindBody(chapterPageHtml(templateHtml, html, chapter.title)),
       modules,
       systemVersion,
       systemFilesBase,
@@ -379,7 +383,9 @@ async function buildOneVersion(
 
   const { fileCount: assessmentCount } = await buildAssessmentFiles(bookDir, versionOutDir, log);
 
-  return { chapterCount: writtenCount, assessmentCount };
+  const searchPageCount = await buildPagefindIndex(versionOutDir, log);
+
+  return { chapterCount: writtenCount, assessmentCount, searchPageCount };
 }
 
 /**
@@ -421,6 +427,12 @@ async function buildStaticSite(bookDir, config, outDir, log, chapterBases) {
     chapterCount += result.chapterCount;
     assessmentCount += result.assessmentCount;
   }
+  // Each version gets its own Pagefind index (built at the end of
+  // buildOneVersion, into versionOutDir/pagefind/) rather than one shared
+  // index across the whole book — versions can have different chapter
+  // filenames/content, and system.js's searchBook() loads the index via a
+  // page-relative "./pagefind/pagefind.js" import, which only resolves
+  // correctly when the index sits next to the chapter pages it covers.
 
   if (!flat) {
     const links = allVersionNames

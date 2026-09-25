@@ -290,12 +290,19 @@
     // changes, so it's not sent to the form. The element's own current text
     // is sent instead, since that's what a reviewer's feedback is actually
     // about and it stays meaningful even if the id later shifts.
+    //
+    // The menu only intercepts the right-click when the reader has
+    // highlighted a usable excerpt first (see highlightedTextWithin) — with
+    // nothing highlighted, right-click falls through to the normal browser
+    // context menu untouched, so feedback is always anchored to a specific
+    // highlighted phrase rather than an entire paragraph.
     document.addEventListener("contextmenu", (event) => {
         const target = event.target.closest("[data-audio-id]")
         if (!target) { return }
+        const highlightedText = highlightedTextWithin(target)
+        if (!highlightedText) { return }
         event.preventDefault()
         const paragraphText = target.textContent.replace(/\s+/g, " ").trim()
-        const highlightedText = highlightedTextWithin(target)
         openMenu(event, paragraphText, highlightedText)
     })
 

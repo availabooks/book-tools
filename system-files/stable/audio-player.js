@@ -104,7 +104,7 @@
         }
         index = i
         const clip = clips[index]
-        statusEl.textContent = `Paragraph ${index + 1} of ${clips.length}`
+        statusEl.textContent = `${index + 1} of ${clips.length}`
         // Not just index === 0: anything before startIndex is the leading
         // gap of un-narrated clips (e.g. the chapter's own title heading)
         // this player already skipped past on load — "previous" shouldn't
@@ -204,7 +204,6 @@
     })
 
     closeButton.addEventListener("click", () => {
-        pause()
         bar.hidden = true
         reopenButton.hidden = false
     })

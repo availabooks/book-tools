@@ -205,71 +205,132 @@ function updateLoginButton() {
     }
 }
 
-function searchBook() {
-    fetch(`/feeds/posts/default?alt=json&label=chapter&v=2&orderby=relevance&max-results=100&q=label%3Achapter+${encodeURIComponent(tag("search").value)}&start-index=1&rewriteforssl=true`)
-        .then(response => {
-            if (!response.ok) {
-                throw new Error('Network response was not ok');
-            }
-            return response.json();
+/**
+ * Lazily imports and initializes this page's Pagefind search bundle (see
+ * tools/author-tools/pagefindIndex.js, which builds one per book version
+ * into <versionOutDir>/pagefind/). The URL is built from location.href, not
+ * a bare relative specifier, because system.js itself is a classic (non-
+ * module) script loaded from a shared origin (availabooks-system.pages.dev,
+ * proxied via /dev/system.js) — a dynamic import() in a classic script
+ * resolves a relative specifier against *that script's own URL*, not the
+ * current page, so "./pagefind/pagefind.js" would look for the bundle next
+ * to system.js instead of next to the chapter page. Resolving against
+ * location.href first sidesteps that entirely: whichever directory the
+ * current chapter page actually lives in (book root for a single-version
+ * book, or .../<version>/ for a multi-version one) carries its own matching
+ * pagefind/ folder alongside its chapter pages. The successful result is
+ * cached on globals so repeat searches don't re-import/re-init; a failure
+ * (e.g. a page with no pagefind/ folder yet - not rebuilt since this feature
+ * shipped) is deliberately not cached, so the next search attempt retries
+ * rather than reusing the same rejection forever.
+ */
+function loadPagefind() {
+    if (!globals.pagefindReady) {
+        const pagefindUrl = new URL("pagefind/pagefind.js", location.href).href
+        globals.pagefindReady = import(pagefindUrl).then(async (pagefind) => {
+            await pagefind.init()
+            return pagefind
+        }).catch((err) => {
+            // Don't cache a failure - a page missing pagefind/ (not yet
+            // rebuilt with it, or a transient network hiccup) should get a
+            // fresh attempt on the next search, not silently reuse this same
+            // rejection forever.
+            globals.pagefindReady = null
+            throw err
         })
-        .then(data => {
-            //console.log(data); 
-            tag("search-results").replaceChildren()
-            if (data.feed.entry) {
-                for (entry of data.feed.entry) {
-                    buildChapterSearchResult(entry)
-                }
-            } else {
-                // add no results found message if needed
-                const chapterResultDiv = document.createElement("div");
-                chapterResultDiv.appendChild(document.createTextNode("No Results Found"))
-                tag("search-results").appendChild(chapterResultDiv)
-            }
-
-        })
-
+    }
+    return globals.pagefindReady
 }
-function findLink(links) {
-    // takes a set of links from a blogger feed and returns the one with labeled "alternate"
-    for (const link of links) {
-        if (link.rel === 'alternate') {
-            return link
-        }
+
+/**
+ * A result's position in the book's own chapter order (globals.bookInfo.
+ * chapters, the same ordered list buildMenu()/buildChapterNav() already use
+ * for the TOC and prior/next links) - e.g. 0 for chapter 1, 1 for chapter 2.
+ * Pagefind's client bundle constructs each result's url at runtime from
+ * wherever pagefind.js itself was actually loaded from - not a fixed string
+ * baked into the index - so in a real deploy it comes back as a full
+ * absolute URL matching the current page's own origin (e.g.
+ * "https://availabooks.com/sql/13.html"), not a bare "/13.html" the way the
+ * raw build-time index content looks (verified directly against a real
+ * deployed index - an earlier version of this function assumed the latter
+ * and silently never matched anything). Resolving it as a URL and comparing
+ * just its final path segment against each chapter's href handles that
+ * uniformly, including any router or version-subfolder prefix. A url that
+ * doesn't match any known chapter sorts after every real chapter rather than
+ * being dropped.
+ * @param {string} url - A result's own url (data.url from result.data()).
+ */
+function chapterOrderIndex(url) {
+    const chapters = globals.bookInfo?.chapters || []
+    const href = new URL(url, location.href).pathname.split("/").pop()
+    const index = chapters.findIndex((chapter) => chapter.href === href)
+    return index === -1 ? chapters.length : index
+}
+
+async function searchBook() {
+    const query = tag("search").value
+    tag("search-results").replaceChildren()
+    if (!query.trim()) {
+        return
+    }
+
+    let pagefind
+    try {
+        pagefind = await loadPagefind()
+    } catch (err) {
+        console.warn("Pagefind search isn't available on this page", err)
+        const message = document.createElement("div")
+        message.appendChild(document.createTextNode("Search isn't available on this page."))
+        tag("search-results").appendChild(message)
+        return
+    }
+
+    const { results } = await pagefind.search(query)
+    if (!results || results.length === 0) {
+        const noResults = document.createElement("div")
+        noResults.appendChild(document.createTextNode("No Results Found"))
+        tag("search-results").appendChild(noResults)
+        return
+    }
+
+    const resolved = await Promise.all(results.map((result) => result.data()))
+    resolved.sort((a, b) => chapterOrderIndex(a.url) - chapterOrderIndex(b.url))
+    for (const data of resolved) {
+        buildChapterSearchResult(data)
     }
 }
-function buildChapterSearchResult(entry) {
-    //console.log(entry)
-    const tempDiv = document.createElement("div");
-    tempDiv.innerHTML = entry.content.$t
 
-    const chapterResultLink = document.createElement("a");
-    chapterResultLink.className = "chapter-result-link"
-    chapterResultLink.href = findLink(entry.link).href.split("/").pop()
-    chapterResultLink.style.color = "black"
-    const chapterResultDiv = document.createElement("div");
+/**
+ * Renders one Pagefind page result - its per-chapter title (see html.js's
+ * prependChapterHeading, which tags that heading data-pagefind-meta="title"
+ * so this isn't just the book's shared <title>) linking to the chapter, plus
+ * one linked, pre-highlighted excerpt per matching section (sub_results -
+ * falling back to the page's own excerpt when Pagefind found no more precise
+ * sub-section match).
+ * @param {object} data - Resolved Pagefind result data (from result.data()).
+ */
+function buildChapterSearchResult(data) {
+    const chapterResultDiv = document.createElement("div")
     chapterResultDiv.className = "search-result"
-    const resultTitleDiv = document.createElement("div");
-    resultTitleDiv.className = "search-result-title"
-    resultTitleDiv.appendChild(document.createTextNode(entry.title.$t))
-    chapterResultDiv.appendChild(resultTitleDiv)
-    const searchTerm = tag("search").value
-    for (const result of findPhraseWithContext(tempDiv.innerText, searchTerm, 5)) {
-        console.log("result:", result)
-        const regex = new RegExp(searchTerm, "gi");
-        const markedResult = result.replace(regex, `<span class="search-term">${searchTerm}</span>`);
-        const resultLineDiv = document.createElement("div");
-        resultLineDiv.className = "search-result-line"
-        resultLineDiv.innerHTML = markedResult
-        chapterResultDiv.appendChild(resultLineDiv)
 
+    const titleLink = document.createElement("a")
+    titleLink.className = "chapter-result-link search-result-title"
+    titleLink.href = data.url
+    titleLink.appendChild(document.createTextNode(data.meta?.title || data.url))
+    chapterResultDiv.appendChild(titleLink)
+
+    const subResults = data.sub_results && data.sub_results.length > 0
+        ? data.sub_results
+        : [{ url: data.url, excerpt: data.excerpt }]
+    for (const sub of subResults) {
+        const lineLink = document.createElement("a")
+        lineLink.className = "search-result-line"
+        lineLink.href = sub.url
+        lineLink.innerHTML = sub.excerpt
+        chapterResultDiv.appendChild(lineLink)
     }
 
-
-    chapterResultLink.appendChild(chapterResultDiv)
-    tag("search-results").appendChild(chapterResultLink)
-
-
+    tag("search-results").appendChild(chapterResultDiv)
 }
 
 function entryHasLabel(entry, label) {
@@ -280,40 +341,6 @@ function entryHasLabel(entry, label) {
     }
     return false
 }
-
-
-function findPhraseWithContext(text, phrase, contextCount = 10) {
-    const words = text.split(/\s+/);
-    const phraseWords = phrase.toLowerCase().split(/\s+/);
-    const results = [];
-
-    for (let i = 0; i <= words.length - phraseWords.length; i++) {
-        // Check if the next sequence of words matches the phrase
-        let match = true;
-        for (let j = 0; j < phraseWords.length; j++) {
-            const cleanWord = words[i + j].replace(/[^\w\s]/g, "").toLowerCase();
-            if (cleanWord !== phraseWords[j]) {
-                match = false;
-                break;
-            }
-        }
-
-        if (match) {
-            // Get context: 10 words before the phrase start, 10 words after the phrase end
-            const start = Math.max(0, i - contextCount);
-            const end = i + phraseWords.length + contextCount;
-
-            const snippet = words.slice(start, end).join(" ");
-            results.push(snippet);
-
-            // Move index forward by phrase length to avoid overlapping sub-matches
-            i += phraseWords.length - 1;
-        }
-    }
-
-    return results;
-}
-
 
 
 function getAssessment(){

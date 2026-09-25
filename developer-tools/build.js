@@ -5,6 +5,7 @@ const { spawn } = require("child_process");
 const EXTENSIONS = {
   developer: { dir: "developer-tools", label: "Availabooks Developer Tools" },
   author: { dir: "author-tools", label: "Availabooks Author Tools" },
+  blogger: { dir: "blogger-tools", label: "Availabooks Blogger Tools" },
 };
 
 /**
@@ -48,7 +49,7 @@ function runCommand(command, cwd, log) {
  * the generated .vsix, computed from package.json's name/version — vsce's
  * own default output naming.
  * @param {string} repoRoot - Absolute path to the monorepo root.
- * @param {'developer'|'author'} target
+ * @param {'developer'|'author'|'blogger'} target
  * @param {(text: string) => void} log
  */
 async function buildExtensionVsix(repoRoot, target, log) {

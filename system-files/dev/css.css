@@ -461,16 +461,27 @@ font-weight:bold;
 color:var(--heading);
 }
 .search-result-line{
+display:block;
 margin:.25rem 0 .35rem .75rem;
 color:var(--text-muted);
+text-decoration:none;
 }
-.search-term{
+.search-result-line:hover{
+text-decoration:underline;
+}
+.search-result-line mark{
 background-color:var(--warning);
 border-radius:.2rem;
 padding:0 .15rem;
+color:inherit;
 }
 .chapter-result-link{
+display:block;
 color:var(--heading);
+text-decoration:none;
+}
+.chapter-result-link:hover{
+text-decoration:underline;
 }
 .toc-section-container{
 margin-left:.75rem;
@@ -1085,7 +1096,7 @@ overflow-x: auto;
 }
 @media (max-width: 700px) {
 body {
-font-size: calc(1.08rem * var(--font-zoom));
+font-size: calc(1.2rem * var(--font-zoom));
 }
 #msg-galley {
 left: 0;

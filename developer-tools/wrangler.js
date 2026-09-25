@@ -31,6 +31,13 @@ function quoteForCmd(arg) {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
+// Wrangler process hangs forever (blocking the extension's "one task at a
+// time" lock, see runExclusive in extension.js) if it ever lands on an
+// interactive prompt — e.g. an expired token wanting re-auth, or an
+// ambiguous-account confirmation. There's no TTY here to answer it, so give
+// every invocation a hard ceiling.
+const WRANGLER_TIMEOUT_MS = 5 * 60 * 1000;
+
 /**
  * Runs the wrangler CLI with args, streaming stdout/stderr to log as it
  * arrives and returning the full captured stdout on success. Wrangler's
@@ -46,9 +53,27 @@ function quoteForCmd(arg) {
 function runWranglerProcess(args, log, env) {
   return new Promise((resolve, reject) => {
     const command = ["wrangler", ...args].map(quoteForCmd).join(" ");
-    const child = spawn(command, { windowsHide: true, shell: true, env: { ...process.env, ...env } });
+    const child = spawn(command, {
+      windowsHide: true,
+      shell: true,
+      // stdin: "ignore" so a wrangler prompt (re-auth, "continue?", ambiguous
+      // account) fails fast with EOF instead of blocking on input that can
+      // never arrive from this non-interactive caller.
+      stdio: ["ignore", "pipe", "pipe"],
+      // CI=1 pushes wrangler (and the is-ci check it uses) into
+      // non-interactive mode, so it errors out instead of prompting.
+      env: { CI: "1", ...process.env, ...env },
+    });
     const stdoutChunks = [];
     const stderrChunks = [];
+    let settled = false;
+
+    const timeout = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill();
+      reject(new Error(`wrangler ${args[0] || ""} timed out after ${WRANGLER_TIMEOUT_MS / 1000}s with no output/exit — it may be stuck on an interactive prompt (e.g. re-auth). Try running \`wrangler login\` in a real terminal, then retry.`));
+    }, WRANGLER_TIMEOUT_MS);
 
     child.stdout.on("data", (chunk) => {
       stdoutChunks.push(chunk);
@@ -64,6 +89,9 @@ function runWranglerProcess(args, log, env) {
     });
 
     child.on("error", (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
       if (error.code === "ENOENT") {
         reject(
           new Error(
@@ -76,6 +104,9 @@ function runWranglerProcess(args, log, env) {
     });
 
     child.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
       const stdout = Buffer.concat(stdoutChunks).toString("utf8");
       const stderr = Buffer.concat(stderrChunks).toString("utf8");
       if (code !== 0) {

@@ -32,16 +32,19 @@ async function deploySystemFiles(repoRoot, log) {
   log(`\nDeployed dev: ${devUrl}`);
   log(`Deployed stable: ${stableUrl}`);
 
-  const choice = await vscode.window.showInformationMessage(
-    `Deployed dev/ and stable/ to '${PROJECT_NAME}'.`,
-    "Open dev",
-    "Open stable",
-  );
-  if (choice === "Open dev") {
-    vscode.env.openExternal(vscode.Uri.parse(devUrl));
-  } else if (choice === "Open stable") {
-    vscode.env.openExternal(vscode.Uri.parse(stableUrl));
-  }
+  // Not awaited: showInformationMessage's promise only resolves once the
+  // user dismisses the toast or clicks a button, which could be never — the
+  // deploy itself is already done, so it must not block the task (and with
+  // it, the sidebar's running/disabled state) on that interaction.
+  vscode.window
+    .showInformationMessage(`Deployed dev/ and stable/ to '${PROJECT_NAME}'.`, "Open dev", "Open stable")
+    .then((choice) => {
+      if (choice === "Open dev") {
+        vscode.env.openExternal(vscode.Uri.parse(devUrl));
+      } else if (choice === "Open stable") {
+        vscode.env.openExternal(vscode.Uri.parse(stableUrl));
+      }
+    });
 
   return { devUrl, stableUrl };
 }

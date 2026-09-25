@@ -54,7 +54,7 @@ async function withRepoRoot(callback) {
  */
 function runWithProgress(title, task) {
   sharedOutput.show();
-  return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, async () => {
+  return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title, cancellable: true }, async () => {
     try {
       await task();
     } catch (error) {
@@ -80,8 +80,8 @@ async function installVsix(vsixPath, runLog) {
 }
 
 /**
- * Shared flow behind both "Build .vsix" Command Palette commands.
- * @param {'developer'|'author'} target
+ * Shared flow behind all "Build .vsix" Command Palette commands.
+ * @param {'developer'|'author'|'blogger'} target
  */
 async function runBuildCommand(target) {
   await withRepoRoot(async (repoRoot) => {
@@ -398,8 +398,8 @@ class DeveloperToolsController {
   }
 
   /**
-   * Packages the developer-tools or author-tools extension into a .vsix.
-   * @param {'developer'|'author'} target
+   * Packages the developer-tools, author-tools, or blogger-tools extension into a .vsix.
+   * @param {'developer'|'author'|'blogger'} target
    */
   runBuild(target) {
     const repoRoot = findRepoRoot(workspaceFolderPaths());
@@ -642,6 +642,7 @@ function activate(context) {
   context.subscriptions.push(
     vscode.commands.registerCommand("developerTools.buildDeveloperExtension", () => runBuildCommand("developer")),
     vscode.commands.registerCommand("developerTools.buildAuthorExtension", () => runBuildCommand("author")),
+    vscode.commands.registerCommand("developerTools.buildBloggerExtension", () => runBuildCommand("blogger")),
     vscode.commands.registerCommand("developerTools.deploySystemFiles", () => runDeploySystemFilesCommand()),
     vscode.commands.registerCommand("developerTools.promoteToStable", () =>
       withRepoRoot(async (repoRoot) => {

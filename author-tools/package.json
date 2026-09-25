@@ -3,7 +3,7 @@
   "displayName": "Availabooks Author Tools",
   "description": "Build and deploy Availabooks chapters/assessments to Cloudflare Pages without Python or API access",
   "version": "0.0.1",
-  "publisher": "availabooks",
+  "publisher": "Availabookscom",
   "private": true,
   "repository": {
     "type": "git",
@@ -119,6 +119,7 @@
     "js-yaml": "^4.1.0",
     "node-diff3": "^3.2.1",
     "nspell": "^2.1.5",
+    "pagefind": "^1.5.2",
     "quill": "^2.0.3"
   },
   "devDependencies": {

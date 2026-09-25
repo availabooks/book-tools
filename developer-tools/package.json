@@ -3,7 +3,7 @@
   "displayName": "Availabooks Developer Tools",
   "description": "Deploy tools/system-files/ modules to Cloudflare Pages, promote dev to stable, and run/publish the app/ Worker",
   "version": "0.0.1",
-  "publisher": "availabooks",
+  "publisher": "Availabookscom",
   "private": true,
   "engines": {
     "vscode": "^1.80.0"
@@ -41,6 +41,10 @@
       {
         "command": "developerTools.buildAuthorExtension",
         "title": "Availabooks: Build Author Tools Extension (.vsix)"
+      },
+      {
+        "command": "developerTools.buildBloggerExtension",
+        "title": "Availabooks: Build Blogger Tools Extension (.vsix)"
       },
       {
         "command": "developerTools.deploySystemFiles",

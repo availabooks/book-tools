@@ -149,6 +149,11 @@ function App() {
           () => runBuild("author"),
           { icon: "package", disabled: () => running.val },
         ),
+        ghostButton(
+          "Build Blogger Tools",
+          () => runBuild("blogger"),
+          { icon: "package", disabled: () => running.val },
+        ),
       ),
     ),
     section(

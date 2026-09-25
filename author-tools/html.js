@@ -94,13 +94,17 @@ function insertChapterModuleScripts(html, moduleNames, systemVersion, systemFile
 
 /**
  * Prepends an `<h1>` with headingText as the first element of a chapter's
- * body content, e.g. "Lesson 1: Becoming an Electrician".
+ * body content, e.g. "Lesson 1: Becoming an Electrician". Carries
+ * data-pagefind-meta="title" so Pagefind's search index (see
+ * pagefindIndex.js) uses this per-chapter heading as each result's title
+ * instead of falling back to the page's <title> tag, which is the same
+ * book-wide title on every page (see template.html).
  * @param {string} html - Generated chapter HTML.
  * @param {string} headingText - Full chapter name for the heading.
  */
 function prependChapterHeading(html, headingText) {
   const $ = loadFragment(html);
-  const $heading = $("<h1></h1>").text(headingText);
+  const $heading = $("<h1></h1>").attr("data-pagefind-meta", "title").text(headingText);
   $.root().prepend($heading);
   return $.html();
 }
@@ -480,6 +484,29 @@ function rewriteFigureLinks(html, figureNumbers, versionChapters) {
 }
 
 /**
+ * Marks a built page's post-body div with data-pagefind-body, scoping
+ * Pagefind's per-site index (see pagefindIndex.js) to chapter content only.
+ * Once any element on a site carries data-pagefind-body, Pagefind indexes
+ * only marked regions across every page in that site — so applying this to
+ * chapter pages but not the TOC/version-chooser pages (which don't call this)
+ * keeps those content-free pages out of search results entirely.
+ * @param {string} html - Full page HTML (post splicePage).
+ */
+function markPagefindBody(html) {
+  const split = splitAroundPost(html);
+  if (!split) {
+    return html;
+  }
+  const openTagEnd = split.content.indexOf(">");
+  const openTag = split.content.slice(0, openTagEnd);
+  if (openTag.includes("data-pagefind-body")) {
+    return html;
+  }
+  const markedContent = `${openTag} data-pagefind-body${split.content.slice(openTagEnd)}`;
+  return joinAroundPost(split.before, markedContent, split.after);
+}
+
+/**
  * Normalizes HTML so local generation can be compared to the Blogger feed's content.
  * @param {string} htmlText - Raw HTML string.
  */
@@ -561,6 +588,7 @@ module.exports = {
   getTitleSpanText,
   setTitleSpanText,
   sectionsFromChapterHtml,
+  markPagefindBody,
   makeAiConversation,
   runPreProcess,
   injectChapterAudio,
