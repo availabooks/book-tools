@@ -390,6 +390,36 @@
             window.newConsole.log.apply(console, [...args]);
         }
 
+        // Formats a console.log argument for the on-page console the way Apps Script's
+        // execution log does: strings as-is, arrays and objects with their structure
+        // visible, and anything longer than one line split one element per line.
+        function formatLogValue(value) {
+            return typeof value === "string" ? value : formatNested(value, "", new Set())
+        }
+
+        function formatNested(value, indent, seen) {
+            if (typeof value === "string") return "'" + value.replace(/'/g, "\\'") + "'"
+            if (value === null || typeof value !== "object") return String(value)
+            if (value instanceof Date) return isNaN(value) ? "Invalid Date" : value.toISOString()
+            if (value instanceof Error) return value.stack || String(value)
+            if (seen.has(value)) return "[Circular]"
+            seen.add(value)
+            const inner = indent + "  "
+            const isArray = Array.isArray(value)
+            const parts = isArray
+                ? value.map(item => formatNested(item, inner, seen))
+                : Object.keys(value).map(key => {
+                    const label = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? key : "'" + key + "'"
+                    return label + ": " + formatNested(value[key], inner, seen)
+                })
+            seen.delete(value)
+            const [open, close] = isArray ? ["[", "]"] : ["{", "}"]
+            if (parts.length === 0) return open + close
+            const oneLine = open + " " + parts.join(", ") + " " + close
+            if (oneLine.length <= 72 && !oneLine.includes("\n")) return oneLine
+            return open + "\n" + parts.map(part => inner + part).join(",\n") + "\n" + indent + close
+        }
+
         function init() {
             const s = document.createElement("script")
             s.src = "https://unpkg.com/monaco-editor@latest/min/vs/loader.js"
@@ -404,7 +434,7 @@
                 try {
                     const div = document.createElement("div")
                     div.className = "console-line"
-                    div.appendChild(document.createTextNode(args.join(" ")))
+                    div.appendChild(document.createTextNode(args.map(formatLogValue).join(" ")))
                     window.newConsole.exampleOutput.appendChild(div)
                     window.newConsole.exampleOutput.style.display = "block"
                 } catch (e) {}

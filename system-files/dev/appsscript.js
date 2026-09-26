@@ -1,13 +1,48 @@
 
+// A stand-in for Google Apps Script's SpreadsheetApp, backed by the spreadsheet
+// tables on the page, so Apps Script examples can run inside the book. Values
+// read and written here are meant to behave the way real Google Sheets does.
+
 class ssa {
   getActiveSpreadsheet() {
     return new ss();
+  }
+  getActiveSheet() {
+    return new ss().getActiveSheet()
+  }
+  flush() {
+    // nothing to do: writes to the page happen immediately
   }
 }
 
 class ss {
   getSheetByName(sheetName) {
+    // like Apps Script, returns null when there is no sheet by that name
+    if(!tag(String(sheetName).toLowerCase())){
+      return null
+    }
     return new s(sheetName);
+  }
+  getSheets() {
+    return spreadsheetTables().map(table => new s(table.dataset.sheetName || table.id))
+  }
+  getActiveSheet() {
+    // the active sheet is the nearest sheet above the code being run,
+    // or the first sheet on the page when none is above it
+    const tables = spreadsheetTables()
+    if(tables.length === 0){
+      throw new Error("There is no spreadsheet on this page for this code to use.")
+    }
+    const codeBlock = window.newConsole?.exampleOutput?.closest?.(".monaco")
+    let active = tables[0]
+    if(codeBlock){
+      for(const table of tables){
+        if(table.compareDocumentPosition(codeBlock) & Node.DOCUMENT_POSITION_FOLLOWING){
+          active = table
+        }
+      }
+    }
+    return new s(active.dataset.sheetName || active.id)
   }
 }
 
@@ -16,33 +51,50 @@ class s{
         this.name = name;
     }
     getName(){
-        return this.name
+        return tag(this.name.toLowerCase())?.dataset.sheetName || this.name
     }
     getRange(a,b,c,d){
         return new r(this.name,a,b,c,d)
+    }
+    getLastRow(){
+        return lastUsedCell(this.name).row
+    }
+    getLastColumn(){
+        return lastUsedCell(this.name).column
+    }
+    getDataRange(){
+        // like Apps Script, an empty sheet's data range is just A1
+        const last = lastUsedCell(this.name)
+        return new r(this.name, 1, 1, Math.max(last.row, 1), Math.max(last.column, 1))
+    }
+    appendRow(rowContents){
+        this.getRange(this.getLastRow() + 1, 1, 1, rowContents.length).setValues([rowContents])
+        return this
+    }
+    clearContents(){
+        const size = gridSize(this.name)
+        if(size.rows > 0 && size.columns > 0){
+            const blanks = Array.from({ length: size.rows }, () => Array(size.columns).fill(""))
+            this.getRange(1, 1, size.rows, size.columns).setValues(blanks)
+        }
+        return this
     }
 }
 
 class r{
     constructor(tableName, a, b, c=1, d=1) {
         this.tableName = tableName;
+        const size = gridSize(tableName)
         if(isNaN(a)){
-            // address format
-            if(a.includes(":")){
-                const parts = a.split(":")
-                this.startAddress = parts[0]
-                this.endAddress = parts[1]
-            }else{
-                this.startAddress = a
-                this.endAddress = a
-            }
-            let startCellInfo = parseCellRef(this.startAddress)
-            let endCellInfo = parseCellRef(this.endAddress)
+            // address format, including open-ended ranges like "A2:C" and "A:A"
+            const parts = String(a).split(":")
+            const start = parseRangeRef(parts[0], 1, parts.length > 1)
+            const end = parts.length > 1 ? parseRangeRef(parts[1], size.rows, true) : start
 
-            this.startRow = startCellInfo.row
-            this.startColumn = startCellInfo.col
-            this.endRow = endCellInfo.row
-            this.endColumn = endCellInfo.col
+            this.startRow = start.row
+            this.startColumn = start.col
+            this.endRow = end.row
+            this.endColumn = end.col
             this.rows = this.endRow - this.startRow + 1
             this.columns = this.endColumn - this.startColumn + 1
         }else{
@@ -50,38 +102,56 @@ class r{
             this.startColumn = b
             this.rows = c
             this.columns = d
+            if(this.startRow < 1){ throw new Error("The starting row of the range is too small.") }
+            if(this.startColumn < 1){ throw new Error("The starting column of the range is too small.") }
+            if(this.rows < 1){ throw new Error("The number of rows in the range must be at least 1.") }
+            if(this.columns < 1){ throw new Error("The number of columns in the range must be at least 1.") }
             this.endRow = this.startRow + this.rows - 1
             this.endColumn = this.startColumn + this.columns - 1
-            this.startAddress = columnLabel(this.startColumn)+this.startRow
-            this.endAddress = columnLabel(this.endColumn)+this.endRow
         }
+        if(this.endRow > size.rows || this.endColumn > size.columns){
+            throw new Error(`The coordinates of the range are outside the dimensions of the sheet. (The "${tableName}" sheet on this page has ${size.rows} rows and ${size.columns} columns.)`)
+        }
+        this.startAddress = columnLabel(this.startColumn)+this.startRow
+        this.endAddress = columnLabel(this.endColumn)+this.endRow
         if(this.startAddress === this.endAddress){
-           this.address = this.startAddress 
+           this.address = this.startAddress
         }else{
            this.address = this.startAddress + ":" + this.endAddress
         }
-        
+
     }
     getA1Notation(){
         return this.address
     }
+    getSheet(){
+        return new s(this.tableName)
+    }
+    getRow(){
+        return this.startRow
+    }
+    getColumn(){
+        return this.startColumn
+    }
+    getNumRows(){
+        return this.rows
+    }
+    getNumColumns(){
+        return this.columns
+    }
+
+    // calls fn(cell, rowOffset, columnOffset) for every cell in the range
+    eachCell(fn){
+        for(let r=this.startRow;r<=this.endRow;r++){
+            for(let c=this.startColumn;c<=this.endColumn;c++){
+                fn(tag(`${this.tableName.toLowerCase()}-${columnLabel(c)}${r}`), r-this.startRow, c-this.startColumn)
+            }
+        }
+    }
 
     getValues(){
-        const table = tag(this.tableName.toLowerCase()) 
-        const data=[]
-        for(let r=this.startRow;r<=this.endRow;r++){
-            const row=[]
-            for(let c=this.startColumn;c<=this.endColumn;c++){
-                const text = table.rows[r].cells[c].textContent
-                if(isNaN(text)){
-                    row.push(text)
-                }else{
-                    row.push(parseFloat(text))
-                }
-                
-            }
-            data.push(row)
-        }
+        const data = Array.from({ length: this.rows }, () => [])
+        this.eachCell((cell, row) => data[row].push(readCellValue(cell)))
         return data;
     }
 
@@ -90,79 +160,159 @@ class r{
     }
 
     setValues(values){
-        // need to check that the values fit in the range
-        if (Array.isArray(values)) {
-            // check that all elements are arrays and have the correct length
-            if (values.every(row => Array.isArray(row) && row.length === this.columns) && values.length === this.rows) {
-                // values are valid, proceed with setting them
-            } else {
-                throw new Error(`setValues expects an array of arrays with dimensions ${this.rows}x${this.columns}`)
-            }
-
-        }else{
-            throw new Error("setValues expects an array of arrays")
+        // check that the values fit the range, with the same messages Apps Script gives
+        if (!Array.isArray(values) || !values.every(row => Array.isArray(row))) {
+            throw new Error("The parameters don't match the method signature for SpreadsheetApp.Range.setValues. (setValues needs an array of arrays: one inner array for each row.)")
         }
-        // write the values out
-        for(let r=this.startRow;r<=this.endRow;r++){
-            for(let c=this.startColumn;c<=this.endColumn;c++){
-                const cell = tag(`${this.tableName.toLowerCase()}-${columnLabel(c)}${r}`)       
-                const value = values[r-this.startRow][c-this.startColumn]
-                
-                cell.textContent = value        
-                if(isNaN(value)){
-                    if(value.startsWith("=")){
-                        updateCellValue(cell)
-                    }
-                    
-                    cell.style.textAlign="left"
-                }else{
-                    cell.style.textAlign="right"
-                }
-
+        if (values.length !== this.rows) {
+            throw new Error(`The number of rows in the data does not match the number of rows in the range. The data has ${values.length} but the range has ${this.rows}.`)
+        }
+        for (const row of values) {
+            if (row.length !== this.columns) {
+                throw new Error(`The number of columns in the data does not match the number of columns in the range. The data has ${row.length} but the range has ${this.columns}.`)
             }
         }
-        refreshFormulas(this.tableName.toLowerCase())        
+        this.eachCell((cell, row, column) => writeCellValue(cell, values[row][column]))
+        refreshFormulas(this.tableName.toLowerCase())
+        return this
     }
 
     setValue(value){
-        this.setValues([[value]])
+        // like Apps Script, every cell in the range gets the value
+        this.eachCell(cell => writeCellValue(cell, value))
+        refreshFormulas(this.tableName.toLowerCase())
+        return this
     }
 
+    setNumberFormat(format){
+        // "@" is plain text: cells keep what they show instead of becoming numbers
+        this.eachCell(cell => {
+            cell.dataset.numberFormat = format
+            if(format === "@"){
+                cell.style.textAlign = "left"
+            }
+        })
+        return this
+    }
 
-
-
-    
     setFontWeight(fontWeight){
-        for(let r=this.startRow;r<=this.endRow;r++){
-            for(let c=this.startColumn;c<=this.endColumn;c++){
-                const cell = tag(`${this.tableName.toLowerCase()}-${columnLabel(c)}${r}`)       
-                cell.style.fontWeight = fontWeight;        
-            }   
-        }
+        this.eachCell(cell => cell.style.fontWeight = fontWeight)
+        return this
     }
 
     setFontColor(color){
-        for(let r=this.startRow;r<=this.endRow;r++){
-            for(let c=this.startColumn;c<=this.endColumn;c++){
-                const cell = tag(`${this.tableName.toLowerCase()}-${columnLabel(c)}${r}`)       
-                cell.style.color = color;        
-            }
-        }   
+        this.eachCell(cell => cell.style.color = color)
+        return this
     }
-    
+
     setBackground(color){
-        for(let r=this.startRow;r<=this.endRow;r++){
-            for(let c=this.startColumn;c<=this.endColumn;c++){
-                const cell = tag(`${this.tableName.toLowerCase()}-${columnLabel(c)}${r}`)       
-                cell.style.backgroundColor = color;        
-            }
-        }   
+        this.eachCell(cell => cell.style.backgroundColor = color)
+        return this
     }
 
 }
 
 
 const SpreadsheetApp = new ssa();
+
+// A stand-in for Apps Script's Logger. Output goes to the code block's console.
+const Logger = {
+    log(...args){
+        if(typeof args[0] === "string" && args[0].includes("%s") && args.length > 1){
+            let next = 1
+            console.log(args[0].replace(/%s/g, () => next < args.length ? String(args[next++]) : "%s"))
+        }else{
+            console.log(...args)
+        }
+        return Logger
+    }
+}
+
+function spreadsheetTables(){
+    return [...document.querySelectorAll("table.spreadsheet-table")]
+}
+
+// the number of data rows and columns in a sheet's grid
+function gridSize(sheetName){
+    const id = String(sheetName).toLowerCase()
+    let rows = 0
+    while(tag(`${id}-A${rows + 1}`)){ rows++ }
+    let columns = 0
+    while(tag(`${id}-${columnLabel(columns + 1)}1`)){ columns++ }
+    return { rows, columns }
+}
+
+// the last row and column that hold anything, as Apps Script's getLastRow/getLastColumn report them
+function lastUsedCell(sheetName){
+    const id = String(sheetName).toLowerCase()
+    const size = gridSize(sheetName)
+    let row = 0
+    let column = 0
+    for(let r=1;r<=size.rows;r++){
+        for(let c=1;c<=size.columns;c++){
+            const cell = tag(`${id}-${columnLabel(c)}${r}`)
+            if(cell.textContent.trim() !== "" || cell.dataset.formula){
+                row = Math.max(row, r)
+                column = Math.max(column, c)
+            }
+        }
+    }
+    return { row, column }
+}
+
+// reads a cell the way Apps Script does: "" when empty, booleans for TRUE/FALSE,
+// numbers for numeric text (unless the cell is formatted as plain text), otherwise a string
+function readCellValue(cell){
+    const text = cell.textContent
+    const trimmed = text.trim()
+    if(trimmed === ""){
+        return ""
+    }
+    if(cell.dataset.numberFormat === "@"){
+        return text
+    }
+    if(/^(true|false)$/i.test(trimmed)){
+        return trimmed.toUpperCase() === "TRUE"
+    }
+    if(!isNaN(trimmed)){
+        return parseFloat(trimmed)
+    }
+    return text
+}
+
+function writeCellValue(cell, value){
+    if(value === null || value === undefined){
+        value = ""
+    }
+    if(typeof value === "string" && value.startsWith("=") && cell.dataset.numberFormat !== "@"){
+        cell.textContent = value
+        updateCellValue(cell, true)
+        return
+    }
+    delete cell.dataset.formula
+    cell.textContent = typeof value === "boolean" ? (value ? "TRUE" : "FALSE") : String(value)
+    const stored = readCellValue(cell)
+    if(typeof stored === "number"){
+        cell.style.textAlign = "right"
+    }else if(typeof stored === "boolean"){
+        cell.style.textAlign = "center"
+    }else{
+        cell.style.textAlign = "left"
+    }
+}
+
+// parses one side of an A1 range. A missing row number (as in "A:A" or "A2:C")
+// means defaultRow; that is only allowed when the reference is part of a range
+function parseRangeRef(ref, defaultRow, partOfRange){
+    const match = String(ref).trim().match(/^([A-Za-z]+)(\d*)$/)
+    if(!match || (!match[2] && !partOfRange)){
+        throw new Error(`Range not found: "${ref}"`)
+    }
+    return {
+        row: match[2] ? parseInt(match[2], 10) : defaultRow,
+        col: columnNumber(match[1])
+    }
+}
 
 tag = (id) => document.getElementById(id)
 
@@ -210,8 +360,8 @@ function parseCellRef(ref) {
 
 function insertTableAfter(element, spreadsheet) {
    
-    sheetName=spreadsheet.sheetName
-    data= Array.from({ length: spreadsheet.rows }, () => Array(spreadsheet.columns).fill(""));
+    const sheetName=spreadsheet.sheetName
+    const data= Array.from({ length: spreadsheet.rows }, () => Array(spreadsheet.columns).fill(""));
     
   if (!element || !Array.isArray(data) || data.length === 0) return;
 
@@ -284,6 +434,7 @@ for (let row = 0; row < data.length; row++) {
   tr.appendChild(cell);
   table.appendChild(tr);
   table.id = sheetName.toLowerCase();
+  table.dataset.sheetName = sheetName;
 
 
   // add the example
@@ -306,8 +457,14 @@ for (let row = 0; row < data.length; row++) {
         sheet.clearFormats();
       } else {
         sheet = ss.insertSheet(example.sheetName);
-      }      
-      // add data      
+      }
+      // apply number formats before the data, so text such as "5" stays text
+      for(const format of example.formats){
+        if(format.numberFormat){
+            sheet.getRange(format.range).setNumberFormat(format.numberFormat)
+        }
+      }
+      // add data
       for(const values of example.data){
         const range = sheet.getRange(values.range)
         range.setValues(values.values)
@@ -400,6 +557,13 @@ for (let row = 0; row < data.length; row++) {
 
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(sheetName);
 
+  // apply number formats before the data, as the build-sheet code does
+  for(const format of spreadsheet.formats){
+    if(format.numberFormat){
+        sheet.getRange(format.range).setNumberFormat(format.numberFormat)
+    }
+  }
+
   // add data
   for(const values of spreadsheet.data){
     const range = sheet.getRange(values.range)
@@ -463,7 +627,7 @@ for (let row = 0; row < data.length; row++) {
 }
 
 function initSheet(table){
-      spreadsheet=JSON.parse(table.innerText)
+      const spreadsheet=JSON.parse(table.innerText)
       if(spreadsheet.label){
         let url = `/feeds/posts/default/-/${spreadsheet.label}?alt=json`
         if(["localhost","127.0.0.1"].includes(window.location.hostname)){

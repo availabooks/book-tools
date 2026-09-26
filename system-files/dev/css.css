@@ -866,6 +866,19 @@ span.ai-prompt-x{
   font-size: 1.8em;
 }
 
+div.ai-source{
+  margin: 1rem 1rem 0 1rem;
+  font-size: .8rem;
+  font-style: italic;
+  color: #444;
+  text-align: right;
+}
+
+div.ai-source-pending{
+  color: firebrick;
+  font-weight: bold;
+}
+
 
 
 

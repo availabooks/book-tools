@@ -128,9 +128,59 @@ function sectionsFromChapterHtml(html) {
   return sections;
 }
 
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+/**
+ * Formats a "YYYY-MM-DD" (or full ISO) capture date as "September 26, 2026",
+ * reading the date parts directly so the reader's time zone can't shift the day.
+ * Returns the input unchanged if it isn't in that form.
+ * @param {string} captured - The div's data-captured value.
+ */
+function formatCaptureDate(captured) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(captured);
+  if (!match) {
+    return captured;
+  }
+  const month = MONTH_NAMES[Number(match[2]) - 1];
+  return month ? `${month} ${Number(match[3])}, ${match[1]}` : captured;
+}
+
+/**
+ * The caption naming where an AI reply came from, built from the div's
+ * data-assistant, data-model, data-captured and data-status attributes
+ * (e.g. "Reply from Gemini, captured September 26, 2026"), or null when the
+ * div carries none of them.
+ * @param {import("cheerio").CheerioAPI} $ - The loaded fragment.
+ * @param {import("cheerio").Cheerio} $aiDiv - One div.ai-conversation.
+ */
+function aiSourceCaption($, $aiDiv) {
+  const assistant = $aiDiv.attr("data-assistant");
+  const model = $aiDiv.attr("data-model");
+  const captured = $aiDiv.attr("data-captured");
+  if ($aiDiv.attr("data-status") === "pending") {
+    return $('<div class="ai-source ai-source-pending"></div>').text("Reply not captured yet");
+  }
+  if (!assistant && !captured) {
+    return null;
+  }
+  const parts = [assistant ? `Reply from ${assistant}` : "Reply"];
+  if (captured) {
+    parts.push(`captured ${formatCaptureDate(captured)}`);
+  }
+  const $caption = $('<div class="ai-source"></div>').text(parts.join(", "));
+  if (model) {
+    $caption.attr("title", `Model: ${model}`);
+  }
+  return $caption;
+}
+
 /**
  * Injects a clickable AI-prompt affordance into each div.ai-conversation's
- * first blockquote, sourced from the div's data-prompt attribute.
+ * first blockquote, sourced from the div's data-prompt attribute, and a
+ * caption at the end of it naming the assistant and capture date.
  * @param {string} html - Chapter HTML that may contain ai-conversation divs.
  */
 function makeAiConversation(html) {
@@ -152,6 +202,10 @@ function makeAiConversation(html) {
     );
     $promptDiv.append($textSpan).append($xSpan);
     $blockquote.prepend($promptDiv);
+    const $caption = aiSourceCaption($, $aiDiv);
+    if ($caption) {
+      $blockquote.append($caption);
+    }
   });
   return $.html();
 }
