@@ -714,6 +714,26 @@ function copyThisPrompt(event) {
         .catch(console.error);
 }
 
+// Copies the learner profile that sits in the same box as the clicked button.
+// Uses textContent, not innerText, because the profile may be hidden or inside
+// a closed <details>, and innerText of hidden text can come back empty.
+function copyLearnerProfile(event) {
+    const box = event.target.closest(".ai-profile, .ai-profile-current, .ai-profile-updated");
+    const profile = box && box.querySelector(".ai-profile-text");
+    if (!profile) return;
+
+    // open the "Show the profile" toggle, if any, so the reader sees what was copied
+    const details = profile.closest("details");
+    if (details) details.open = true;
+
+    navigator.clipboard.writeText(profile.textContent)
+        .then(() => showToast("learner profile copied"))
+        .catch((error) => {
+            console.error(error);
+            showToast("Couldn't copy. Select the profile text and copy it yourself.", "error");
+        });
+}
+
 
 function buildMenu() {
 

@@ -3,6 +3,7 @@ const path = require("path");
 
 const { versionNames, outputRootFor, sourceBaseForChapterId } = require("./book");
 const { localChapterHtml, chapterModules } = require("./markdown");
+const { learnerProfilesForVersion, applyLearnerProfile } = require("./learnerProfile");
 const {
   prependChapterHeading,
   insertChapterModuleScripts,
@@ -304,6 +305,13 @@ async function buildOneVersion(
     log(`  Copied ${imageCount} image(s) into ${logPrefix}images/`);
   }
 
+  // Learner profiles depend on the version's chapter order (each chapter's
+  // profile is everything earlier chapters added), so they're worked out for
+  // the whole version before any chapter is built.
+  const learnerProfiles = learnerProfilesForVersion(
+    bookDir, config, versionChapters, (chapterId) => sourceBaseForChapterId(bookDir, chapterId),
+  );
+
   const built = [];
   for (const chapter of versionChapters) {
     const base = sourceBaseForChapterId(bookDir, chapter.id);
@@ -311,8 +319,12 @@ async function buildOneVersion(
     const rawHtml = await localChapterHtml(bookDir, base, chapterNumber);
     const stripped = removeDivsWithAnyClass(rawHtml, otherVersionNames);
     const linked = rewriteBookLinks(stripped, chapterLabel, versionChapters);
+    const { html: profiled, warnings } = applyLearnerProfile(linked, learnerProfiles[chapter.id]);
+    for (const warning of warnings) {
+      log(`  ${logPrefix}${chapter.id}: ${warning}`);
+    }
     const heading = `${chapterLabel} ${chapterNumberFromFilename(chapter.filename)}: ${chapter.title}`;
-    const headed = prependChapterHeading(linked, heading);
+    const headed = prependChapterHeading(profiled, heading);
     if (!config.audioEnabled) {
       built.push({ chapter, base, html: headed, audioClips: [] });
       continue;

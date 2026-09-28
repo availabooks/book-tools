@@ -105,7 +105,8 @@
                 // process triple backtick code blocks
                 pres = document.querySelectorAll("pre")
                 for (let x = 0; x < pres.length; x++) {
-                    if (pres[x].classList.length===1 && pres[x].classList[0].includes("-")) {
+                    // learner profiles (pre.ai-profile-text) are prose, not code
+                    if (pres[x].classList.length===1 && pres[x].classList[0].includes("-") && !pres[x].classList.contains("ai-profile-text")) {
                         // this is a code block to replace with monaco
                         const pre = pres[x]
                         hideOriginalCode(pre, x)

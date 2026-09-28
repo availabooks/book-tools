@@ -119,7 +119,8 @@ function sectionsFromChapterHtml(html) {
   $("h2").each((_, el) => {
     const $heading = $(el);
     const id = $heading.attr("id");
-    if (!id) {
+    // headings inside a captured AI reply belong to the reply, not the chapter
+    if (!id || $heading.closest(".ai-conversation").length) {
       return;
     }
     const text = $heading.text().replace(/\s+/g, " ").trim();
