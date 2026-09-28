@@ -327,6 +327,75 @@ section {
   min-width: 0;
 }
 
+/* Chapter list reordering: a grip handle plus a muted position number --
+   deliberately unlike a chapter number, since it's only the author's own
+   display order (see ChapterFileRow in panel.js). */
+.chapter-list .chapter-row {
+  gap: 0.15rem;
+  border-radius: var(--pico-border-radius);
+}
+
+.chapter-list .drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--vscode-descriptionForeground, var(--vscode-foreground));
+  opacity: 0.35;
+  cursor: grab;
+  flex-shrink: 0;
+  box-shadow: none;
+}
+
+.chapter-list .drag-handle .icon {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.chapter-list .chapter-row:hover .drag-handle,
+.chapter-list .drag-handle:focus-visible {
+  opacity: 1;
+}
+
+.chapter-list .drag-handle:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.chapter-list .drag-handle:active {
+  cursor: grabbing;
+}
+
+.seq-num {
+  min-width: 1.4em;
+  text-align: right;
+  font-size: 0.75em;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--vscode-descriptionForeground, var(--vscode-foreground));
+  opacity: 0.8;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.chapter-list .chapter-row.dragging {
+  opacity: 0.4;
+}
+
+.chapter-list .chapter-row.drop-before {
+  box-shadow: inset 0 2px 0 var(--vscode-focusBorder);
+}
+
+.chapter-list .chapter-row.drop-after {
+  box-shadow: inset 0 -2px 0 var(--vscode-focusBorder);
+}
+
 .edit-body {
   gap: 0;
   padding: 0.1rem 0.5rem 0.4rem;

@@ -166,6 +166,69 @@ function listChapters(bookDir) {
   return bases.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
 }
 
+/**
+ * Chapter bases (from listChapters) rearranged into an author's own saved
+ * display order -- purely a sidebar viewing preference, unrelated to chapter
+ * numbering or config.json. Saved bases that still exist keep their saved
+ * order; any file not in savedOrder (e.g. a newly added chapter) follows at
+ * the end in listChapters' natural order; saved bases whose file is gone are
+ * dropped.
+ * @param {string[]} bases - Chapter bases, from listChapters.
+ * @param {string[] | undefined} savedOrder - Previously saved display order.
+ */
+function orderChapters(bases, savedOrder) {
+  if (!Array.isArray(savedOrder) || savedOrder.length === 0) {
+    return bases;
+  }
+  const existing = new Set(bases);
+  const ordered = savedOrder.filter((base, index) => existing.has(base) && savedOrder.indexOf(base) === index);
+  const placed = new Set(ordered);
+  return ordered.concat(bases.filter((base) => !placed.has(base)));
+}
+
+/**
+ * A saved chapter display order (see orderChapters) with oldBase swapped for
+ * newBase in place, so a renamed chapter file keeps its position in the
+ * sidebar list instead of dropping to the end.
+ * @param {string[] | undefined} savedOrder - Previously saved display order.
+ * @param {string} oldBase - Chapter file base before the rename.
+ * @param {string} newBase - Chapter file base after the rename.
+ */
+function renameInChapterOrder(savedOrder, oldBase, newBase) {
+  if (!Array.isArray(savedOrder)) {
+    return savedOrder;
+  }
+  return savedOrder.map((base) => (base === oldBase ? newBase : base));
+}
+
+// workspaceState (not a file in the book) since the sidebar's chapter order
+// is one author's own viewing preference, not book content co-authors should
+// see diffs for. Stored as { [bookDir]: string[] }.
+const CHAPTER_ORDER_KEY = "authorTools.chapterOrder";
+
+/**
+ * An author's saved sidebar chapter order for a book (see orderChapters), or
+ * undefined if they've never reordered it.
+ * @param {{ workspaceState: { get: (key: string) => any } }} context - The extension context.
+ * @param {string} bookDir - Absolute path to a book folder.
+ */
+function getChapterOrder(context, bookDir) {
+  const all = context.workspaceState.get(CHAPTER_ORDER_KEY) || {};
+  return all[bookDir];
+}
+
+/**
+ * Saves an author's sidebar chapter order for a book.
+ * @param {{ workspaceState: { get: (key: string) => any, update: (key: string, value: any) => Thenable<void> } }} context - The extension context.
+ * @param {string} bookDir - Absolute path to a book folder.
+ * @param {string[]} order - Chapter bases, in display order.
+ */
+function setChapterOrder(context, bookDir, order) {
+  const all = { ...(context.workspaceState.get(CHAPTER_ORDER_KEY) || {}) };
+  all[bookDir] = order;
+  return context.workspaceState.update(CHAPTER_ORDER_KEY, all);
+}
+
 // A solo `![alt](src)` immediately followed by a pandoc bracketed attribute
 // list carrying a `#fig:some-id` (see chapterMarkdownExtensions/image.js's
 // own IMAGE_ATTRS_RE, which this deliberately keeps simpler than -- it only
@@ -476,6 +539,10 @@ module.exports = {
   manuscriptOutDirFor,
   draftOutDirForBranch,
   listChapters,
+  orderChapters,
+  renameInChapterOrder,
+  getChapterOrder,
+  setChapterOrder,
   listFormalFigures,
   sourceBaseForChapterId,
   bookDirForChapterFile,

@@ -14,6 +14,9 @@ const {
   bookDirForChapterFile,
   sourceBaseForChapterId,
   listFormalFigures,
+  getChapterOrder,
+  setChapterOrder,
+  renameInChapterOrder,
 } = require("./book");
 const sharedOutput = require("./outputChannel");
 const {
@@ -187,6 +190,7 @@ class ChapterEditorProvider {
     const bookDir = bookDirForChapterFile(filePath);
     const config = readConfig(bookDir) || {};
     const chapterBase = path.basename(filePath, path.extname(filePath));
+    const context = this.context;
 
     // Normally already done by the sidebar/command-palette handler before
     // this ever opens (see extension.js's handleEditChapterVisual and the
@@ -395,6 +399,13 @@ class ChapterEditorProvider {
         await vscode.commands.executeCommand("vscode.openWith", oldUri, CHAPTER_EDITOR_VIEW_TYPE, viewColumn);
         vscode.window.showErrorMessage(`Could not rename to ${trimmed}.md: ${renameError.message || renameError}`);
         return;
+      }
+
+      // Keeps the renamed file at its same spot in the sidebar's
+      // author-chosen chapter order rather than dropping it to the end.
+      const savedOrder = getChapterOrder(context, bookDir);
+      if (savedOrder) {
+        await setChapterOrder(context, bookDir, renameInChapterOrder(savedOrder, chapterBase, trimmed));
       }
 
       const strandedId = strandedChapterId(config, chapterBase, trimmed);

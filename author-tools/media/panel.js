@@ -297,6 +297,48 @@ function TaskDetails(task, body) {
   );
 }
 
+// Index (into chapters.val) of the chapter row currently being dragged by its
+// grip handle, or -1 when no drag is in progress.
+let draggedChapterIndex = -1;
+
+/**
+ * Moves the chapter at index `from` to index `to` in the sidebar list —
+ * updated locally right away so the list responds instantly, then saved by
+ * the extension as this author's own display order (see
+ * handleReorderChapters in extension.js). Never renames anything.
+ * @param {number} from
+ * @param {number} to
+ * @param {boolean} [refocus] - Put keyboard focus back on the moved row's grip.
+ */
+function moveChapter(from, to, refocus) {
+  const list = chapters.val.slice();
+  if (from < 0 || from >= list.length || to < 0 || to >= list.length || from === to) {
+    return;
+  }
+  const [moved] = list.splice(from, 1);
+  list.splice(to, 0, moved);
+  chapters.val = list;
+  vscode.postMessage({ type: "reorderChapters", order: list });
+  if (refocus) {
+    // After van's own (setTimeout-batched) re-render of the list.
+    setTimeout(() => {
+      const handle = document.querySelectorAll(".chapter-list .drag-handle")[to];
+      if (handle) {
+        handle.focus();
+      }
+    });
+  }
+}
+
+/**
+ * Clears every drag-over insertion marker in the chapter list.
+ */
+function clearDropMarkers() {
+  for (const row of document.querySelectorAll(".chapter-list .chapter-row")) {
+    row.classList.remove("drop-before", "drop-after");
+  }
+}
+
 /**
  * One row in the Edit task's chapter file list — the file name opens that
  * chapter's visual (WYSIWYG) editor, since that's the common case; the
@@ -306,12 +348,78 @@ function TaskDetails(task, body) {
  * own file name (its base from listChapters), not a config.json-declared
  * title: a chapter's title can differ per version, but this list only ever
  * acts on the one underlying file name.
+ *
+ * The leading grip handle reorders the list (drag it, or focus it and press
+ * ArrowUp/ArrowDown), and the muted number after it is just the row's
+ * position in that author-chosen order — deliberately styled unlike a
+ * chapter number, since it isn't one.
  * @param {string} base - A chapter file base, from the chapters state.
+ * @param {number} index - The row's position in the chapters state.
  */
-function ChapterFileRow(base) {
+function ChapterFileRow(base, index) {
   const fileName = `${base}.md`;
-  return div(
-    { class: "chapter-row" },
+  const row = div(
+    {
+      class: "chapter-row",
+      ondragover: (event) => {
+        if (draggedChapterIndex < 0) {
+          return;
+        }
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        const rect = row.getBoundingClientRect();
+        const after = event.clientY > rect.top + rect.height / 2;
+        clearDropMarkers();
+        row.classList.add(after ? "drop-after" : "drop-before");
+      },
+      ondragleave: () => row.classList.remove("drop-before", "drop-after"),
+      ondrop: (event) => {
+        if (draggedChapterIndex < 0) {
+          return;
+        }
+        event.preventDefault();
+        const after = row.classList.contains("drop-after");
+        clearDropMarkers();
+        let to = after ? index + 1 : index;
+        if (draggedChapterIndex < to) {
+          to -= 1;
+        }
+        moveChapter(draggedChapterIndex, to);
+        draggedChapterIndex = -1;
+      },
+    },
+    button(
+      {
+        type: "button",
+        class: "drag-handle",
+        draggable: "true",
+        title: "Drag (or press ↑/↓) to reorder",
+        "aria-label": `Reorder ${fileName}`,
+        ondragstart: (event) => {
+          draggedChapterIndex = index;
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("text/plain", fileName);
+          event.dataTransfer.setDragImage(row, 0, row.offsetHeight / 2);
+          row.classList.add("dragging");
+        },
+        ondragend: () => {
+          draggedChapterIndex = -1;
+          row.classList.remove("dragging");
+          clearDropMarkers();
+        },
+        onkeydown: (event) => {
+          if (event.key === "ArrowUp") {
+            event.preventDefault();
+            moveChapter(index, index - 1, true);
+          } else if (event.key === "ArrowDown") {
+            event.preventDefault();
+            moveChapter(index, index + 1, true);
+          }
+        },
+      },
+      Icon("grip-vertical"),
+    ),
+    span({ class: "seq-num", "aria-hidden": "true" }, String(index + 1)),
     button(
       {
         type: "button",
@@ -330,6 +438,7 @@ function ChapterFileRow(base) {
       Icon("book-open"),
     ),
   );
+  return row;
 }
 
 /**
@@ -520,10 +629,10 @@ function EditChaptersBody() {
         "Chapters",
         () => vscode.postMessage({ type: "addChapter" }),
         div(
-          { class: "checklist" },
+          { class: "checklist chapter-list" },
           chapters.val.length === 0
             ? p({ class: "choice-hint" }, "No chapter files in this book.")
-            : chapters.val.map((base) => ChapterFileRow(base)),
+            : chapters.val.map((base, index) => ChapterFileRow(base, index)),
         ),
       ),
       EditSubSection(

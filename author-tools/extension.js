@@ -2,7 +2,7 @@ const vscode = require("vscode");
 const fs = require("fs");
 const path = require("path");
 
-const { findBooks, manuscriptOutDirFor, draftOutDirForBranch, listChapters, listAssessments, listAssessmentsWithTitles, listImages, addImageToBook, readConfig, versionNames } = require("./book");
+const { findBooks, manuscriptOutDirFor, draftOutDirForBranch, listChapters, orderChapters, getChapterOrder, setChapterOrder, listAssessments, listAssessmentsWithTitles, listImages, addImageToBook, readConfig, versionNames } = require("./book");
 const { listAiPrompts, PROMPTS_DIR } = require("./aiPrompts");
 const { openAssessmentEditor } = require("./assessmentEditor");
 const { ChapterEditorProvider, CHAPTER_EDITOR_VIEW_TYPE } = require("./chapterEditor");
@@ -614,7 +614,7 @@ class AuthorToolsController {
       error: undefined,
       books,
       selectedBookPath: bookDir,
-      chapters: config ? listChapters(bookDir) : [],
+      chapters: config ? orderChapters(listChapters(bookDir), getChapterOrder(this.context, bookDir)) : [],
       assessments: config ? listAssessmentsWithTitles(bookDir) : [],
       images: config ? listImages(bookDir) : [],
       versions: config ? versionNames(config) : [],
@@ -814,6 +814,9 @@ class AuthorToolsController {
         break;
       case "addChapter":
         this.handleAddChapter();
+        break;
+      case "reorderChapters":
+        this.handleReorderChapters(message.order);
         break;
       case "openAssignmentFile":
         this.handleOpenAssignmentFile(message.fileName);
@@ -1527,6 +1530,21 @@ class AuthorToolsController {
   }
 
   /**
+   * Saves the author's own sidebar display order for the selected book's
+   * chapter files (see book.js's orderChapters) -- no files are renamed and
+   * config.json is untouched.
+   * @param {string[]} order - Chapter bases, in the new display order.
+   */
+  async handleReorderChapters(order) {
+    const bookDir = this.selectedBookPath;
+    if (!bookDir || !Array.isArray(order)) {
+      return;
+    }
+    await setChapterOrder(this.context, bookDir, order.filter((base) => typeof base === "string"));
+    this.pushState();
+  }
+
+  /**
    * Prompts for a new chapter file name, creates it (with a placeholder
    * heading) in the active book's chapters/ folder, and opens it for editing.
    */
@@ -1776,7 +1794,7 @@ function activate(context) {
 
     vscode.commands.registerCommand("authorTools.editChapter", () =>
       withBookAndConfig(async (bookDir) => {
-        const chapters = listChapters(bookDir);
+        const chapters = orderChapters(listChapters(bookDir), getChapterOrder(context, bookDir));
         const fileName = await vscode.window.showQuickPick(
           chapters.map((base) => `${base}.md`),
           { title: "Choose a chapter to edit visually" },
