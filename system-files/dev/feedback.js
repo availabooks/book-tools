@@ -1,6 +1,5 @@
-// Reader feedback: right-click any narratable element (one carrying
-// data-audio-id — see tools/author-tools/html.js's injectChapterAudio) to
-// send feedback about it. Submits straight to a fixed Google Form via its
+// Reader feedback: highlight text in any chapter block (paragraph, list
+// item, code block, ...) and right-click to send feedback about it. Submits straight to a fixed Google Form via its
 // formResponse endpoint (see FORM_ACTION/ENTRY below), not any app API, so
 // it works the same for every reader regardless of sign-in state.
 (function () {
@@ -148,8 +147,8 @@
      * staticSite.js's own tocChapters label/text convention (book.json's
      * chapters carry the same label/text fields) — falls back to the
      * document title when the current page isn't in book.json's chapter
-     * list (shouldn't happen on a page that has data-audio-id elements at
-     * all, but keeps this from ever throwing).
+     * list (shouldn't happen on a built chapter page, but keeps this from
+     * ever throwing).
      */
     function currentChapterNumberAndTitle() {
         const chapters = window.globals?.bookInfo?.chapters
@@ -171,21 +170,54 @@
         return text.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[ch]))
     }
 
+    function normalizedText(el) {
+        return el.textContent.replace(/\s+/g, " ").trim()
+    }
+
     /**
-     * The reader's current text selection, normalized like paragraphText,
-     * but only if it lies entirely inside target (the data-audio-id
-     * element that was right-clicked) — a selection that starts inside
-     * target and extends outside it (e.g. into an adjacent narratable
-     * element) is discarded rather than guessed at. Returns "" when there
-     * is no usable selection, same as "nothing highlighted".
-     * @param {Element} target - The data-audio-id element that was right-clicked.
+     * The chapter's feedback blocks, in document order — the same elements
+     * tools/author-tools/html.js's injectChapterAudio marks with
+     * data-audio-id on audio books: every direct child of the post-body
+     * except footnotes, with a top-level ul/ol split into its own li's.
+     * Worked out here from the DOM so feedback doesn't depend on the
+     * audio build step having run.
      */
-    function highlightedTextWithin(target) {
+    function feedbackBlocks() {
+        const body = document.querySelector("div.post-body")
+        if (!body) { return [] }
+        const blocks = []
+        for (const child of body.children) {
+            if (child.classList.contains("footnotes") || child.tagName === "SCRIPT") { continue }
+            if (child.tagName === "UL" || child.tagName === "OL") {
+                blocks.push(...Array.from(child.children).filter((li) => li.tagName === "LI"))
+                continue
+            }
+            blocks.push(child)
+        }
+        return blocks.filter((block) => normalizedText(block))
+    }
+
+    /**
+     * The reader's current selection as { highlightedText, paragraphText },
+     * or null when there's nothing usable highlighted inside the chapter
+     * body. paragraphText is the text of the block the selection sits in —
+     * or, for a selection spanning several blocks, each touched block's
+     * text joined with " ¶ " so the reviewer's context is kept intact.
+     * The right-click itself must land on one of those blocks, so
+     * right-clicking elsewhere keeps the normal browser menu.
+     * @param {Node} clicked - The right-clicked node.
+     */
+    function selectionContext(clicked) {
         const selection = window.getSelection()
-        if (!selection || selection.isCollapsed || selection.rangeCount === 0) { return "" }
+        if (!selection || selection.isCollapsed || selection.rangeCount === 0) { return null }
+        const highlightedText = selection.toString().replace(/\s+/g, " ").trim()
+        if (!highlightedText) { return null }
         const range = selection.getRangeAt(0)
-        if (!target.contains(range.commonAncestorContainer)) { return "" }
-        return selection.toString().replace(/\s+/g, " ").trim()
+        const touched = feedbackBlocks().filter((block) => range.intersectsNode(block))
+        if (touched.length === 0) { return null }
+        if (!touched.some((block) => block.contains(clicked))) { return null }
+        const paragraphText = touched.map(normalizedText).join(" ¶ ")
+        return { highlightedText, paragraphText }
     }
 
     function openMenu(event, paragraphText, highlightedText) {
@@ -284,26 +316,20 @@
         return fetch(FORM_ACTION, { method: "POST", mode: "no-cors", body })
     }
 
-    // data-audio-id (see tools/author-tools/html.js's injectChapterAudio) is
-    // only used here to find which narratable element was right-clicked —
-    // it's a content hash that changes whenever the paragraph's wording
-    // changes, so it's not sent to the form. The element's own current text
-    // is sent instead, since that's what a reviewer's feedback is actually
-    // about and it stays meaningful even if the id later shifts.
+    // Feedback is anchored by the block's current text rather than any id,
+    // since that's what a reviewer's feedback is actually about and it stays
+    // meaningful even as the wording (and any content-hash id) shifts.
     //
     // The menu only intercepts the right-click when the reader has
-    // highlighted a usable excerpt first (see highlightedTextWithin) — with
+    // highlighted a usable excerpt first (see selectionContext) — with
     // nothing highlighted, right-click falls through to the normal browser
     // context menu untouched, so feedback is always anchored to a specific
     // highlighted phrase rather than an entire paragraph.
     document.addEventListener("contextmenu", (event) => {
-        const target = event.target.closest("[data-audio-id]")
-        if (!target) { return }
-        const highlightedText = highlightedTextWithin(target)
-        if (!highlightedText) { return }
+        const context = selectionContext(event.target)
+        if (!context) { return }
         event.preventDefault()
-        const paragraphText = target.textContent.replace(/\s+/g, " ").trim()
-        openMenu(event, paragraphText, highlightedText)
+        openMenu(event, context.paragraphText, context.highlightedText)
     })
 
     document.addEventListener("keydown", (event) => {

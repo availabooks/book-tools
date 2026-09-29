@@ -3,7 +3,7 @@ const path = require("path");
 
 const { versionNames, outputRootFor, sourceBaseForChapterId } = require("./book");
 const { localChapterHtml, chapterModules } = require("./markdown");
-const { learnerProfilesForVersion, applyLearnerProfile } = require("./learnerProfile");
+const { loadSkills, skillsForVersion, addProfileBoxes, skillsBookJson } = require("./skills");
 const {
   prependChapterHeading,
   insertChapterModuleScripts,
@@ -305,12 +305,13 @@ async function buildOneVersion(
     log(`  Copied ${imageCount} image(s) into ${logPrefix}images/`);
   }
 
-  // Learner profiles depend on the version's chapter order (each chapter's
-  // profile is everything earlier chapters added), so they're worked out for
-  // the whole version before any chapter is built.
-  const learnerProfiles = learnerProfilesForVersion(
-    bookDir, config, versionChapters, (chapterId) => sourceBaseForChapterId(bookDir, chapterId),
-  );
+  // Learner skills (skills.yaml) turn on the learner profile for every
+  // chapter. Invalid skills files stop the build rather than publishing
+  // profiles that silently leave skills out.
+  const skills = config.learnerProfileEnabled === false ? null : loadSkills(bookDir);
+  if (skills && skills.errors.length > 0) {
+    throw new Error(`skills.yaml has problems:\n  ${skills.errors.join("\n  ")}`);
+  }
 
   const built = [];
   for (const chapter of versionChapters) {
@@ -319,19 +320,38 @@ async function buildOneVersion(
     const rawHtml = await localChapterHtml(bookDir, base, chapterNumber);
     const stripped = removeDivsWithAnyClass(rawHtml, otherVersionNames);
     const linked = rewriteBookLinks(stripped, chapterLabel, versionChapters);
-    const { html: profiled, warnings } = applyLearnerProfile(linked, learnerProfiles[chapter.id]);
+    built.push({ chapter, base, html: linked });
+  }
+
+  // Where each skill is taught depends on the version's chapter order, so
+  // skills are worked out across the whole version before headings and audio
+  // ids are added.
+  let skillsJson = null;
+  if (skills) {
+    const { htmls, taughtIn, warnings } = skillsForVersion(
+      skills.catalog, built.map(({ chapter, html }) => ({ id: chapter.id, html })),
+    );
     for (const warning of warnings) {
-      log(`  ${logPrefix}${chapter.id}: ${warning}`);
+      log(`  ${logPrefix}skills: ${warning}`);
     }
+    built.forEach((entry, index) => {
+      entry.html = addProfileBoxes(htmls[index]);
+    });
+    skillsJson = skillsBookJson(skills.catalog, taughtIn);
+  }
+
+  for (const entry of built) {
+    const { chapter } = entry;
     const heading = `${chapterLabel} ${chapterNumberFromFilename(chapter.filename)}: ${chapter.title}`;
-    const headed = prependChapterHeading(profiled, heading);
+    const headed = prependChapterHeading(entry.html, heading);
     if (!config.audioEnabled) {
-      built.push({ chapter, base, html: headed, audioClips: [] });
+      entry.html = headed;
+      entry.audioClips = [];
       continue;
     }
     const { html: withAudioIds, audioClips } = injectChapterAudio(headed, bookSlug, usedAudioIds);
-    const html = withAudioIds + buildAudioManifestScript(audioClips);
-    built.push({ chapter, base, html, audioClips });
+    entry.html = withAudioIds + buildAudioManifestScript(audioClips);
+    entry.audioClips = audioClips;
   }
 
   // A figure's real chapter-prefixed number (e.g. "6.1") is only known once
@@ -356,12 +376,16 @@ async function buildOneVersion(
     }
     const modules = chapterModules(bookDir, base);
     if (audioClips.length > 0) {
-      // feedback.js's right-click menu only has something to attach to when
-      // this chapter actually carries data-audio-id attributes (set
-      // whenever it has audio clips, regardless of whether any are
-      // recorded yet — see injectChapterAudio).
       modules.push("audio-player");
+    }
+    // Highlight-and-comment feedback works from the chapter's own blocks, not
+    // audio ids, so it's on for every book unless config opts out.
+    if (config.feedbackEnabled !== false) {
       modules.push("feedback");
+    }
+    // The learner profile is built in for every book with a skills.yaml.
+    if (skillsJson) {
+      modules.push("learner-profile");
     }
     const page = insertChapterModuleScripts(
       markPagefindBody(chapterPageHtml(templateHtml, html, chapter.title)),
@@ -390,7 +414,7 @@ async function buildOneVersion(
   );
   log(`  Wrote ${logPrefix}index.html`);
 
-  fs.writeFileSync(path.join(versionOutDir, "book.json"), buildBookJson(config, tocChapters), "utf8");
+  fs.writeFileSync(path.join(versionOutDir, "book.json"), buildBookJson(skillsJson ? { ...config, skills: skillsJson } : config, tocChapters), "utf8");
   log(`  Wrote ${logPrefix}book.json`);
 
   const { fileCount: assessmentCount } = await buildAssessmentFiles(bookDir, versionOutDir, log);

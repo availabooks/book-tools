@@ -5,6 +5,7 @@ const { Callout } = require("../chapterMarkdownExtensions/callout");
 const { Footnote } = require("../chapterMarkdownExtensions/footnote");
 const { CustomHardBreak } = require("../chapterMarkdownExtensions/hardBreak");
 const { CustomLink } = require("../chapterMarkdownExtensions/bookLink");
+const { BracketedSpan } = require("../chapterMarkdownExtensions/bracketedSpan");
 const { CustomImage } = require("../chapterMarkdownExtensions/image");
 const { FigureRef } = require("../chapterMarkdownExtensions/figureRef");
 const { SpellCheck } = require("./spellcheck/spellcheckExtension");
@@ -47,6 +48,7 @@ function chapterExtensions(imagesBaseUri, customWords, onWordClick) {
     CustomImage.configure({ resolveSrc: makeResolveSrc(imagesBaseUri) }),
     FigureRef,
     CustomLink,
+    BracketedSpan,
     Callout,
     Footnote,
     CustomHardBreak,

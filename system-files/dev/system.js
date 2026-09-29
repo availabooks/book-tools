@@ -118,6 +118,8 @@ function getUserRecord(options) {
         const previousOrg =
             globals.user?.organizationId ?? stored ?? null
         globals.user = data.user
+        // reader state follows the login for entitled users (synced-storage.js)
+        window.syncedStorage?.setUser(globals.user)
         // Prefer the org already selected this tab if /me has none yet.
         if (globals.user && !globals.user.organizationId && previousOrg) {
             globals.user.organizationId = previousOrg
@@ -131,6 +133,7 @@ function getUserRecord(options) {
         updateMenuCourses({ syncToBook })
     }).catch(err => {
         console.warn("getUserRecord - could not load user record:", err)
+        window.syncedStorage?.settle()
     }).finally(() => {
         if (resolveUserReady) {
             resolveUserReady(globals.user)
@@ -449,23 +452,23 @@ function bindImageEnlarge() {
 }
 
 function setVariables() {
-    //read the globals.variables from local storage.  if not present create them and save to local storage
     const pathArray = window.location.pathname.split("/")
     globals.variables.year = pathArray[1]
     globals.variables.month = pathArray[2]
 
-    const storedVariables = localStorage.getItem("book-settings")
-    if (storedVariables === null) {
-        // storedVariables do not yet exits
-        globals.variables.fontZoom = 1
-        localStorage.setItem(`book-settings`, JSON.stringify(globals.variables))
-    } else {
-        globals.variables = JSON.parse(storedVariables)
-    }
-
-    //console.log("globals.variables",globals.variables)
-    //console.log("storedVariables",storedVariables)
-
+    // Reader settings (font zoom) live in synced storage: this browser for
+    // free readers, the account for entitled ones, shared by every book.
+    globals.settings = window.syncedStorage.define("book-settings", {
+        initial: () => ({ fontZoom: 1 }),
+        merge: "newest",
+        validate: (settings) => typeof settings?.fontZoom === "number" && settings.fontZoom > 0,
+    })
+    globals.variables.fontZoom = globals.settings.get().fontZoom
+    // the account's zoom arrives after sign-in, or another tab changed it
+    globals.settings.subscribe((settings) => {
+        globals.variables.fontZoom = settings.fontZoom
+        document.body.style.setProperty('--font-zoom', settings.fontZoom)
+    })
 }
 
 function setDimness() {
@@ -712,26 +715,6 @@ function copyThisPrompt(event) {
     navigator.clipboard.writeText(prior.innerText)
         .then(() => showToast("prompt for AI copied"))
         .catch(console.error);
-}
-
-// Copies the learner profile that sits in the same box as the clicked button.
-// Uses textContent, not innerText, because the profile may be hidden or inside
-// a closed <details>, and innerText of hidden text can come back empty.
-function copyLearnerProfile(event) {
-    const box = event.target.closest(".ai-profile, .ai-profile-current, .ai-profile-updated");
-    const profile = box && box.querySelector(".ai-profile-text");
-    if (!profile) return;
-
-    // open the "Show the profile" toggle, if any, so the reader sees what was copied
-    const details = profile.closest("details");
-    if (details) details.open = true;
-
-    navigator.clipboard.writeText(profile.textContent)
-        .then(() => showToast("learner profile copied"))
-        .catch((error) => {
-            console.error(error);
-            showToast("Couldn't copy. Select the profile text and copy it yourself.", "error");
-        });
 }
 
 
@@ -1746,7 +1729,7 @@ function fontSize(adjustment) {
         //document.body.style.setProperty('--font-zoom', zoom + adjustment);
     }
     document.body.style.setProperty('--font-zoom', globals.variables.fontZoom);
-    localStorage.setItem(`book-settings`, JSON.stringify(globals.variables))
+    globals.settings.set({ ...globals.settings.get(), fontZoom: globals.variables.fontZoom })
 
 }
 

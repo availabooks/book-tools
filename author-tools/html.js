@@ -181,7 +181,7 @@ function aiSourceCaption($, $aiDiv) {
 /**
  * Injects a clickable AI-prompt affordance into each div.ai-conversation's
  * first blockquote, sourced from the div's data-prompt attribute, and a
- * caption at the end of it naming the assistant and capture date.
+ * caption just after it naming the assistant and capture date.
  * @param {string} html - Chapter HTML that may contain ai-conversation divs.
  */
 function makeAiConversation(html) {
@@ -205,7 +205,7 @@ function makeAiConversation(html) {
     $blockquote.prepend($promptDiv);
     const $caption = aiSourceCaption($, $aiDiv);
     if ($caption) {
-      $blockquote.append($caption);
+      $blockquote.after($caption);
     }
   });
   return $.html();

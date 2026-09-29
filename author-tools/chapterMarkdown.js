@@ -12,6 +12,7 @@ const {
 } = require("./chapterMarkdownExtensions/footnote");
 const { CustomHardBreak } = require("./chapterMarkdownExtensions/hardBreak");
 const { CustomLink } = require("./chapterMarkdownExtensions/bookLink");
+const { BracketedSpan } = require("./chapterMarkdownExtensions/bracketedSpan");
 const { CustomImage } = require("./chapterMarkdownExtensions/image");
 const { FigureRef } = require("./chapterMarkdownExtensions/figureRef");
 const { RawImageBlock } = require("./chapterMarkdownExtensions/rawImage");
@@ -57,6 +58,7 @@ const chapterExtensions = [
   CustomImage,
   FigureRef,
   CustomLink,
+  BracketedSpan,
   Callout,
   Footnote,
   CustomHardBreak,

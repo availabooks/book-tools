@@ -265,6 +265,31 @@
   border-left-color: var(--vscode-charts-orange, #d18616);
 }
 
+/* A learner-skill tag (::: {.k7m}) only marks what the paragraphs inside
+   teach, so it's a light dashed rule with its id, not a callout box. */
+.tiptap-editor .ProseMirror div[data-callout][data-skill-tag] {
+  margin: 0;
+  padding: 0 0 0 0.6em;
+  border: none;
+  border-left: 2px dashed var(--vscode-charts-purple, #b180d7);
+  border-radius: 0;
+  background: none;
+}
+
+/* A bracketed span ([text]{.k7m}), such as a skill tag on a list item. */
+.tiptap-editor .ProseMirror span[data-pandoc-span] {
+  border-bottom: 1px dashed var(--vscode-charts-purple, #b180d7);
+}
+
+.tiptap-editor .ProseMirror div[data-callout][data-skill-tag]::before {
+  content: "skill " attr(data-callout);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--vscode-charts-purple, #b180d7);
+  opacity: 0.9;
+  margin-bottom: 0;
+}
+
 .tiptap-editor .ProseMirror table {
   border-collapse: collapse;
   margin: 0.75em 0;

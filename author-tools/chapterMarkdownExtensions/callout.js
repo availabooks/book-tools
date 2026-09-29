@@ -88,6 +88,19 @@ function serializePandocAttrs(attrs) {
 }
 
 /**
+ * Whether a fenced div's classes are all learner-skill ids (`::: {.k7m}`, see
+ * skills.js), so the editor can show it as a light tag instead of a callout
+ * box. The editor has no access to the book's skills.yaml, so this goes by
+ * the id shape, a lowercase letter and two lowercase letters or digits,
+ * leaving out "tip", the one callout class with that shape.
+ * @param {string} className - The div's classes, space-separated.
+ */
+function isSkillTag(className) {
+  const names = className.split(/\s+/).filter(Boolean);
+  return names.length > 0 && names.every((name) => /^[a-z][a-z0-9]{2}$/.test(name) && name !== "tip");
+}
+
+/**
  * Pandoc fenced-div block (`::: {.class ...attrs} ... :::`), used across the
  * corpus for callout boxes (.learning/.objectives/.term/.note/.tip/.caution/
  * .review), the SQL book's .assessment-sql wrapper, and .ai-conversation
@@ -114,7 +127,12 @@ const Callout = Node.create({
     return [{ tag: "div[data-callout]" }];
   },
   renderHTML({ node }) {
-    return ["div", { "data-callout": node.attrs.pandocAttrs?.class || "" }, 0];
+    const className = node.attrs.pandocAttrs?.class || "";
+    const attrs = { "data-callout": className };
+    if (isSkillTag(className)) {
+      attrs["data-skill-tag"] = "";
+    }
+    return ["div", attrs, 0];
   },
 
   addCommands() {

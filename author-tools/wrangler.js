@@ -80,6 +80,16 @@ function runWranglerProcess(args, log, env) {
       const stdout = Buffer.concat(stdoutChunks).toString("utf8");
       const stderr = Buffer.concat(stderrChunks).toString("utf8");
       if (code !== 0) {
+        // shell:true means a missing wrangler surfaces as cmd.exe's "is not
+        // recognized" message (or sh's "not found", exit 127), not ENOENT.
+        if (code === 9009 || code === 127 || /is not recognized as an internal or external command/i.test(stderr)) {
+          reject(
+            new Error(
+              "wrangler was not found on PATH. Install it with `npm install -g wrangler`, then reload the window.",
+            ),
+          );
+          return;
+        }
         reject(new WranglerError(`wrangler exited with code ${code}`, stdout, stderr));
         return;
       }
@@ -96,7 +106,19 @@ async function resolveWrangler() {
   if (wranglerChecked) {
     return;
   }
-  await runWranglerProcess(["--version"]);
+  try {
+    await runWranglerProcess(["--version"]);
+  } catch (error) {
+    // No log sink during the probe, so fold wrangler's own output into the
+    // error — otherwise the author sees only "exited with code N".
+    if (error instanceof WranglerError) {
+      const detail = `${error.stderr}\n${error.stdout}`.trim();
+      if (detail) {
+        error.message += `\n${detail}`;
+      }
+    }
+    throw error;
+  }
   wranglerChecked = true;
 }
 

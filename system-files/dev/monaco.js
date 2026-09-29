@@ -68,20 +68,25 @@
             },
         }
 
+        // Pinned to the same Monaco build the SQL query boxes (websql.js, loaded
+        // from pglite.blogspot.com) use: a page with both shares one AMD loader,
+        // and a different version here breaks every editor on that page.
+        const MONACO_BASE = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/"
+
         function initMonaco() {
             if (typeof require !== "function") {
                 setTimeout(initMonaco, 100)
                 return
             }
-            require.config({ paths: { 'vs': 'https://unpkg.com/monaco-editor@latest/min/vs' } });
-            window.MonacoEnvironment = { getWorkerUrl: () => proxy };
+            require.config({ paths: { 'vs': MONACO_BASE + 'vs' } });
+            window.MonacoEnvironment = { getWorkerUrl: () => proxy() };
 
             function proxy() {
-                URL.createObjectURL(new Blob([`
+                return URL.createObjectURL(new Blob([`
                     self.MonacoEnvironment = {
-                        baseUrl: 'https://unpkg.com/monaco-editor@latest/min/'
+                        baseUrl: '${MONACO_BASE}'
                     };
-                    importScripts('https://unpkg.com/monaco-editor@latest/min/vs/base/worker/workerMain.js');
+                    importScripts('${MONACO_BASE}vs/base/worker/workerMain.js');
                 `], { type: 'text/javascript' }));
             }
 
@@ -105,8 +110,8 @@
                 // process triple backtick code blocks
                 pres = document.querySelectorAll("pre")
                 for (let x = 0; x < pres.length; x++) {
-                    // learner profiles (pre.ai-profile-text) are prose, not code
-                    if (pres[x].classList.length===1 && pres[x].classList[0].includes("-") && !pres[x].classList.contains("ai-profile-text")) {
+                    // learner profiles (pre.learner-profile-text) are prose, not code
+                    if (pres[x].classList.length===1 && pres[x].classList[0].includes("-") && !pres[x].classList.contains("learner-profile-text")) {
                         // this is a code block to replace with monaco
                         const pre = pres[x]
                         hideOriginalCode(pre, x)
@@ -238,7 +243,7 @@
                         editorElement.style.height = `${contentHeight}px`;
                         editor.layout({ height: contentHeight, width: editorElement.clientWidth });
                         const rect = tag("code" + x).getBoundingClientRect();
-                        if(rect.bottom > window.innerHeight){
+                        if(editor.hasTextFocus() && rect.bottom > window.innerHeight){
                             tag("code" + x).scrollIntoView({behavior:"smooth", block:"end"})
                         }
                     }
@@ -422,9 +427,11 @@
         }
 
         function init() {
-            const s = document.createElement("script")
-            s.src = "https://unpkg.com/monaco-editor@latest/min/vs/loader.js"
-            document.head.appendChild(s)
+            if (!(window.require && window.require.config)) {
+                const s = document.createElement("script")
+                s.src = MONACO_BASE + "vs/loader.js"
+                document.head.appendChild(s)
+            }
 
             window.newConsole = {}
             initMonaco()
