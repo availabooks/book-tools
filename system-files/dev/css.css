@@ -1281,3 +1281,37 @@ box-shadow: var(--shadow-lg);
 bottom: .75rem;
 }
 }
+div.post-body p.submit-status {
+display: flex;
+flex-direction: column;
+align-items: flex-start;
+gap: 0.2rem;
+margin: 1.25rem 0 0;
+padding: 0.9rem 1rem;
+border: 1px solid #bbf7d0;
+border-left: 4px solid #16a34a;
+border-radius: var(--radius-md);
+background: #f0fdf4;
+color: #14532d;
+font-weight: 600;
+line-height: 1.45;
+box-shadow: var(--shadow-sm);
+}
+div.post-body p.submit-status::before {
+content: "Submitted";
+font-size: 0.72rem;
+font-weight: 700;
+letter-spacing: 0.08em;
+text-transform: uppercase;
+color: #15803d;
+}
+div.post-body p.submit-status.is-error {
+border-color: #fde68a;
+border-left-color: #d97706;
+background: #fffbeb;
+color: #78350f;
+}
+div.post-body p.submit-status.is-error::before {
+content: "Needs attention";
+color: #b45309;
+}
