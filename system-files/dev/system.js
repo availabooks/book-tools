@@ -78,6 +78,7 @@ async function resolveAppUrl() {
 function loadProScript(src) {
     return new Promise((resolve, reject) => {
         const script = document.createElement("script")
+        script.type = "module"
         script.src = src
         script.onload = resolve
         script.onerror = () => reject(new Error("Could not load " + src))
