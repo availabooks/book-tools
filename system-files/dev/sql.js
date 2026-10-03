@@ -28,10 +28,14 @@ function sqlassessmentTypeInit(){
         }
         document.querySelector("div.post-body").appendChild(div({marginBottom:"2rem"},div({class:"sql-question"},span({class:"question-number"},qnum+". "),task.text),studio)
         )
-        checkForSavedStudioWork(qnum, task, studio)
+        if(!submissionReviewPayload()){
+          checkForSavedStudioWork(qnum, task, studio)
+        }
 
     }
-    addAssessmentToolbar()
+    if(!submissionReviewPayload()){
+      addAssessmentToolbar()
+    }
 
     // now, the queries are here, let's load websql
    loadCss(`
@@ -133,8 +137,10 @@ function sqlassessmentTypeInit(){
    }else{
      loadCrossOrigin(`${globals.systemUrl}/feeds/posts/default/-/${globals.systemVersion}/sql-grader?alt=json-in-script&max-results=1&callback=loadCode`)
    }
-   startStudioWorkAutosave()
-   startDraftAutosave()
+   if(!submissionReviewPayload()){
+     startStudioWorkAutosave()
+     startDraftAutosave()
+   }
    console.log("about to restore current submission----")
    restoreCurrentSubmission()
 }
@@ -228,22 +234,40 @@ function dismissSavedWorkBanner(qnum){
 // ##### Restoring existing work (GET /api/submissions/current) into view    #####
 // ##############################################################################
 
+/**
+ * Instructor review document embedded in the page, or null for a student.
+ */
+function submissionReviewPayload(){
+  const node = document.getElementById("availabooks-submission-review")
+  if(!node || !node.textContent){ return null }
+  try {
+    return JSON.parse(node.textContent)
+  } catch (error) {
+    console.warn("submissionReviewPayload - could not parse review JSON:", error)
+    return null
+  }
+}
+
 // Every render of this assessment checks the server for existing work on it -
 // an in-progress draft if the student kept working past a submission,
 // otherwise their most recent completed attempt - and replays it into the
 // studios. This runs unconditionally, regardless of how the student got to
 // this page (a fresh "Begin Assessment" click included): GET
 // /api/submissions/current is keyed only on assessmentId, so there's no URL
-// state to check first.
+// state to check first. An instructor review page embeds that same payload
+// and skips the fetch.
 async function restoreCurrentSubmission(){
+  const embedded = submissionReviewPayload()
   if(!(await waitForGlobals())){
     console.warn("restoreCurrentSubmission - globals never became available, giving up")
     return
   }
-  if(globals.userReady){ await globals.userReady }
-  if(!globals.user || !globals.user.id){
-    console.warn("restoreCurrentSubmission - no signed-in user, giving up. globals.user:", globals.user)
-    return
+  if(!embedded){
+    if(globals.userReady){ await globals.userReady }
+    if(!globals.user || !globals.user.id){
+      console.warn("restoreCurrentSubmission - no signed-in user, giving up. globals.user:", globals.user)
+      return
+    }
   }
 
   // Use system.js's courseFetch (not a raw sessionStorage.getItem read) so a
@@ -257,16 +281,18 @@ async function restoreCurrentSubmission(){
     },
   }
 
-  let current
-  try{
-    const url = `https://app.availabooks.com/api/submissions/current?assessmentId=${encodeURIComponent(globals.assessment.id)}`
-    console.log("restoreCurrentSubmission - fetching current submission:", url)
-    const response = await courseFetch(url, options)
-    if(!response.ok){ throw new Error(`HTTP error! Status: ${response.status}`) }
-    current = await response.json()
-  }catch(e){
-    console.error("restoreCurrentSubmission - could not load current submission:", e)
-    return
+  let current = embedded
+  if(!current){
+    try{
+      const url = `https://app.availabooks.com/api/submissions/current?assessmentId=${encodeURIComponent(globals.assessment.id)}`
+      console.log("restoreCurrentSubmission - fetching current submission:", url)
+      const response = await courseFetch(url, options)
+      if(!response.ok){ throw new Error(`HTTP error! Status: ${response.status}`) }
+      current = await response.json()
+    }catch(e){
+      console.error("restoreCurrentSubmission - could not load current submission:", e)
+      return
+    }
   }
   console.log("restoreCurrentSubmission - got current submission:", current)
 
