@@ -179,6 +179,21 @@ function publishAuthSync(detail) {
 }
 
 /**
+ * Copies `?courseId=` from a chapter launch into this tab so later
+ * submission fetches send `X-Course-Id` for that course.
+ */
+function seedCourseFromLaunchUrl() {
+    const courseId = new URLSearchParams(location.search).get("courseId")
+    if (!courseId) {
+        return
+    }
+    const session = window.AvailabooksCourseSession
+    if (session && typeof session.setSelectedCourseId === "function") {
+        session.setSelectedCourseId(courseId)
+    }
+}
+
+/**
  * Loads Pro `/auth-sync.js` so course changes can notify other tabs/subdomains.
  */
 async function initAuthSync() {
@@ -186,6 +201,7 @@ async function initAuthSync() {
         if (!window.AvailabooksCourseSession) {
             await loadProScript(globals.appUrl + "/course-session.js")
         }
+        seedCourseFromLaunchUrl()
         if (!window.AvailabooksAuthSync) {
             await loadProScript(globals.appUrl + "/auth-sync.js")
         }
