@@ -326,7 +326,13 @@ async function restoreCurrentSubmission(){
   for(const answer of answers){
     const studio = window.pgliteStudios && window.pgliteStudios[answer.index]
     console.log("restoreCurrentSubmission - restoring answer", answer.index, "studio found:", !!studio, answer)
-    if(studio && typeof answer.studentSql === "string"){ studio.setQuery(answer.studentSql) }
+    if(studio && typeof answer.studentSql === "string"){
+      try{
+        studio.setQuery(answer.studentSql)
+      }catch(error){
+        reportQueryRestoreFailure(answer.index, error, "restoreCurrentSubmission")
+      }
+    }
     dismissSavedWorkBanner(answer.index + 1)
 
     const studioEl = studioEls[answer.index]
@@ -359,7 +365,13 @@ async function restoreDraftAttempt(current){
   for(const answer of answers){
     const studio = window.pgliteStudios && window.pgliteStudios[answer.index]
     console.log("restoreDraftAttempt - restoring answer", answer.index, "studio found:", !!studio, answer)
-    if(studio && typeof answer.studentSql === "string"){ studio.setQuery(answer.studentSql) }
+    if(studio && typeof answer.studentSql === "string"){
+      try{
+        studio.setQuery(answer.studentSql)
+      }catch(error){
+        reportQueryRestoreFailure(answer.index, error, "restoreDraftAttempt")
+      }
+    }
     dismissSavedWorkBanner(answer.index + 1)
 
     const studioEl = studioEls[answer.index]
@@ -369,14 +381,33 @@ async function restoreDraftAttempt(current){
   }
 }
 
-// Same poll-until-ready pattern as assessment.js's waitForGlobals - the pglite
-// embed module (loaded via loadCrossOrigin above) builds window.pgliteStudios
-// asynchronously as its own script runs, with no ready event to hook into.
+/**
+ * Logs a failed query restore and tells the viewer to reload.
+ * @param {number} index - Zero-based task index.
+ * @param {unknown} error - Failure from studio.setQuery.
+ * @param {string} source - Restore path name, for the console warning.
+ */
+function reportQueryRestoreFailure(index, error, source){
+  console.warn(source + " - could not set query for answer", index, error)
+  const question = index + 1
+  alert("Question " + question + "'s saved SQL could not be loaded into the editor. Reload the page to try again.")
+}
+
+// The embed script registers window.pgliteStudios before Monaco creates the
+// editor. Each studio's `ready` promise resolves once that editor exists.
+// setQuery before then throws, and the rest of the restore (feedback and
+// score) never runs. A reload often hits that window because the embed
+// script is already cached.
 function waitForStudios(count, timeoutMs = 15000){
   return new Promise(resolve => {
     const start = Date.now()
     ;(function check(){
-      if(window.pgliteStudios && window.pgliteStudios.length >= count){ resolve(true); return }
+      const studios = window.pgliteStudios
+      if(studios && studios.length >= count){
+        const remaining = Math.max(0, timeoutMs - (Date.now() - start))
+        waitForStudioEditors(studios.slice(0, count), remaining).then(() => resolve(true))
+        return
+      }
       if(Date.now() - start >= timeoutMs){
         console.warn("waitForStudios - studios never became available, giving up")
         resolve(false)
@@ -385,6 +416,26 @@ function waitForStudios(count, timeoutMs = 15000){
       setTimeout(check, 100)
     })()
   })
+}
+
+/**
+ * Resolves when each studio editor exists, or when time runs out.
+ * @param {Array<{ ready?: Promise<void> }>} studios - Studios from window.pgliteStudios.
+ * @param {number} timeoutMs - How long to wait for studio.ready.
+ */
+function waitForStudioEditors(studios, timeoutMs){
+  const pending = studios.map(studio => {
+    if(studio && studio.ready && typeof studio.ready.then === "function"){
+      return studio.ready.catch(error => {
+        console.warn("waitForStudios - studio failed to become ready:", error)
+      })
+    }
+    return Promise.resolve()
+  })
+  return Promise.race([
+    Promise.all(pending),
+    new Promise(resolve => setTimeout(resolve, timeoutMs)),
+  ])
 }
 
 // ##############################################################################
