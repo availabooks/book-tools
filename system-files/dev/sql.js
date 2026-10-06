@@ -28,14 +28,12 @@ function sqlassessmentTypeInit(){
         }
         document.querySelector("div.post-body").appendChild(div({marginBottom:"2rem"},div({class:"sql-question"},span({class:"question-number"},qnum+". "),task.text),studio)
         )
-        if(!submissionReviewPayload()){
+        if(!assessmentViewOnly()){
           checkForSavedStudioWork(qnum, task, studio)
         }
 
     }
-    if(!submissionReviewPayload()){
-      addAssessmentToolbar()
-    }
+    addAssessmentToolbar()
 
     // now, the queries are here, let's load websql
    loadCss(`
@@ -137,7 +135,7 @@ function sqlassessmentTypeInit(){
    }else{
      loadCrossOrigin(`${globals.systemUrl}/feeds/posts/default/-/${globals.systemVersion}/sql-grader?alt=json-in-script&max-results=1&callback=loadCode`)
    }
-   if(!submissionReviewPayload()){
+   if(!assessmentViewOnly()){
      startStudioWorkAutosave()
      startDraftAutosave()
    }
@@ -234,30 +232,16 @@ function dismissSavedWorkBanner(qnum){
 // ##### Restoring existing work (GET /api/submissions/current) into view    #####
 // ##############################################################################
 
-/**
- * Instructor review document embedded in the page, or null for a student.
- */
-function submissionReviewPayload(){
-  const node = document.getElementById("availabooks-submission-review")
-  if(!node || !node.textContent){ return null }
-  try {
-    return JSON.parse(node.textContent)
-  } catch (error) {
-    console.warn("submissionReviewPayload - could not parse review JSON:", error)
-    return null
-  }
-}
-
 // Every render of this assessment checks the server for existing work on it -
 // an in-progress draft if the student kept working past a submission,
 // otherwise their most recent completed attempt - and replays it into the
 // studios. This runs unconditionally, regardless of how the student got to
 // this page (a fresh "Begin Assessment" click included): GET
 // /api/submissions/current is keyed only on assessmentId, so there's no URL
-// state to check first. An instructor review page embeds that same payload
-// and skips the fetch.
+// state to check first. An instructor review page embeds that same payload;
+// assessmentReviewPayload() returns it and this skips the fetch.
 async function restoreCurrentSubmission(){
-  const embedded = submissionReviewPayload()
+  const embedded = assessmentReviewPayload()
   if(!(await waitForGlobals())){
     console.warn("restoreCurrentSubmission - globals never became available, giving up")
     return

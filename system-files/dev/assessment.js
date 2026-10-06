@@ -502,9 +502,63 @@ async function gotAssessment(x){
 // ##### once they're done building their DOM into post-body - calling it   #####
 // ##### any earlier means a later replaceChildren()/innerHTML in the       #####
 // ##### engine would wipe it out.                                          #####
+// #####                                                                    #####
+// ##### View-only review is optional for the engine and forced for the     #####
+// ##### toolbar. An instructor page embeds the stored attempt in           #####
+// ##### #availabooks-submission-review. assessment.js owns that signal:    #####
+// #####   assessmentViewOnly()      - true when that document is present.  #####
+// #####                               addAssessmentToolbar() mounts         #####
+// #####                               nothing, and submit/upload no-op, so  #####
+// #####                               the shared chrome cannot accept work. #####
+// #####   assessmentReviewPayload() - that document, or null. Completed    #####
+// #####                               shape matches GET                     #####
+// #####                               /api/submissions/current:             #####
+// #####                               {kind, assessmentId, submittedAt,     #####
+// #####                                submission: {score, state}}.         #####
+// ##### Engines keep drawing their normal UI. When assessmentViewOnly()    #####
+// ##### is true they skip autosave and local restore, and replay           #####
+// ##### assessmentReviewPayload() instead of fetching the viewer's own     #####
+// ##### submission. An engine with its own Submit control (a-quiz.js)      #####
+// ##### must check assessmentViewOnly() itself. sql.js is the              #####
+// ##### implementation today.                                              #####
 // ##############################################################################
 
+const {assessmentReviewPayload, assessmentViewOnly} = (() => {
+  let assessmentReviewPayloadCache
+
+  /**
+   * Instructor review document embedded in `#availabooks-submission-review`, or null
+   * when the viewer is working on their own attempt.
+   */
+  function assessmentReviewPayload(){
+    if(assessmentReviewPayloadCache !== undefined){ return assessmentReviewPayloadCache }
+    const node = document.getElementById("availabooks-submission-review")
+    if(!node || !node.textContent){
+      assessmentReviewPayloadCache = null
+      return null
+    }
+    try {
+      const payload = JSON.parse(node.textContent)
+      assessmentReviewPayloadCache = payload && typeof payload === "object" ? payload : null
+    } catch (error) {
+      console.warn("assessmentReviewPayload - could not parse review JSON:", error)
+      assessmentReviewPayloadCache = null
+    }
+    return assessmentReviewPayloadCache
+  }
+
+  /**
+   * True when this page must show a stored attempt and must not accept new work.
+   */
+  function assessmentViewOnly(){
+    return assessmentReviewPayload() != null
+  }
+
+  return {assessmentReviewPayload, assessmentViewOnly}
+})()
+
 function addAssessmentToolbar(){
+  if(assessmentViewOnly()){ return }
   const {div, button, span} = van.tags
   const bodyTag = document.querySelector("div.post-body")
   if(!bodyTag){ return }
@@ -520,6 +574,7 @@ function addAssessmentToolbar(){
 }
 
 async function submitAssessment(){
+  if(assessmentViewOnly()){ throw new Error("Assessment is view only") }
   if(typeof gradeDocument === "function"){
     await gradeDocument()
   }
@@ -562,6 +617,7 @@ function assessmentDownloadFilename(){
 }
 
 function uploadAssessment(){
+  if(assessmentViewOnly()){ throw new Error("Assessment is view only") }
   // not attached to the DOM - creating it fresh each click means there's no
   // stale <input> hanging around holding on to a previous file/listener
   const input = document.createElement("input")
