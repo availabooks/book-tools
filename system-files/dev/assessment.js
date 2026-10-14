@@ -84,7 +84,7 @@ async function loadUserSubmissions(){
       Accept: "application/json",
     },
   }
-  courseFetch('https://app.availabooks.com/api/submissions', options)
+  courseFetch(`${globals.appUrl}/api/submissions`, options)
     .then(response => {
       if (!response.ok) {
         throw new Error(`HTTP error! Status: ${response.status}`);
@@ -176,7 +176,7 @@ function submissionRow(sub){
         Accept: "application/json",
       },
     }
-    courseFetch(`https://app.availabooks.com/api/submissions/item?key=${encodeURIComponent(sub.key)}`, options)
+    courseFetch(`${globals.appUrl}/api/submissions/item?key=${encodeURIComponent(sub.key)}`, options)
       .then(response => {
         if (!response.ok) {
           throw new Error(`HTTP error! Status: ${response.status}`);

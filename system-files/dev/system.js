@@ -1,11 +1,32 @@
 const PUBLISHED_APP_URL = "https://app.availabooks.com"
 const LOCAL_APP_URL = "https://local.availabooks.com:2732"
+/** Hosts that serve this Pro app (keep in sync with app/src/http/app-origin.ts). */
+const APP_HOSTS = new Set([
+    "local.availabooks.com",
+    "dev.availabooks.com",
+    "app.availabooks.com",
+])
+
+/**
+ * Synchronous default for globals.appUrl before resolveAppUrl() settles.
+ * App hosts stay on this origin so assignment pages never briefly call prod.
+ */
+function defaultAppUrl() {
+    if (
+        location.hostname === "dev.availabooks.com" ||
+        location.hostname === "app.availabooks.com" ||
+        location.origin === LOCAL_APP_URL
+    ) {
+        return location.origin
+    }
+    return PUBLISHED_APP_URL
+}
 
 const globals = {
     systemUrl: "https://system.availabooks.com",
     // Safe synchronous default until resolveAppUrl() (called from
     // initialize()) settles this - see resolveAppUrl below.
-    appUrl: PUBLISHED_APP_URL,
+    appUrl: defaultAppUrl(),
     bookInfo: null,
     pageData: {},
     variables: {},
@@ -48,14 +69,24 @@ let resolveUserReady
 globals.userReady = new Promise(resolve => { resolveUserReady = resolve })
 
 /**
- * Points globals.appUrl at the local Pro app when previewing locally and it's
- * actually running, otherwise the published app. Only probes 2732 on
- * local.availabooks.com - any other hostname (production, a colleague's
- * preview) goes straight to the published app.
+ * Points globals.appUrl at this Pro app when the page is already on an app
+ * host (local / dev tunnel / production). Book hostnames (sql., etc.) use the
+ * published app. On local.availabooks.com, probes :2732 when this origin is
+ * not already the local Pro app.
  */
 async function resolveAppUrl() {
-    if (location.hostname !== "local.availabooks.com") {
+    if (!APP_HOSTS.has(location.hostname)) {
+        // Book sites and other previews → published Pro.
         globals.appUrl = PUBLISHED_APP_URL
+        console.log("appUrl:", globals.appUrl)
+        return
+    }
+    if (
+        location.hostname === "dev.availabooks.com" ||
+        location.hostname === "app.availabooks.com" ||
+        location.origin === LOCAL_APP_URL
+    ) {
+        globals.appUrl = location.origin
         console.log("appUrl:", globals.appUrl)
         return
     }
@@ -2020,5 +2051,11 @@ async function syncBookActivityForActiveCourse() {
     scheduleBookActivitySave()
 }
 
-loadBook()
+// Assignment pages define window.loadBook in assessment-host.js, which is a
+ // module and therefore runs *after* classic defer scripts. Prefer the window
+ // binding and skip when the host has not installed it yet (it will call
+ // loadBook itself).
+ if (typeof window.loadBook === "function") {
+   window.loadBook()
+ }
 
