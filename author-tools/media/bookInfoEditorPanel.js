@@ -3,7 +3,7 @@ import { Icon } from "./icons.js";
 
 const vscode = acquireVsCodeApi();
 const {
-  button, details, div, h2, header, input, label, option, p, section, select, span, strong, summary,
+  button, details, div, h2, header, input, label, option, p, section, select, span, strong, summary, textarea,
 } = van.tags;
 
 const saveMessage = van.state("");
@@ -19,6 +19,13 @@ let formData = null;
  * than a live object — converted back to config.json's object shape only
  * in toPayload(). */
 let versionEntries = [];
+
+/** config.json's heroImage (a file name in the book's images/ folder) and a
+ * webview URL to preview it — set from the extension's "init" and
+ * "heroImagePicked" messages, since only the extension can open a file
+ * picker or turn a path into a URL the webview may load. */
+const heroImageName = van.state("");
+const heroImageUri = van.state("");
 
 /**
  * Plain single-line text field, uncontrolled (initial value only) so typing
@@ -60,6 +67,70 @@ function selectField(labelText, value, choices, onChange, opts = {}) {
       ...choices.map((choice) => option({ value: choice.value, selected: choice.value === value }, choice.text)),
     ),
     opts.hint ? p({ class: "field-hint" }, opts.hint) : undefined,
+  );
+}
+
+/**
+ * Multi-line counterpart of textField — uncontrolled the same way.
+ * @param {string} labelText
+ * @param {string} value - Initial value.
+ * @param {(value: string) => void} onInput
+ * @param {{ hint?: string }} [opts]
+ */
+function textAreaField(labelText, value, onInput, opts = {}) {
+  return label(
+    { class: "field" },
+    span({ class: "field-label" }, labelText),
+    textarea({ rows: 3, oninput: (e) => onInput(e.target.value) }, value || ""),
+    opts.hint ? p({ class: "field-hint" }, opts.hint) : undefined,
+  );
+}
+
+/**
+ * Table-of-contents background picker: a small mock of the TOC page with
+ * the same pale wash css.css's .book-hero applies (see bookInfoEditor.css),
+ * so the author can judge readability before publishing.
+ */
+function HeroImageField() {
+  return div(
+    { class: "field" },
+    span({ class: "field-label" }, "Table of Contents Background"),
+    div(
+      { class: "hero-preview", hidden: () => !heroImageUri.val, style: () => `--hero: url("${heroImageUri.val}")` },
+      div({ class: "hero-preview-title" }, formData.title || "Book title"),
+      div({ class: "hero-preview-lines" }, span(), span(), span(), span()),
+    ),
+    p(
+      { class: "field-hint", hidden: () => !heroImageName.val || Boolean(heroImageUri.val) },
+      () => `images/${heroImageName.val} is missing from this book's images folder.`,
+    ),
+    div(
+      { class: "hero-actions" },
+      button(
+        { type: "button", class: "secondary", onclick: () => vscode.postMessage({ type: "pickHeroImage" }) },
+        Icon("upload"),
+        () => (heroImageName.val ? "Replace Image…" : "Choose Image…"),
+      ),
+      button(
+        {
+          type: "button",
+          class: "secondary",
+          hidden: () => !heroImageName.val,
+          onclick: () => {
+            delete formData.heroImage;
+            heroImageName.val = "";
+            heroImageUri.val = "";
+          },
+        },
+        Icon("x"),
+        "Remove",
+      ),
+      span({ class: "hero-file" }, () => (heroImageName.val ? `images/${heroImageName.val}` : "")),
+    ),
+    p(
+      { class: "field-hint" },
+      "Fills the background of the book's table of contents, washed pale so the chapter list stays readable. A wide landscape image works best. Images from outside the book are copied into its images folder as hero.jpg (or .png/.webp). Click Save to keep the change.",
+    ),
   );
 }
 
@@ -328,6 +399,20 @@ function toPayload() {
     delete payload.versions;
   }
 
+  // Catalog fields are optional — drop them when blank rather than saving
+  // empty strings the landing page would have to treat as missing anyway.
+  for (const key of ["subject", "description"]) {
+    const value = (formData[key] || "").trim();
+    if (value) {
+      payload[key] = value;
+    } else {
+      delete payload[key];
+    }
+  }
+  if (!formData.heroImage) {
+    delete payload.heroImage;
+  }
+
   // The Pro Edition feature is retired — drop any leftover "pro" key on save
   // rather than leaving it editable nowhere but still lying around on disk.
   delete payload.pro;
@@ -374,6 +459,13 @@ function App() {
     ),
     section(
       { class: "card" },
+      h2("Catalog & Cover"),
+      textField("Subject", formData.subject, (v) => { formData.subject = v; }, { hint: "Groups this book on the availabooks.com catalog, e.g. \"Primary sources\". Use the exact same wording as other books in the group." }),
+      textAreaField("Description", formData.description, (v) => { formData.description = v; }, { hint: "One or two sentences shown on this book's catalog card." }),
+      HeroImageField(),
+    ),
+    section(
+      { class: "card" },
       h2("Tools"),
       label({ class: "field" }, span({ class: "field-label" }, "Enabled tool ids"), StringList(formData.tools, "Tool id, e.g. ai-prompt")),
     ),
@@ -414,7 +506,14 @@ window.addEventListener("message", (event) => {
   switch (message.type) {
     case "init":
       formData = message.data;
+      heroImageName.val = formData.heroImage || "";
+      heroImageUri.val = message.heroImageUri || "";
       mountApp();
+      break;
+    case "heroImagePicked":
+      formData.heroImage = message.name;
+      heroImageName.val = message.name;
+      heroImageUri.val = message.uri;
       break;
     case "saved":
       saveMessage.val = message.text;

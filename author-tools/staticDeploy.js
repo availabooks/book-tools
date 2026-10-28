@@ -51,11 +51,88 @@ function appSlugFor(config) {
 }
 
 /**
+ * Landing-page catalog details for a book, from config.json — the same
+ * fields tools/developer-tools/bookAllowlist.js's catalogEntryFromConfig
+ * copies, sent to app's catalog endpoint (see authClient.updateBookCatalog)
+ * after each publish. Chapter count is the largest version's, since a
+ * multi-version book publishes each version separately.
+ * @param {object} config - Parsed config.json.
+ */
+function catalogEntryFor(config) {
+  const entry = { title: config.title };
+  if (Array.isArray(config.authors) && config.authors.length) {
+    entry.authors = config.authors;
+  }
+  if (config.subject) {
+    entry.subject = config.subject;
+  }
+  if (config.description) {
+    entry.description = config.description;
+  }
+  const chapterCounts = Object.values(config.versions || {}).map((version) => (version.chapters || []).length);
+  if (chapterCounts.length) {
+    entry.chapters = Math.max(...chapterCounts);
+  }
+  return entry;
+}
+
+/**
+ * Adds/refreshes the book's entry in the availabooks.com allowlist that
+ * router/src/worker.js routes by, returning the URL readers can actually
+ * reach it at: availabooks.com/<slug>/ once listed, otherwise the project's
+ * own production *.pages.dev alias. Never throws — the deploy itself has
+ * already succeeded by the time this runs, so a listing failure is only
+ * logged.
+ * @param {string} slug - config.json's appSlug.
+ * @param {string} projectName - Cloudflare Pages project name.
+ * @param {object} config - Parsed config.json.
+ * @param {(text: string) => void} log - Output sink for progress lines.
+ */
+async function updatePublicListing(slug, projectName, config, log) {
+  const listedUrl = `${PUBLIC_SITE_ORIGIN}/${slug}/`;
+  const pagesUrl = `https://${projectName}.pages.dev/`;
+
+  // The router always proxies availabooks.com/<slug>/ to book-<slug> — a
+  // book deployed under any other project name can't be served there.
+  if (projectName !== `book-${slug}`) {
+    log(
+      `\nNot listing on availabooks.com: the router serves /${slug}/ from 'book-${slug}', but this book deploys to '${projectName}'. Set config.json's pagesProjectName to 'book-${slug}' (or remove it) to publish at ${listedUrl}.`,
+    );
+    return pagesUrl;
+  }
+  if (!config.title) {
+    log("\nNot listing on availabooks.com: config.json has no 'title'.");
+    return pagesUrl;
+  }
+
+  log("");
+  try {
+    const { status } = await authClient.updateBookCatalog(slug, catalogEntryFor(config), log);
+    if (status === "unlisted") {
+      log(
+        `'${slug}' isn't approved for availabooks.com yet, and only a superuser can add it — ask one to publish it once (or approve it with the developer tools' "Manage Book Access"). Until then it's only at ${pagesUrl}`,
+      );
+      return pagesUrl;
+    }
+    log(status === "added" ? `Added '${slug}' to availabooks.com.` : `Refreshed the availabooks.com listing for '${slug}'.`);
+    // The router caches the allowlist for up to a minute (see worker.js).
+    if (status === "added") {
+      log("It can take up to a minute before the new URL starts working.");
+    }
+    return listedUrl;
+  } catch (error) {
+    log(`Could not update the availabooks.com listing: ${error.message || error}`);
+    return pagesUrl;
+  }
+}
+
+/**
  * Publishes a book to production: for a git-backed book, only ever from the
  * shared "manuscript" branch — never a draft. Checks out manuscript (synced
  * to origin/manuscript, so a stale local copy can never get published over a
  * newer shared one), builds it fresh into manuscriptOutDirFor(bookDir), then
- * deploys that to Cloudflare Pages on the book's own dedicated project.
+ * deploys that to Cloudflare Pages on the book's own dedicated project and
+ * lists it on availabooks.com (see updatePublicListing).
  *
  * "manuscript" is only ever checked out for the duration of this function —
  * everything after the checkout runs inside a try/finally, so a thrown error
@@ -103,7 +180,7 @@ async function deployPreview(bookDir, config, log) {
     log("\nPublishing to production...");
     const deployUrl = await deployToPages(outDir, projectName, log, accountId, token);
     log(`Cloudflare deployment: ${deployUrl}`);
-    const liveUrl = `${PUBLIC_SITE_ORIGIN}/${slug}/`;
+    const liveUrl = await updatePublicListing(slug, projectName, config, log);
     log(`\nPublished: ${liveUrl}`);
 
     // Not awaited: the toast stays up until the author dismisses or clicks

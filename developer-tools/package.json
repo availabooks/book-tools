@@ -51,6 +51,10 @@
         "title": "Availabooks: Deploy System Files to Cloudflare Pages"
       },
       {
+        "command": "developerTools.deployConversations",
+        "title": "Availabooks: Deploy Conversations Site to Cloudflare Pages"
+      },
+      {
         "command": "developerTools.promoteToStable",
         "title": "Availabooks: Promote System Files (dev to stable)"
       },

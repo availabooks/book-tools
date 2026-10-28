@@ -294,6 +294,13 @@
                     if (typeof showToast === "function") { showToast("Could not send feedback. Please try again.", "error") }
                 })
         })
+        // Ctrl+Enter (Cmd+Enter on Mac) from either field sends, like most
+        // chat/comment boxes; plain Enter still adds a newline in the textarea.
+        modal.addEventListener("keydown", (event) => {
+            if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) { return }
+            event.preventDefault()
+            if (!submitButton.disabled) { submitButton.click() }
+        })
         textEl.focus()
     }
 

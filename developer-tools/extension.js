@@ -4,6 +4,7 @@ const path = require("path");
 const { findRepoRoot } = require("./repo");
 const { buildExtensionVsix } = require("./build");
 const { deploySystemFiles } = require("./systemDeploy");
+const { deployConversationsSite } = require("./conversationsDeploy");
 const { promoteDevToStable } = require("./systemFilesPromote");
 const { startAppServer, publishApp } = require("./appTools");
 const {
@@ -11,6 +12,7 @@ const {
   listAuthorizedBooks,
   authorizeBook,
   revokeBook,
+  refreshCatalogDetails,
   discoverBookCandidates,
 } = require("./bookAllowlist");
 const sharedOutput = require("./outputChannel");
@@ -108,6 +110,20 @@ async function runDeploySystemFilesCommand() {
 }
 
 /**
+ * Command Palette flow for building and deploying the conversation practice
+ * site (conversations/) to its Cloudflare Pages project.
+ */
+async function runDeployConversationsCommand() {
+  await withRepoRoot(async (repoRoot) => {
+    await runWithProgress("Deploying the conversations site…", async () => {
+      log(`$ deploy conversations site (in ${repoRoot})\n`);
+      await deployConversationsSite(repoRoot, log);
+      log("\nDone.");
+    });
+  });
+}
+
+/**
  * Command Palette flow for starting the app/ Worker's local dev server in a
  * dedicated terminal. Opening a terminal is immediate — unlike the other
  * commands, there's no finite task to await or log progress for.
@@ -181,11 +197,14 @@ async function pickBookToAuthorize(repoRoot, alreadyAuthorized) {
  * Command Palette flow for managing which book slugs the router (see
  * router/src/worker.js) proxies to production — a QuickPick loop, same
  * shape as author-tools' "Manage publish access" flow: pick "Authorize a
- * book…" to add one, or pick an existing entry to revoke it.
+ * book…" to add one, "Refresh catalog details" to re-copy every authorized
+ * book's landing-page details from its config.json, or pick an existing
+ * entry to revoke it.
  */
 async function runManageBookAllowlistCommand() {
   await withRepoRoot(async (repoRoot) => {
     const AUTHORIZE = "$(plus) Authorize a book…";
+    const REFRESH = "$(sync) Refresh catalog details from config.json";
     for (;;) {
       let books;
       try {
@@ -197,6 +216,7 @@ async function runManageBookAllowlistCommand() {
 
       const items = [
         { label: AUTHORIZE },
+        ...(books.length ? [{ label: REFRESH }] : []),
         ...books.map((book) => ({ label: book.title, description: `availabooks.com/${book.slug}/`, slug: book.slug })),
       ];
       const picked = await vscode.window.showQuickPick(items, {
@@ -214,8 +234,17 @@ async function runManageBookAllowlistCommand() {
         }
         await runWithProgress(`Authorizing '${chosen.slug}' on Cloudflare…`, async () => {
           log(`$ authorize book slug '${chosen.slug}'\n`);
-          await authorizeBook(chosen.slug, chosen.title, log);
+          await authorizeBook(chosen, log);
           log(`\nAuthorized. Live at https://availabooks.com/${chosen.slug}/ within about a minute.`);
+        });
+        continue;
+      }
+
+      if (picked.label === REFRESH) {
+        await runWithProgress("Refreshing catalog details…", async () => {
+          log("$ refresh catalog details\n");
+          const refreshed = await refreshCatalogDetails(repoRoot, log);
+          log(`\nRefreshed ${refreshed.length ? refreshed.join(", ") : "nothing — no authorized book has a folder under books/"}. The landing page picks this up within about a minute.`);
         });
         continue;
       }
@@ -644,6 +673,7 @@ function activate(context) {
     vscode.commands.registerCommand("developerTools.buildAuthorExtension", () => runBuildCommand("author")),
     vscode.commands.registerCommand("developerTools.buildBloggerExtension", () => runBuildCommand("blogger")),
     vscode.commands.registerCommand("developerTools.deploySystemFiles", () => runDeploySystemFilesCommand()),
+    vscode.commands.registerCommand("developerTools.deployConversations", () => runDeployConversationsCommand()),
     vscode.commands.registerCommand("developerTools.promoteToStable", () =>
       withRepoRoot(async (repoRoot) => {
         await runWithProgress("Promoting dev to stable…", async () => {

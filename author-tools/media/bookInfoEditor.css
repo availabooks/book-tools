@@ -58,3 +58,86 @@
   flex-direction: column;
   gap: 0.5rem;
 }
+
+/* TOC background preview — a miniature TOC page under the same pale wash
+   as css.css's .book-hero::after (same gradient, same page color), so what
+   the author sees here is what readers get. Fixed light colors on purpose:
+   it previews the book page, not the VS Code theme. */
+.hero-preview {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  max-width: 28rem;
+  margin: 0.3rem 0 0.6rem;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  background: var(--hero) center / cover no-repeat;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+}
+
+.hero-preview[hidden] {
+  display: none;
+}
+
+.hero-preview::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 60% 75% at 50% 45%,
+    rgba(248, 250, 252, 0.93),
+    rgba(248, 250, 252, 0.74));
+}
+
+.hero-preview-title,
+.hero-preview-lines {
+  position: relative;
+}
+
+.hero-preview-title {
+  max-width: 80%;
+  font-family: "Taviraj", Georgia, serif;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+  color: #0f172a;
+}
+
+.hero-preview-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  width: 45%;
+}
+
+.hero-preview-lines span {
+  height: 0.35rem;
+  border-radius: 1rem;
+  background: #2563eb;
+  opacity: 0.55;
+}
+
+.hero-preview-lines span:nth-child(2) { width: 85%; }
+.hero-preview-lines span:nth-child(3) { width: 92%; }
+.hero-preview-lines span:nth-child(4) { width: 70%; }
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.hero-actions button {
+  margin: 0;
+  width: auto;
+}
+
+.hero-file {
+  font-size: 0.8rem;
+  opacity: 0.7;
+}

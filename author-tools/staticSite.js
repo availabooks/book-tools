@@ -304,6 +304,11 @@ async function buildOneVersion(
   if (imageCount > 0) {
     log(`  Copied ${imageCount} image(s) into ${logPrefix}images/`);
   }
+  // A missing heroImage just leaves the TOC background blank (the browser
+  // 404s the url() quietly), so call it out here instead.
+  if (config.heroImage && !fs.existsSync(path.join(bookDir, "images", config.heroImage))) {
+    log(`  Warning: config.json's heroImage '${config.heroImage}' is not in images/ — the table of contents will have no background image.`);
+  }
 
   // Learner skills (skills.yaml) turn on the learner profile for every
   // chapter. Invalid skills files stop the build rather than publishing

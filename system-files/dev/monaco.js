@@ -225,7 +225,7 @@
                     renderLineHighlight: 'none',
                     overviewRulerLanes: 0,
                     fontFamily: "'Cascadia Code', 'Fira Code', Consolas, 'Courier New', monospace",
-                    fontLigatures: true,
+                    fontLigatures: false,
                     wordWrap: "on",
                     //automaticLayout: true,
                 });

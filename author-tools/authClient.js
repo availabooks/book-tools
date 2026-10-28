@@ -6,6 +6,7 @@ const APP_BASE_URL = "https://app.availabooks.com";
 const SESSION_SECRET_KEY = "availabooks.session";
 const SESSION_EMAIL_KEY = "availabooks.sessionEmail";
 const SESSION_NAME_KEY = "availabooks.sessionName";
+const REQUEST_TIMEOUT_MS = 30000;
 
 // `app`'s completeSignIn (app/src/auth/complete.ts) writes the sealed
 // session under one of two cookie names depending on whether the signed-in
@@ -84,6 +85,9 @@ function requestJson(path, options = {}) {
         });
       },
     );
+    req.setTimeout(REQUEST_TIMEOUT_MS, () => {
+      req.destroy(new Error(`Availabooks API request timed out after ${REQUEST_TIMEOUT_MS / 1000}s: ${path}`));
+    });
     req.on("error", reject);
     if (payload) {
       req.write(payload);
@@ -171,6 +175,9 @@ function signedInName() {
  * @param {(text: string) => void} [log]
  */
 async function signIn(log) {
+  if (log) {
+    log("Sign-in required — enter your email in the prompt at the top of the VS Code window.");
+  }
   const email = await vscode.window.showInputBox({
     prompt: "Sign in to Availabooks — email address",
     placeHolder: "you@example.com",
@@ -316,6 +323,24 @@ async function requestPublishToken(slug, log) {
 }
 
 /**
+ * Lists a just-published book on availabooks.com — the router's allowlist
+ * and landing-page catalog (see app/src/routes/api/books.ts's
+ * updateCatalog). Resolves to { slug, status }, where status is "added",
+ * "updated", or "unlisted" (the book isn't listed yet and only a superuser
+ * can add it).
+ * @param {string} slug
+ * @param {{ title: string, authors?: string[], subject?: string, description?: string, chapters?: number }} entry
+ * @param {(text: string) => void} [log]
+ * @returns {Promise<{ slug: string, status: "added" | "updated" | "unlisted" }>}
+ */
+async function updateBookCatalog(slug, entry, log) {
+  if (log) {
+    log(`Updating the availabooks.com listing for '${slug}'...`);
+  }
+  return apiRequest(`/api/books/${slug}/catalog`, { method: "POST", body: entry }, log);
+}
+
+/**
  * Lists current owners of a book, each as { id, label } — label is a
  * display name/email resolved server-side when available, falling back to
  * the bare WorkOS user id.
@@ -370,6 +395,7 @@ module.exports = {
   signedInName,
   getProfile,
   requestPublishToken,
+  updateBookCatalog,
   getBookAccess,
   addBookOwner,
   createBook,

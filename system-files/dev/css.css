@@ -586,6 +586,25 @@ a:link {color: var(--accent); text-decoration:none}
 a:visited {color: #4f46e5;}
 a:hover {background-color: var(--accent-soft); color: var(--accent-strong); border-radius:.25rem;}
 a:active {color: var(--accent-strong);}
+/* TOC page background image (config.json's heroImage — see toc.js). Fixed
+behind the whole page; the ::after veil is the page color at high opacity,
+densest in the middle where the title and chapter list sit and thinner
+toward the edges, so the picture reads as a pale wash rather than competing
+with the text. */
+.book-hero{
+position:fixed;
+inset:0;
+z-index:-1;
+background:var(--book-hero) center / cover no-repeat;
+}
+.book-hero::after{
+content:"";
+position:absolute;
+inset:0;
+background:radial-gradient(ellipse 60% 75% at 50% 45%,
+color-mix(in srgb, var(--page-bg) 93%, transparent),
+color-mix(in srgb, var(--page-bg) 74%, transparent));
+}
 .book-title{
 margin-top: 6rem;
 font-family:"Taviraj", Georgia, serif;

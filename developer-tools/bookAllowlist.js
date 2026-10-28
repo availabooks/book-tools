@@ -19,9 +19,11 @@ const ACCOUNT_ID = "0bfdb544606ce71a8c67be03fabd48ee";
 const KV_NAMESPACE_ID = "5505a3b9a52945ec9100fb73679bd868";
 
 // Single KV key holding the whole allowlist as a JSON array of
-// { slug, title } — simpler than one key per book, and small enough (a few
-// dozen books at most) that the router can read it in one KV get per
-// request.
+// { slug, title, authors?, subject?, description?, chapters? } — simpler
+// than one key per book, and small enough (a few dozen books at most) that
+// the router can read it in one KV get per request. Everything past slug +
+// title is catalog detail for the availabooks.com landing page (see
+// router/src/landing.js), copied from config.json by catalogEntryFromConfig.
 const INDEX_KEY = "index";
 
 /**
@@ -34,19 +36,20 @@ async function listAuthorizedBooks(log) {
 }
 
 /**
- * Adds (or updates the title of) a book in the allowlist, making
- * availabooks.com/<slug>/ route to book-<slug>.pages.dev.
- * @param {string} slug
- * @param {string} title
+ * Adds (or replaces) a book in the allowlist, making availabooks.com/<slug>/
+ * route to book-<slug>.pages.dev and listing it in the landing page's
+ * catalog.
+ * @param {{ slug: string, title: string }} book - A catalogEntryFromConfig
+ *   result, or a bare { slug, title } typed in by hand.
  * @param {(text: string) => void} log - Output sink for progress lines.
  */
-async function authorizeBook(slug, title, log) {
-  if (!SLUG_PATTERN.test(slug)) {
-    throw new Error(`Invalid book slug '${slug}' — use only lowercase letters, digits, and hyphens.`);
+async function authorizeBook(book, log) {
+  if (!SLUG_PATTERN.test(book.slug)) {
+    throw new Error(`Invalid book slug '${book.slug}' — use only lowercase letters, digits, and hyphens.`);
   }
   const books = await listAuthorizedBooks(log);
-  const next = books.filter((book) => book.slug !== slug);
-  next.push({ slug, title });
+  const next = books.filter((existing) => existing.slug !== book.slug);
+  next.push(book);
   next.sort((a, b) => a.slug.localeCompare(b.slug));
   await kvPutJson(KV_NAMESPACE_ID, INDEX_KEY, next, log, ACCOUNT_ID);
   return next;
@@ -66,8 +69,63 @@ async function revokeBook(slug, log) {
 }
 
 /**
+ * Allowlist entry for a book, from its parsed config.json — appSlug + title
+ * (the same fields staticDeploy.js reads to publish) plus the optional
+ * catalog details the landing page shows. Undefined when config.json has no
+ * appSlug or title. Chapter count is the largest version's, since a
+ * multi-version book publishes each version separately.
+ * @param {object} config
+ */
+function catalogEntryFromConfig(config) {
+  if (!config.appSlug || !config.title) {
+    return undefined;
+  }
+  const entry = { slug: config.appSlug, title: config.title };
+  if (Array.isArray(config.authors) && config.authors.length) {
+    entry.authors = config.authors;
+  }
+  if (config.subject) {
+    entry.subject = config.subject;
+  }
+  if (config.description) {
+    entry.description = config.description;
+  }
+  const chapterCounts = Object.values(config.versions || {}).map((version) => (version.chapters || []).length);
+  if (chapterCounts.length) {
+    entry.chapters = Math.max(...chapterCounts);
+  }
+  return entry;
+}
+
+/**
+ * Re-copies catalog details (title, authors, subject, description, chapter
+ * count) from books/*\/config.json onto every already-authorized book, so
+ * landing-page edits made in config.json go live without revoking and
+ * re-authorizing. Authorized slugs with no matching book folder are left
+ * as-is.
+ * @param {string} repoRoot - Absolute path to the monorepo root.
+ * @param {(text: string) => void} log - Output sink for progress lines.
+ * @returns {Promise<string[]>} Slugs that were refreshed.
+ */
+async function refreshCatalogDetails(repoRoot, log) {
+  const candidates = new Map(discoverBookCandidates(repoRoot).map((candidate) => [candidate.slug, candidate]));
+  const books = await listAuthorizedBooks(log);
+  const refreshed = [];
+  const next = books.map((book) => {
+    const candidate = candidates.get(book.slug);
+    if (!candidate) {
+      return book;
+    }
+    refreshed.push(book.slug);
+    return candidate;
+  });
+  await kvPutJson(KV_NAMESPACE_ID, INDEX_KEY, next, log, ACCOUNT_ID);
+  return refreshed;
+}
+
+/**
  * Scans <repoRoot>/books/*\/config.json for candidate books to authorize —
- * each's appSlug + title, the same fields staticDeploy.js reads to publish.
+ * each as a catalogEntryFromConfig entry.
  * Skips any folder without a valid config.json (a repo that hasn't been
  * scaffolded/cloned yet, or a stray folder).
  * @param {string} repoRoot - Absolute path to the monorepo root.
@@ -87,9 +145,9 @@ function discoverBookCandidates(repoRoot) {
     }
     const configPath = path.join(booksDir, entry.name, "config.json");
     try {
-      const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
-      if (config.appSlug && config.title) {
-        candidates.push({ slug: config.appSlug, title: config.title });
+      const entry = catalogEntryFromConfig(JSON.parse(fs.readFileSync(configPath, "utf8")));
+      if (entry) {
+        candidates.push(entry);
       }
     } catch {
       continue;
@@ -104,5 +162,6 @@ module.exports = {
   listAuthorizedBooks,
   authorizeBook,
   revokeBook,
+  refreshCatalogDetails,
   discoverBookCandidates,
 };

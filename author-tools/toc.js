@@ -11,12 +11,22 @@
 function buildTocHtml(bookInfo, chapters, log) {
   const authors = bookInfo.authors || [];
   const authorLine = authors.join(" and ");
-  const lines = [
+  const lines = [];
+  // Optional full-page background behind the TOC — config.json's heroImage
+  // names a file in the book's images/ folder (copied next to index.html by
+  // staticSite.js's copyImages). css.css's .book-hero pins it behind the page
+  // and washes it pale so the chapter list stays readable.
+  if (bookInfo.heroImage) {
+    lines.push(
+      `<div class="book-hero" style="--book-hero: url('images/${encodeURIComponent(bookInfo.heroImage)}')" aria-hidden="true"></div>`,
+    );
+  }
+  lines.push(
     `<div class="book-title">${bookInfo.title || ""}</div>`,
     `<div class="book-author">${authorLine}</div>`,
     '<div class="book-toc">',
     '<div class="book-chapters">',
-  ];
+  );
   for (const chapter of chapters) {
     lines.push(
       `<div class="book-chapter">${chapter.label}: ` +
