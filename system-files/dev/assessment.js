@@ -565,12 +565,111 @@ function addAssessmentToolbar(){
 
   const icon = (name) => span({class:"material-symbols-outlined"}, name)
 
+  const submitHint = span({class:"assessment-submit-hint", role:"status", hidden:true})
+  const submitButton = button({class:"assessment-submit"}, icon("task_alt"), "Submit")
+  const confirmSubmit = createSubmitConfirm(submitButton, submitHint)
+  submitButton.onclick = async () => {
+    if(submitButton.disabled || !confirmSubmit()){ return }
+    submitButton.disabled = true
+    try{
+      await submitAssessment()
+    }finally{
+      submitButton.disabled = false
+    }
+  }
+
   const toolbar = div({class:"assessment-toolbar"},
+    submitHint,
     button({class:"assessment-upload", onclick: uploadAssessment}, icon("upload_file"), "Upload"),
     button({class:"assessment-download", onclick: downloadAssessment}, icon("download"), "Download"),
-    button({class:"assessment-submit", onclick: submitAssessment}, icon("task_alt"), "Submit"),
+    submitButton,
   )
   bodyTag.appendChild(toolbar)
+  guardUnsavedAssessmentWork()
+}
+
+// ##############################################################################
+// ##### Submit confirm. Submitting grades the work and uses one of the     #####
+// ##### student's limited attempts, so the toolbar's Submit button takes   #####
+// ##### two clicks: the first swaps in "Confirm submit" and a hint, the    #####
+// ##### second (within SUBMIT_CONFIRM_MS) submits. No modal dialog.        #####
+// ##############################################################################
+
+const SUBMIT_CONFIRM_MS = 4000
+const SUBMIT_CONFIRM_HINT = "Submitting grades your answers and uses one of your attempts."
+
+/**
+ * Returns a click handler that answers true only on a confirming second click.
+ * @param {HTMLElement} button - The Submit button.
+ * @param {HTMLElement} hint - Status line shown while the button is armed.
+ */
+function createSubmitConfirm(button, hint){
+  const original = Array.from(button.childNodes)
+  let timer = 0
+
+  function disarm(){
+    clearTimeout(timer)
+    timer = 0
+    button.classList.remove("is-confirming")
+    button.replaceChildren(...original)
+    hint.hidden = true
+    hint.textContent = ""
+  }
+
+  return function confirmSubmit(){
+    if(timer){
+      disarm()
+      return true
+    }
+    button.classList.add("is-confirming")
+    button.textContent = "Confirm submit"
+    hint.textContent = SUBMIT_CONFIRM_HINT
+    hint.hidden = false
+    timer = setTimeout(disarm, SUBMIT_CONFIRM_MS)
+    return false
+  }
+}
+
+// ##############################################################################
+// ##### Leave-page warning. A render engine calls                         #####
+// ##### markAssessmentWorkSaved() whenever the server holds the student's  #####
+// ##### work: after restoring it, after a draft save, after a submit. If   #####
+// ##### getDocument() differs from that snapshot when the student leaves,  #####
+// ##### the browser asks first. Until an engine marks a snapshot (signed   #####
+// ##### out, still loading, view-only) there is nothing to warn about. An  #####
+// ##### engine may also define saveDraftBeforeLeaving() to start a draft   #####
+// ##### save as the prompt appears (sql.js does).                          #####
+// ##############################################################################
+
+let savedAssessmentSnapshot = null
+let unsavedWorkGuardInstalled = false
+
+/**
+ * Records work the server now holds. Defaults to what is on screen.
+ * @param {object} [document_] - Same shape getDocument() returns.
+ */
+function markAssessmentWorkSaved(document_){
+  savedAssessmentSnapshot = JSON.stringify(document_ === undefined ? getDocument() : document_)
+}
+
+/**
+ * True when the student changed their work since the server last held it.
+ */
+function assessmentHasUnsavedWork(){
+  if(assessmentViewOnly() || savedAssessmentSnapshot === null){ return false }
+  return JSON.stringify(getDocument()) !== savedAssessmentSnapshot
+}
+
+function guardUnsavedAssessmentWork(){
+  if(unsavedWorkGuardInstalled){ return }
+  unsavedWorkGuardInstalled = true
+  window.addEventListener("beforeunload", (event) => {
+    if(!assessmentHasUnsavedWork()){ return }
+    if(typeof saveDraftBeforeLeaving === "function"){ saveDraftBeforeLeaving() }
+    event.preventDefault()
+    // Older browsers only show the prompt when returnValue is set.
+    event.returnValue = ""
+  })
 }
 
 async function submitAssessment(){

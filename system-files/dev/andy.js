@@ -108,12 +108,25 @@ async function bootAndyAssessment(){
 
     addAssessmentToolbar()
     await restoreAndySubmission()
+    markAndyWorkSavedOnceLoaded()
   }catch(error){
     const message = error && error.message ? error.message : String(error)
     console.error("andyassessmentTypeInit - failed:", error)
     status.textContent = "Could not load the circuit lab: " + message
     status.classList.add("is-error")
   }
+}
+
+/**
+ * Snapshots the restored lab as saved, so leaving the page only warns about
+ * wiring changed after this. Andy has no drafts: that wiring is lost unless
+ * it is submitted. Signed-out readers have no server copy to warn about.
+ */
+function markAndyWorkSavedOnceLoaded(){
+  if(typeof assessmentViewOnly === "function" && assessmentViewOnly()){ return }
+  const runtime = window.globals
+  if(!runtime || !runtime.user || !runtime.user.id){ return }
+  markAssessmentWorkSaved()
 }
 
 /**
@@ -233,7 +246,7 @@ async function gradeDocument(){
   const wires = getDocument().wires
 
   renderAndyFeedback(result.pass, pointsEarned, points, failures)
-  await submitAndyGradeReport({
+  const submitted = await submitAndyGradeReport({
     pass: !!result.pass,
     points,
     pointsEarned,
@@ -241,6 +254,9 @@ async function gradeDocument(){
     wires,
     prompt: typeof task.text === "string" ? task.text : "",
   })
+  if(submitted){
+    markAssessmentWorkSaved({wires})
+  }
 }
 
 /**
@@ -285,12 +301,13 @@ function messageForAndySubmitError(status, errorCode){
 
 /**
  * Posts the graded Andy attempt to Pro and updates the on-page submit status.
+ * Resolves true once Pro has stored the attempt.
  * @param {{ pass: boolean, points: number, pointsEarned: number, failures: string[], wires: object[], prompt: string }} report
  */
 async function submitAndyGradeReport(report){
   const runtime = window.globals
   const assessmentId = runtime && runtime.assessment && runtime.assessment.id
-  if(!assessmentId){ return }
+  if(!assessmentId){ return false }
 
   const score = report.points ? report.pointsEarned / report.points : (report.pass ? 1 : 0)
   const state = andySubmissionState(report)
@@ -306,12 +323,14 @@ async function submitAndyGradeReport(report){
     if(!response.ok){
       const errorCode = payload && typeof payload === "object" && "error" in payload ? String(payload.error) : `HTTP ${response.status}`
       renderAndySubmitStatus(messageForAndySubmitError(response.status, errorCode), true)
-      return
+      return false
     }
     renderAndySubmitStatus("Your work has been submitted.", false)
+    return true
   }catch(e){
     const message = (e && e.message) ? e.message : String(e)
     renderAndySubmitStatus(`Could not reach Pro (${message}).`, true)
+    return false
   }
 }
 

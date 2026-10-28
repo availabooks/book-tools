@@ -140,7 +140,32 @@ function sqlassessmentTypeInit(){
      startDraftAutosave()
    }
    console.log("about to restore current submission----")
-   restoreCurrentSubmission()
+   restoreThenMarkSaved()
+}
+
+// Snapshot even when restore fails, or leaving would never warn.
+function restoreThenMarkSaved(){
+  return restoreCurrentSubmission()
+    .catch(err => console.warn("restoreCurrentSubmission failed:", err))
+    .then(markSqlWorkSavedOnceLoaded)
+}
+
+// Once restore settles, what's on screen is what the server holds (or the
+// starter SQL when there's nothing yet), so leaving only warns about edits
+// made after this. Signed-out readers never get a snapshot: there's no
+// server copy for them to lose.
+async function markSqlWorkSavedOnceLoaded(){
+  if(assessmentViewOnly()){ return }
+  if(globals.userReady){ await globals.userReady }
+  if(!globals.user || !globals.user.id){ return }
+  if(!(await waitForStudios(globals.assessment.data.tasks.length))){ return }
+  markAssessmentWorkSaved()
+}
+
+// assessment.js calls this as the leave-page prompt appears; a student who
+// stays usually keeps the draft this saves.
+function saveDraftBeforeLeaving(){
+  void saveDraft()
 }
 
 // ##############################################################################
@@ -279,6 +304,9 @@ async function restoreCurrentSubmission(){
     }
   }
   console.log("restoreCurrentSubmission - got current submission:", current)
+  if(!embedded){
+    resetDraftSaveState(globals.assessment.id, current?.kind === "draft")
+  }
 
   if(!current || current.kind === "none"){ return }
 
@@ -290,7 +318,7 @@ async function restoreCurrentSubmission(){
   // they need their own restore path rather than renderStoredTaskFeedback's
   // steps/percent/label handling.
   if(current.kind === "draft"){
-    restoreDraftAttempt(current)
+    await restoreDraftAttempt(current)
     return
   }
 
@@ -499,12 +527,41 @@ async function sha256Hex(text){
   return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, "0")).join("")
 }
 
+// Scoped to the signed-in user and selected course: the same assessment in
+// another course, or another student on this browser, has its own draft.
+function draftStorageScope(assessmentId){
+  const courseSession = window.AvailabooksCourseSession
+  const courseId =
+    typeof courseSession?.getSelectedCourseId === "function"
+      ? courseSession.getSelectedCourseId() || ""
+      : ""
+  const userId = (globals.user && globals.user.id) || ""
+  return `${userId}:${courseId}:${assessmentId}`
+}
+
 function draftHashStorageKey(assessmentId){
-  return `sql-draft-hash:${assessmentId}`
+  return `sql-draft-hash:${draftStorageScope(assessmentId)}`
 }
 
 function draftCreatedStorageKey(assessmentId){
-  return `sql-draft-created:${assessmentId}`
+  return `sql-draft-created:${draftStorageScope(assessmentId)}`
+}
+
+// Syncs the local save bookkeeping with what the server just reported. The
+// hash is always dropped, since the server's copy may not match it (another
+// tab or device saved since), so the next save really sends. With no server
+// draft (none yet, or a submit deleted it) the next save POSTs, else it PUTs.
+function resetDraftSaveState(assessmentId, serverHasDraft){
+  try{
+    localStorage.removeItem(draftHashStorageKey(assessmentId))
+    if(serverHasDraft){
+      localStorage.setItem(draftCreatedStorageKey(assessmentId), "1")
+    }else{
+      localStorage.removeItem(draftCreatedStorageKey(assessmentId))
+    }
+  }catch(err){
+    console.warn("resetDraftSaveState - could not update draft hash:", err)
+  }
 }
 
 // Skips the network round-trip entirely when nothing has changed since the
@@ -550,6 +607,7 @@ async function saveDraft(){
       console.warn("saveDraft - could not save draft:", response.status)
       return
     }
+    markAssessmentWorkSaved(documentFromDraftState(state))
 
     try{
       localStorage.setItem(hashKey, hash)
@@ -562,6 +620,16 @@ async function saveDraft(){
   }finally{
     draftSaveInFlight = false
   }
+}
+
+// The getDocument()-shaped map (studio id -> SQL) of a draft state's queries,
+// so a saved draft can be compared with what's on screen.
+function documentFromDraftState(state){
+  const document_ = {}
+  for(const answer of state.answers){
+    document_[globals.assessment.id + "-" + (answer.index + 1)] = answer.studentSql
+  }
+  return document_
 }
 
 // Called by assessment.js's Submit/Download toolbar buttons. window.pgliteStudios
@@ -621,6 +689,7 @@ async function gradeDocument(){
   // duration. submitGradeReport below deletes any existing draft on success
   // anyway, so there's nothing for autosave to usefully save here even on failure.
   draftAutosaveSuppressed = true
+  const submittedDocument = getDocument()
   try{
     const report = []
     let qnum = 0
@@ -661,7 +730,9 @@ async function gradeDocument(){
 
     const { totalEarned, totalPossible } = computeReportTotals(report)
     renderAssessmentScoreSummary(report, totalEarned, totalPossible)
-    await submitGradeReport(report, totalEarned, totalPossible)
+    if(await submitGradeReport(report, totalEarned, totalPossible)){
+      markAssessmentWorkSaved(submittedDocument)
+    }
     return report
   }finally{
     draftAutosaveSuppressed = false
@@ -723,9 +794,10 @@ function messageForSqlSubmitError(status, errorCode){
 // course header like every other Pro call there. Grading has already rendered
 // locally by the time this runs, so a submission failure here only surfaces as
 // a soft status message - it never erases the score the student already sees.
+// Resolves true once Pro has stored the attempt.
 async function submitGradeReport(report, totalEarned, totalPossible){
   const assessmentId = globals.assessment.id
-  if(!assessmentId){ return }
+  if(!assessmentId){ return false }
 
   const score = totalPossible ? totalEarned / totalPossible : 0
   const state = sqlSubmissionState(report, totalEarned, totalPossible)
@@ -740,12 +812,16 @@ async function submitGradeReport(report, totalEarned, totalPossible){
     if(!response.ok){
       const errorCode = payload && typeof payload === "object" && "error" in payload ? String(payload.error) : `HTTP ${response.status}`
       renderSubmitStatus(messageForSqlSubmitError(response.status, errorCode), true)
-      return
+      return false
     }
     renderSubmitStatus("Your work has been submitted.", false)
+    // Pro deletes the draft along with storing the attempt.
+    resetDraftSaveState(assessmentId, false)
+    return true
   }catch(e){
     const message = (e && e.message) ? e.message : String(e)
     renderSubmitStatus(`Could not reach Pro (${message}).`, true)
+    return false
   }
 }
 
