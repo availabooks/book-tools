@@ -84,7 +84,7 @@ async function loadUserSubmissions(){
       Accept: "application/json",
     },
   }
-  courseFetch('https://app.availabooks.com/api/submissions', options)
+  courseFetch(`${globals.appUrl}/api/submissions`, options)
     .then(response => {
       if (!response.ok) {
         throw new Error(`HTTP error! Status: ${response.status}`);
@@ -176,7 +176,7 @@ function submissionRow(sub){
         Accept: "application/json",
       },
     }
-    courseFetch(`https://app.availabooks.com/api/submissions/item?key=${encodeURIComponent(sub.key)}`, options)
+    courseFetch(`${globals.appUrl}/api/submissions/item?key=${encodeURIComponent(sub.key)}`, options)
       .then(response => {
         if (!response.ok) {
           throw new Error(`HTTP error! Status: ${response.status}`);
@@ -502,24 +502,178 @@ async function gotAssessment(x){
 // ##### once they're done building their DOM into post-body - calling it   #####
 // ##### any earlier means a later replaceChildren()/innerHTML in the       #####
 // ##### engine would wipe it out.                                          #####
+// #####                                                                    #####
+// ##### View-only review is optional for the engine and forced for the     #####
+// ##### toolbar. An instructor page embeds the stored attempt in           #####
+// ##### #availabooks-submission-review. assessment.js owns that signal:    #####
+// #####   assessmentViewOnly()      - true when that document is present.  #####
+// #####                               addAssessmentToolbar() mounts         #####
+// #####                               nothing, and submit/upload no-op, so  #####
+// #####                               the shared chrome cannot accept work. #####
+// #####   assessmentReviewPayload() - that document, or null. Completed    #####
+// #####                               shape matches GET                     #####
+// #####                               /api/submissions/current:             #####
+// #####                               {kind, assessmentId, submittedAt,     #####
+// #####                                submission: {score, state}}.         #####
+// ##### Engines keep drawing their normal UI. When assessmentViewOnly()    #####
+// ##### is true they skip autosave and local restore, and replay           #####
+// ##### assessmentReviewPayload() instead of fetching the viewer's own     #####
+// ##### submission. An engine with its own Submit control (a-quiz.js)      #####
+// ##### must check assessmentViewOnly() itself. sql.js is the              #####
+// ##### implementation today.                                              #####
 // ##############################################################################
 
+const {assessmentReviewPayload, assessmentViewOnly} = (() => {
+  let assessmentReviewPayloadCache
+
+  /**
+   * Instructor review document embedded in `#availabooks-submission-review`, or null
+   * when the viewer is working on their own attempt.
+   */
+  function assessmentReviewPayload(){
+    if(assessmentReviewPayloadCache !== undefined){ return assessmentReviewPayloadCache }
+    const node = document.getElementById("availabooks-submission-review")
+    if(!node || !node.textContent){
+      assessmentReviewPayloadCache = null
+      return null
+    }
+    try {
+      const payload = JSON.parse(node.textContent)
+      assessmentReviewPayloadCache = payload && typeof payload === "object" ? payload : null
+    } catch (error) {
+      console.warn("assessmentReviewPayload - could not parse review JSON:", error)
+      assessmentReviewPayloadCache = null
+    }
+    return assessmentReviewPayloadCache
+  }
+
+  /**
+   * True when this page must show a stored attempt and must not accept new work.
+   */
+  function assessmentViewOnly(){
+    return assessmentReviewPayload() != null
+  }
+
+  return {assessmentReviewPayload, assessmentViewOnly}
+})()
+
 function addAssessmentToolbar(){
+  if(assessmentViewOnly()){ return }
   const {div, button, span} = van.tags
   const bodyTag = document.querySelector("div.post-body")
   if(!bodyTag){ return }
 
   const icon = (name) => span({class:"material-symbols-outlined"}, name)
 
+  const submitHint = span({class:"assessment-submit-hint", role:"status", hidden:true})
+  const submitButton = button({class:"assessment-submit"}, icon("task_alt"), "Submit")
+  const confirmSubmit = createSubmitConfirm(submitButton, submitHint)
+  submitButton.onclick = async () => {
+    if(submitButton.disabled || !confirmSubmit()){ return }
+    submitButton.disabled = true
+    try{
+      await submitAssessment()
+    }finally{
+      submitButton.disabled = false
+    }
+  }
+
   const toolbar = div({class:"assessment-toolbar"},
+    submitHint,
     button({class:"assessment-upload", onclick: uploadAssessment}, icon("upload_file"), "Upload"),
     button({class:"assessment-download", onclick: downloadAssessment}, icon("download"), "Download"),
-    button({class:"assessment-submit", onclick: submitAssessment}, icon("task_alt"), "Submit"),
+    submitButton,
   )
   bodyTag.appendChild(toolbar)
+  guardUnsavedAssessmentWork()
+}
+
+// ##############################################################################
+// ##### Submit confirm. Submitting grades the work and uses one of the     #####
+// ##### student's limited attempts, so the toolbar's Submit button takes   #####
+// ##### two clicks: the first swaps in "Confirm submit" and a hint, the    #####
+// ##### second (within SUBMIT_CONFIRM_MS) submits. No modal dialog.        #####
+// ##############################################################################
+
+const SUBMIT_CONFIRM_MS = 4000
+const SUBMIT_CONFIRM_HINT = "Submitting grades your answers and uses one of your attempts."
+
+/**
+ * Returns a click handler that answers true only on a confirming second click.
+ * @param {HTMLElement} button - The Submit button.
+ * @param {HTMLElement} hint - Status line shown while the button is armed.
+ */
+function createSubmitConfirm(button, hint){
+  const original = Array.from(button.childNodes)
+  let timer = 0
+
+  function disarm(){
+    clearTimeout(timer)
+    timer = 0
+    button.classList.remove("is-confirming")
+    button.replaceChildren(...original)
+    hint.hidden = true
+    hint.textContent = ""
+  }
+
+  return function confirmSubmit(){
+    if(timer){
+      disarm()
+      return true
+    }
+    button.classList.add("is-confirming")
+    button.textContent = "Confirm submit"
+    hint.textContent = SUBMIT_CONFIRM_HINT
+    hint.hidden = false
+    timer = setTimeout(disarm, SUBMIT_CONFIRM_MS)
+    return false
+  }
+}
+
+// ##############################################################################
+// ##### Leave-page warning. A render engine calls                         #####
+// ##### markAssessmentWorkSaved() whenever the server holds the student's  #####
+// ##### work: after restoring it, after a draft save, after a submit. If   #####
+// ##### getDocument() differs from that snapshot when the student leaves,  #####
+// ##### the browser asks first. Until an engine marks a snapshot (signed   #####
+// ##### out, still loading, view-only) there is nothing to warn about. An  #####
+// ##### engine may also define saveDraftBeforeLeaving() to start a draft   #####
+// ##### save as the prompt appears (sql.js does).                          #####
+// ##############################################################################
+
+let savedAssessmentSnapshot = null
+let unsavedWorkGuardInstalled = false
+
+/**
+ * Records work the server now holds. Defaults to what is on screen.
+ * @param {object} [document_] - Same shape getDocument() returns.
+ */
+function markAssessmentWorkSaved(document_){
+  savedAssessmentSnapshot = JSON.stringify(document_ === undefined ? getDocument() : document_)
+}
+
+/**
+ * True when the student changed their work since the server last held it.
+ */
+function assessmentHasUnsavedWork(){
+  if(assessmentViewOnly() || savedAssessmentSnapshot === null){ return false }
+  return JSON.stringify(getDocument()) !== savedAssessmentSnapshot
+}
+
+function guardUnsavedAssessmentWork(){
+  if(unsavedWorkGuardInstalled){ return }
+  unsavedWorkGuardInstalled = true
+  window.addEventListener("beforeunload", (event) => {
+    if(!assessmentHasUnsavedWork()){ return }
+    if(typeof saveDraftBeforeLeaving === "function"){ saveDraftBeforeLeaving() }
+    event.preventDefault()
+    // Older browsers only show the prompt when returnValue is set.
+    event.returnValue = ""
+  })
 }
 
 async function submitAssessment(){
+  if(assessmentViewOnly()){ throw new Error("Assessment is view only") }
   if(typeof gradeDocument === "function"){
     await gradeDocument()
   }
@@ -562,6 +716,7 @@ function assessmentDownloadFilename(){
 }
 
 function uploadAssessment(){
+  if(assessmentViewOnly()){ throw new Error("Assessment is view only") }
   // not attached to the DOM - creating it fresh each click means there's no
   // stale <input> hanging around holding on to a previous file/listener
   const input = document.createElement("input")

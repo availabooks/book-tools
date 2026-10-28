@@ -28,7 +28,9 @@ function sqlassessmentTypeInit(){
         }
         document.querySelector("div.post-body").appendChild(div({marginBottom:"2rem"},div({class:"sql-question"},span({class:"question-number"},qnum+". "),task.text),studio)
         )
-        checkForSavedStudioWork(qnum, task, studio)
+        if(!assessmentViewOnly()){
+          checkForSavedStudioWork(qnum, task, studio)
+        }
 
     }
     addAssessmentToolbar()
@@ -133,10 +135,37 @@ function sqlassessmentTypeInit(){
    }else{
      loadCrossOrigin(`${globals.systemUrl}/feeds/posts/default/-/${globals.systemVersion}/sql-grader?alt=json-in-script&max-results=1&callback=loadCode`)
    }
-   startStudioWorkAutosave()
-   startDraftAutosave()
+   if(!assessmentViewOnly()){
+     startStudioWorkAutosave()
+     startDraftAutosave()
+   }
    console.log("about to restore current submission----")
-   restoreCurrentSubmission()
+   restoreThenMarkSaved()
+}
+
+// Snapshot even when restore fails, or leaving would never warn.
+function restoreThenMarkSaved(){
+  return restoreCurrentSubmission()
+    .catch(err => console.warn("restoreCurrentSubmission failed:", err))
+    .then(markSqlWorkSavedOnceLoaded)
+}
+
+// Once restore settles, what's on screen is what the server holds (or the
+// starter SQL when there's nothing yet), so leaving only warns about edits
+// made after this. Signed-out readers never get a snapshot: there's no
+// server copy for them to lose.
+async function markSqlWorkSavedOnceLoaded(){
+  if(assessmentViewOnly()){ return }
+  if(globals.userReady){ await globals.userReady }
+  if(!globals.user || !globals.user.id){ return }
+  if(!(await waitForStudios(globals.assessment.data.tasks.length))){ return }
+  markAssessmentWorkSaved()
+}
+
+// assessment.js calls this as the leave-page prompt appears; a student who
+// stays usually keeps the draft this saves.
+function saveDraftBeforeLeaving(){
+  void saveDraft()
 }
 
 // ##############################################################################
@@ -234,16 +263,20 @@ function dismissSavedWorkBanner(qnum){
 // studios. This runs unconditionally, regardless of how the student got to
 // this page (a fresh "Begin Assessment" click included): GET
 // /api/submissions/current is keyed only on assessmentId, so there's no URL
-// state to check first.
+// state to check first. An instructor review page embeds that same payload;
+// assessmentReviewPayload() returns it and this skips the fetch.
 async function restoreCurrentSubmission(){
+  const embedded = assessmentReviewPayload()
   if(!(await waitForGlobals())){
     console.warn("restoreCurrentSubmission - globals never became available, giving up")
     return
   }
-  if(globals.userReady){ await globals.userReady }
-  if(!globals.user || !globals.user.id){
-    console.warn("restoreCurrentSubmission - no signed-in user, giving up. globals.user:", globals.user)
-    return
+  if(!embedded){
+    if(globals.userReady){ await globals.userReady }
+    if(!globals.user || !globals.user.id){
+      console.warn("restoreCurrentSubmission - no signed-in user, giving up. globals.user:", globals.user)
+      return
+    }
   }
 
   // Use system.js's courseFetch (not a raw sessionStorage.getItem read) so a
@@ -257,18 +290,23 @@ async function restoreCurrentSubmission(){
     },
   }
 
-  let current
-  try{
-    const url = `https://app.availabooks.com/api/submissions/current?assessmentId=${encodeURIComponent(globals.assessment.id)}`
-    console.log("restoreCurrentSubmission - fetching current submission:", url)
-    const response = await courseFetch(url, options)
-    if(!response.ok){ throw new Error(`HTTP error! Status: ${response.status}`) }
-    current = await response.json()
-  }catch(e){
-    console.error("restoreCurrentSubmission - could not load current submission:", e)
-    return
+  let current = embedded
+  if(!current){
+    try{
+      const url = `${globals.appUrl}/api/submissions/current?assessmentId=${encodeURIComponent(globals.assessment.id)}`
+      console.log("restoreCurrentSubmission - fetching current submission:", url)
+      const response = await courseFetch(url, options)
+      if(!response.ok){ throw new Error(`HTTP error! Status: ${response.status}`) }
+      current = await response.json()
+    }catch(e){
+      console.error("restoreCurrentSubmission - could not load current submission:", e)
+      return
+    }
   }
   console.log("restoreCurrentSubmission - got current submission:", current)
+  if(!embedded){
+    resetDraftSaveState(globals.assessment.id, current?.kind === "draft")
+  }
 
   if(!current || current.kind === "none"){ return }
 
@@ -280,7 +318,7 @@ async function restoreCurrentSubmission(){
   // they need their own restore path rather than renderStoredTaskFeedback's
   // steps/percent/label handling.
   if(current.kind === "draft"){
-    restoreDraftAttempt(current)
+    await restoreDraftAttempt(current)
     return
   }
 
@@ -300,7 +338,13 @@ async function restoreCurrentSubmission(){
   for(const answer of answers){
     const studio = window.pgliteStudios && window.pgliteStudios[answer.index]
     console.log("restoreCurrentSubmission - restoring answer", answer.index, "studio found:", !!studio, answer)
-    if(studio && typeof answer.studentSql === "string"){ studio.setQuery(answer.studentSql) }
+    if(studio && typeof answer.studentSql === "string"){
+      try{
+        studio.setQuery(answer.studentSql)
+      }catch(error){
+        reportQueryRestoreFailure(answer.index, error, "restoreCurrentSubmission")
+      }
+    }
     dismissSavedWorkBanner(answer.index + 1)
 
     const studioEl = studioEls[answer.index]
@@ -333,7 +377,13 @@ async function restoreDraftAttempt(current){
   for(const answer of answers){
     const studio = window.pgliteStudios && window.pgliteStudios[answer.index]
     console.log("restoreDraftAttempt - restoring answer", answer.index, "studio found:", !!studio, answer)
-    if(studio && typeof answer.studentSql === "string"){ studio.setQuery(answer.studentSql) }
+    if(studio && typeof answer.studentSql === "string"){
+      try{
+        studio.setQuery(answer.studentSql)
+      }catch(error){
+        reportQueryRestoreFailure(answer.index, error, "restoreDraftAttempt")
+      }
+    }
     dismissSavedWorkBanner(answer.index + 1)
 
     const studioEl = studioEls[answer.index]
@@ -343,14 +393,33 @@ async function restoreDraftAttempt(current){
   }
 }
 
-// Same poll-until-ready pattern as assessment.js's waitForGlobals - the pglite
-// embed module (loaded via loadCrossOrigin above) builds window.pgliteStudios
-// asynchronously as its own script runs, with no ready event to hook into.
+/**
+ * Logs a failed query restore and tells the viewer to reload.
+ * @param {number} index - Zero-based task index.
+ * @param {unknown} error - Failure from studio.setQuery.
+ * @param {string} source - Restore path name, for the console warning.
+ */
+function reportQueryRestoreFailure(index, error, source){
+  console.warn(source + " - could not set query for answer", index, error)
+  const question = index + 1
+  alert("Question " + question + "'s saved SQL could not be loaded into the editor. Reload the page to try again.")
+}
+
+// The embed script registers window.pgliteStudios before Monaco creates the
+// editor. Each studio's `ready` promise resolves once that editor exists.
+// setQuery before then throws, and the rest of the restore (feedback and
+// score) never runs. A reload often hits that window because the embed
+// script is already cached.
 function waitForStudios(count, timeoutMs = 15000){
   return new Promise(resolve => {
     const start = Date.now()
     ;(function check(){
-      if(window.pgliteStudios && window.pgliteStudios.length >= count){ resolve(true); return }
+      const studios = window.pgliteStudios
+      if(studios && studios.length >= count){
+        const remaining = Math.max(0, timeoutMs - (Date.now() - start))
+        waitForStudioEditors(studios.slice(0, count), remaining).then(() => resolve(true))
+        return
+      }
       if(Date.now() - start >= timeoutMs){
         console.warn("waitForStudios - studios never became available, giving up")
         resolve(false)
@@ -359,6 +428,26 @@ function waitForStudios(count, timeoutMs = 15000){
       setTimeout(check, 100)
     })()
   })
+}
+
+/**
+ * Resolves when each studio editor exists, or when time runs out.
+ * @param {Array<{ ready?: Promise<void> }>} studios - Studios from window.pgliteStudios.
+ * @param {number} timeoutMs - How long to wait for studio.ready.
+ */
+function waitForStudioEditors(studios, timeoutMs){
+  const pending = studios.map(studio => {
+    if(studio && studio.ready && typeof studio.ready.then === "function"){
+      return studio.ready.catch(error => {
+        console.warn("waitForStudios - studio failed to become ready:", error)
+      })
+    }
+    return Promise.resolve()
+  })
+  return Promise.race([
+    Promise.all(pending),
+    new Promise(resolve => setTimeout(resolve, timeoutMs)),
+  ])
 }
 
 // ##############################################################################
@@ -438,12 +527,41 @@ async function sha256Hex(text){
   return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, "0")).join("")
 }
 
+// Scoped to the signed-in user and selected course: the same assessment in
+// another course, or another student on this browser, has its own draft.
+function draftStorageScope(assessmentId){
+  const courseSession = window.AvailabooksCourseSession
+  const courseId =
+    typeof courseSession?.getSelectedCourseId === "function"
+      ? courseSession.getSelectedCourseId() || ""
+      : ""
+  const userId = (globals.user && globals.user.id) || ""
+  return `${userId}:${courseId}:${assessmentId}`
+}
+
 function draftHashStorageKey(assessmentId){
-  return `sql-draft-hash:${assessmentId}`
+  return `sql-draft-hash:${draftStorageScope(assessmentId)}`
 }
 
 function draftCreatedStorageKey(assessmentId){
-  return `sql-draft-created:${assessmentId}`
+  return `sql-draft-created:${draftStorageScope(assessmentId)}`
+}
+
+// Syncs the local save bookkeeping with what the server just reported. The
+// hash is always dropped, since the server's copy may not match it (another
+// tab or device saved since), so the next save really sends. With no server
+// draft (none yet, or a submit deleted it) the next save POSTs, else it PUTs.
+function resetDraftSaveState(assessmentId, serverHasDraft){
+  try{
+    localStorage.removeItem(draftHashStorageKey(assessmentId))
+    if(serverHasDraft){
+      localStorage.setItem(draftCreatedStorageKey(assessmentId), "1")
+    }else{
+      localStorage.removeItem(draftCreatedStorageKey(assessmentId))
+    }
+  }catch(err){
+    console.warn("resetDraftSaveState - could not update draft hash:", err)
+  }
 }
 
 // Skips the network round-trip entirely when nothing has changed since the
@@ -489,6 +607,7 @@ async function saveDraft(){
       console.warn("saveDraft - could not save draft:", response.status)
       return
     }
+    markAssessmentWorkSaved(documentFromDraftState(state))
 
     try{
       localStorage.setItem(hashKey, hash)
@@ -501,6 +620,16 @@ async function saveDraft(){
   }finally{
     draftSaveInFlight = false
   }
+}
+
+// The getDocument()-shaped map (studio id -> SQL) of a draft state's queries,
+// so a saved draft can be compared with what's on screen.
+function documentFromDraftState(state){
+  const document_ = {}
+  for(const answer of state.answers){
+    document_[globals.assessment.id + "-" + (answer.index + 1)] = answer.studentSql
+  }
+  return document_
 }
 
 // Called by assessment.js's Submit/Download toolbar buttons. window.pgliteStudios
@@ -560,6 +689,7 @@ async function gradeDocument(){
   // duration. submitGradeReport below deletes any existing draft on success
   // anyway, so there's nothing for autosave to usefully save here even on failure.
   draftAutosaveSuppressed = true
+  const submittedDocument = getDocument()
   try{
     const report = []
     let qnum = 0
@@ -600,7 +730,9 @@ async function gradeDocument(){
 
     const { totalEarned, totalPossible } = computeReportTotals(report)
     renderAssessmentScoreSummary(report, totalEarned, totalPossible)
-    await submitGradeReport(report, totalEarned, totalPossible)
+    if(await submitGradeReport(report, totalEarned, totalPossible)){
+      markAssessmentWorkSaved(submittedDocument)
+    }
     return report
   }finally{
     draftAutosaveSuppressed = false
@@ -662,9 +794,10 @@ function messageForSqlSubmitError(status, errorCode){
 // course header like every other Pro call there. Grading has already rendered
 // locally by the time this runs, so a submission failure here only surfaces as
 // a soft status message - it never erases the score the student already sees.
+// Resolves true once Pro has stored the attempt.
 async function submitGradeReport(report, totalEarned, totalPossible){
   const assessmentId = globals.assessment.id
-  if(!assessmentId){ return }
+  if(!assessmentId){ return false }
 
   const score = totalPossible ? totalEarned / totalPossible : 0
   const state = sqlSubmissionState(report, totalEarned, totalPossible)
@@ -679,12 +812,16 @@ async function submitGradeReport(report, totalEarned, totalPossible){
     if(!response.ok){
       const errorCode = payload && typeof payload === "object" && "error" in payload ? String(payload.error) : `HTTP ${response.status}`
       renderSubmitStatus(messageForSqlSubmitError(response.status, errorCode), true)
-      return
+      return false
     }
     renderSubmitStatus("Your work has been submitted.", false)
+    // Pro deletes the draft along with storing the attempt.
+    resetDraftSaveState(assessmentId, false)
+    return true
   }catch(e){
     const message = (e && e.message) ? e.message : String(e)
     renderSubmitStatus(`Could not reach Pro (${message}).`, true)
+    return false
   }
 }
 
