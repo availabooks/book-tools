@@ -7,7 +7,13 @@ const { listAiPrompts, PROMPTS_DIR } = require("./aiPrompts");
 const { openAssessmentEditor } = require("./assessmentEditor");
 const { ChapterEditorProvider, CHAPTER_EDITOR_VIEW_TYPE } = require("./chapterEditor");
 const { openBookInfoEditor } = require("./bookInfoEditor");
-const { deployPreview } = require("./staticDeploy");
+const { deployPreview, stagePreview } = require("./staticDeploy");
+const {
+  PUBLIC_SITE_ORIGIN: NARRATION_SITE_ORIGIN,
+  fetchSiteChapters,
+  listVoices,
+  generateChapterAudio: runNarration,
+} = require("./narration");
 const { buildStaticSite } = require("./staticSite");
 const {
   scaffoldBook,
@@ -330,6 +336,55 @@ async function buildPreviewFor(bookDir, config, target, authorName, runLog) {
     await returnToOwnDraft(bookDir, authorName.firstName, authorName.lastName, runLog, stashInfo);
   }
   return outDir;
+}
+
+/**
+ * Builds a fresh preview of `target` (see buildPreviewFor), then stages it
+ * online as a Cloudflare Pages preview deployment on the same-named branch
+ * (see staticDeploy.stagePreview) — availabooks.com/<slug> is left alone.
+ * A book without a git repo only has the manuscript, so it stages there.
+ * @param {string} bookDir
+ * @param {object} config
+ * @param {string} target - MANUSCRIPT_BRANCH or a "draft-*" branch name.
+ * @param {{firstName: string, lastName: string} | undefined} authorName - Signed-in author, required when bookDir is git-backed.
+ * @param {(text: string) => void} runLog
+ */
+async function buildAndStagePreview(bookDir, config, target, authorName, runLog) {
+  const outDir = await buildPreviewFor(bookDir, config, target, authorName, runLog);
+  const branch = isGitRepo(bookDir) ? target : MANUSCRIPT_BRANCH;
+  const stagedUrl = await stagePreview(bookDir, config, outDir, branch, runLog);
+  rememberStagedPreview(bookDir, branch, stagedUrl);
+  return stagedUrl;
+}
+
+// workspaceState key prefix for each book's staged preview URLs — see
+// rememberStagedPreview.
+const STAGED_PREVIEWS_KEY_PREFIX = "authorTools.stagedPreviews:";
+
+/**
+ * Records where `branch` was last staged for this book, so "Generate Chapter
+ * Audio" can narrate the staged site before it's published.
+ * @param {string} bookDir
+ * @param {string} branch
+ * @param {string} url - The *.pages.dev alias URL wrangler printed.
+ */
+function rememberStagedPreview(bookDir, branch, url) {
+  const key = `${STAGED_PREVIEWS_KEY_PREFIX}${bookDir}`;
+  const previews = extensionContext.workspaceState.get(key, {});
+  previews[branch] = { url, stagedAt: new Date().toISOString() };
+  extensionContext.workspaceState.update(key, previews);
+}
+
+/**
+ * This book's remembered staged previews, manuscript first.
+ * @param {string} bookDir
+ * @returns {{ branch: string, url: string, stagedAt: string }[]}
+ */
+function stagedPreviewsFor(bookDir) {
+  const previews = extensionContext.workspaceState.get(`${STAGED_PREVIEWS_KEY_PREFIX}${bookDir}`, {});
+  return Object.entries(previews)
+    .map(([branch, preview]) => ({ branch, ...preview }))
+    .sort((a, b) => (b.branch === MANUSCRIPT_BRANCH) - (a.branch === MANUSCRIPT_BRANCH) || b.stagedAt.localeCompare(a.stagedAt));
 }
 
 /**
@@ -892,6 +947,9 @@ class AuthorToolsController {
       case "openPreview":
         this.handleOpenPreview(message.target, message.version);
         break;
+      case "stagePreviewOnline":
+        this.handleStagePreviewOnline(message.target);
+        break;
       case "publishManuscript":
         this.handlePublishManuscript();
         break;
@@ -933,6 +991,9 @@ class AuthorToolsController {
         break;
       case "initializeBook":
         this.handleInitializeBook();
+        break;
+      case "generateChapterAudio":
+        vscode.commands.executeCommand("authorTools.generateChapterAudio");
         break;
       default:
         break;
@@ -1324,7 +1385,7 @@ class AuthorToolsController {
       this.log(`Created https://github.com/${repo}.`);
 
       writeBookStub(bookDir, details);
-      this.log(`Wrote the stub (config.json + chapters/01-coming-soon.md) into ${bookDir}.`);
+      this.log(`Wrote the stub (config.json, chapters/01-coming-soon.md, AGENTS.md and CLAUDE.md) into ${bookDir}.`);
       await initializeNewRepo(bookDir, remoteUrl, adminEmail, runLog);
       this.log("Pushed it as 'manuscript'.");
 
@@ -1520,6 +1581,27 @@ class AuthorToolsController {
       return;
     }
     openTocWithLiveServer(previewTocPathFor(ctx.bookDir, target, version));
+  }
+
+  /**
+   * Builds the requested target ("manuscript" or a "draft-*" branch) and
+   * stages it online at a *.pages.dev preview URL, without changing
+   * availabooks.com/<slug>.
+   * @param {string} target
+   */
+  handleStagePreviewOnline(target) {
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
+      return;
+    }
+    this.runExclusive(`Staging a preview of ${target === MANUSCRIPT_BRANCH ? "the manuscript" : target} online`, async () => {
+      const runLog = (text) => this.log(text);
+      const authorName = await ensureOwnDraftReady(ctx.bookDir, runLog);
+      if (authorName === null) {
+        return;
+      }
+      await buildAndStagePreview(ctx.bookDir, ctx.config, target, authorName, runLog);
+    });
   }
 
   /**
@@ -1982,6 +2064,241 @@ function waitForRendered(webview, token) {
 }
 
 /**
+ * Asks for one edge-tts voice via QuickPick — English voices only, labelled
+ * by gender and locale.
+ * @param {{ name: string, gender: string, locale: string }[]} voices
+ * @param {string} title
+ * @param {string} [current] - Shown first and marked as the current choice.
+ * @param {string} [otherVoice] - The book's other voice, marked so the two are easy to keep distinct.
+ */
+async function pickNarrationVoice(voices, title, current, otherVoice) {
+  const english = voices.filter((voice) => voice.locale.startsWith("en-"));
+  const items = english.map((voice) => ({
+    label: voice.name.replace(/^[a-z]{2,3}-[A-Z]{2}-/, "").replace(/(Multilingual)?Neural$/, ""),
+    description: `${voice.gender} · ${voice.locale}${voice.name === current ? " · current" : ""}${voice.name === otherVoice ? " · other voice" : ""}`,
+    voice: voice.name,
+  }));
+  items.sort((a, b) => (b.voice === current) - (a.voice === current) || a.description.localeCompare(b.description));
+  const choice = await vscode.window.showQuickPick(items, { title, matchOnDescription: true, ignoreFocusOut: true });
+  return choice ? choice.voice : undefined;
+}
+
+/**
+ * Asks for the book's two narration voices and saves them to config.json's
+ * "narration" block, so every chapter and co-author narrates alike.
+ * Returns the updated narration settings, or undefined if cancelled.
+ * @param {string} bookDir
+ * @param {{ headingVoice?: string, bodyVoice?: string, rate?: string }} current
+ */
+async function chooseNarrationVoices(bookDir, current) {
+  const voices = await vscode.window.withProgress(
+    { location: vscode.ProgressLocation.Notification, title: "Loading edge-tts voices…" },
+    () => listVoices(),
+  );
+  const headingVoice = await pickNarrationVoice(
+    voices, "Voice for headings, callouts and learning objectives", current.headingVoice,
+  );
+  if (!headingVoice) {
+    return undefined;
+  }
+  const bodyVoice = await pickNarrationVoice(voices, "Voice for body text", current.bodyVoice, headingVoice);
+  if (!bodyVoice) {
+    return undefined;
+  }
+
+  const narration = { headingVoice, bodyVoice, rate: current.rate || "+0%" };
+  const configPath = path.join(bookDir, "config.json");
+  const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+  config.narration = narration;
+  fs.writeFileSync(configPath, JSON.stringify(config, null, 2), "utf8");
+  log(`Saved narration voices to config.json: headings ${headingVoice}, body ${bodyVoice}.`);
+  return narration;
+}
+
+/**
+ * Asks which deployed site to narrate: the published book, or one of its
+ * remembered staged previews (see rememberStagedPreview) — skipped when
+ * nothing has been staged. Then, for a book with several versions, which
+ * version (each is deployed under its own subfolder; see buildStaticSite).
+ * Returns the site's base URL (no trailing slash), or undefined if cancelled.
+ * @param {string} bookDir
+ * @param {object} config
+ * @param {string} siteSlug - config.json's appSlug.
+ */
+async function pickNarrationSite(bookDir, config, siteSlug) {
+  const publishedUrl = `${NARRATION_SITE_ORIGIN}/${siteSlug}`;
+  const staged = stagedPreviewsFor(bookDir);
+  let baseUrl = publishedUrl;
+  if (staged.length > 0) {
+    const choice = await vscode.window.showQuickPick(
+      [
+        { label: "$(globe) Published", description: publishedUrl.replace(/^https:\/\//, ""), url: publishedUrl },
+        ...staged.map((preview) => ({
+          label: `$(beaker) Staged ${preview.branch === MANUSCRIPT_BRANCH ? "manuscript" : preview.branch}`,
+          description: preview.url.replace(/^https:\/\//, ""),
+          detail: `Staged ${new Date(preview.stagedAt).toLocaleString()}${preview.branch === MANUSCRIPT_BRANCH ? "" : " · draft: may change before publishing"}`,
+          url: preview.url,
+        })),
+      ],
+      { title: "Narrate which site?" },
+    );
+    if (!choice) {
+      return undefined;
+    }
+    baseUrl = choice.url;
+  }
+
+  const names = versionNames(config);
+  if (names.length > 1) {
+    const version = await vscode.window.showQuickPick(names, { title: "Narrate which version?" });
+    if (!version) {
+      return undefined;
+    }
+    baseUrl = `${baseUrl.replace(/\/$/, "")}/${version}`;
+  }
+  return baseUrl.replace(/\/$/, "");
+}
+
+/**
+ * "Generate Chapter Audio (edge-tts)": narrates one or all chapters of the
+ * published book or a staged preview with the book's two edge-tts voices,
+ * and uploads every clip (see narration.js). Ids come from the deployed
+ * page's #audio-manifest; since they're content hashes, clips made from a
+ * staged manuscript are used as-is once it's published.
+ * @param {string} bookDir
+ * @param {object} config - Parsed config.json.
+ */
+async function generateChapterAudio(bookDir, config) {
+  if (!config.audioEnabled) {
+    vscode.window.showErrorMessage(
+      "This book doesn't have audio enabled. Set \"audioEnabled\": true in config.json, then publish or stage it before generating audio.",
+    );
+    return;
+  }
+  let siteSlug;
+  try {
+    siteSlug = appSlugFor(config);
+  } catch (error) {
+    vscode.window.showErrorMessage(error.message);
+    return;
+  }
+
+  const baseUrl = await pickNarrationSite(bookDir, config, siteSlug);
+  if (!baseUrl) {
+    return;
+  }
+  const isPublished = baseUrl.startsWith(NARRATION_SITE_ORIGIN);
+
+  let chapters;
+  try {
+    chapters = await fetchSiteChapters(baseUrl);
+  } catch (error) {
+    vscode.window.showErrorMessage(
+      `${error.message} ${isPublished ? "Has this book been published?" : "Stage the preview again (Preview ▸ Stage Preview Online)."}`,
+    );
+    return;
+  }
+  const ALL = "$(list-flat) All chapters";
+  const chapterChoice = await vscode.window.showQuickPick(
+    [
+      { label: ALL, description: `${chapters.length} chapters` },
+      ...chapters.map((chapter) => ({ label: chapter.title, description: chapter.label, chapter })),
+    ],
+    { title: `Generate audio for which ${isPublished ? "published" : "staged"} chapter?`, matchOnDescription: true },
+  );
+  if (!chapterChoice) {
+    return;
+  }
+  const selected = chapterChoice.chapter ? [chapterChoice.chapter] : chapters;
+
+  let narration = config.narration || {};
+  const hasVoices = Boolean(narration.headingVoice && narration.bodyVoice);
+  let voicesChanged = false;
+  const modeItems = [
+    { label: "Only paragraphs without audio", description: "Recommended", mode: "missing" },
+    { label: "Regenerate every paragraph", description: "Overwrites existing clips", mode: "all" },
+  ];
+  if (hasVoices) {
+    modeItems.push({
+      label: "$(settings) Change voices…",
+      description: `headings: ${narration.headingVoice} · body: ${narration.bodyVoice}`,
+      mode: "voices",
+    });
+  }
+  let modeChoice = await vscode.window.showQuickPick(modeItems, { title: "Which paragraphs?" });
+  if (!modeChoice) {
+    return;
+  }
+
+  try {
+    if (!hasVoices || modeChoice.mode === "voices") {
+      const chosen = await chooseNarrationVoices(bookDir, narration);
+      if (!chosen) {
+        return;
+      }
+      voicesChanged = hasVoices;
+      narration = chosen;
+    }
+  } catch (error) {
+    vscode.window.showErrorMessage(String(error.message || error));
+    return;
+  }
+  if (modeChoice.mode === "voices") {
+    modeChoice = await vscode.window.showQuickPick(modeItems.slice(0, 2), {
+      title: "Which paragraphs? (choose \"Regenerate every paragraph\" to re-voice existing clips)",
+    });
+    if (!modeChoice) {
+      return;
+    }
+  }
+
+  const scope = selected.length === 1 ? selected[0].label : "all chapters";
+  sharedOutput.show();
+  await vscode.window.withProgress(
+    { location: vscode.ProgressLocation.Notification, title: `Narrating ${scope}`, cancellable: true },
+    async (progress, token) => {
+      try {
+        log(`$ generate audio for ${scope} of ${baseUrl} (${modeChoice.mode === "all" ? "every paragraph" : "missing clips only"})`);
+        log(`Voices — headings/callouts: ${narration.headingVoice}; body: ${narration.bodyVoice}; rate ${narration.rate || "+0%"}.`);
+        if (voicesChanged && modeChoice.mode === "missing") {
+          log("Note: existing clips keep their old voice — run again with \"Regenerate every paragraph\" to re-voice them.");
+        }
+        const summary = await runNarration(
+          {
+            baseUrl,
+            chapters: selected,
+            mode: modeChoice.mode,
+            voices: { heading: narration.headingVoice, body: narration.bodyVoice },
+            rate: narration.rate || "+0%",
+          },
+          log,
+          progress,
+          token,
+        );
+        const failedNote = summary.failed.length ? `, ${summary.failed.length} failed (${summary.failed.join(", ")})` : "";
+        const result = `${summary.cancelled ? "Cancelled: " : ""}${summary.generated} clips generated, ${summary.skipped} skipped${failedNote}.`;
+        log(`\n${result}`);
+        if (summary.generated > 0) {
+          log("Clips are served with long-lived caching, so a re-recorded clip may need a hard refresh to be heard.");
+        }
+        const openUrl = `${baseUrl}/${selected.length === 1 ? selected[0].href : ""}`;
+        // Not awaited, for the same reason as staticDeploy.js's toasts.
+        vscode.window.showInformationMessage(`Narration: ${result}`, "Open in Browser").then((choice) => {
+          if (choice === "Open in Browser") {
+            vscode.env.openExternal(vscode.Uri.parse(openUrl));
+          }
+        });
+      } catch (error) {
+        log(`\nError: ${error.message || error}`);
+        vscode.window.showErrorMessage(String(error.message || error));
+      } finally {
+        log(`Done. Tool ended execution at ${new Date().toLocaleString()}.`);
+      }
+    },
+  );
+}
+
+/**
  * Sidebar webview for the Availabooks activity bar.
  */
 class AuthorToolsViewProvider {
@@ -2055,6 +2372,21 @@ function activate(context) {
         await runWithProgress(`Building a preview of ${target === MANUSCRIPT_BRANCH ? "the manuscript" : target}…`, async () => {
           log(`$ build preview of ${target} (in ${bookDir})\n`);
           await buildPreviewFor(bookDir, config, target, authorName, log);
+        });
+      }),
+    ),
+
+    vscode.commands.registerCommand("authorTools.stagePreviewOnline", () =>
+      withBookAndConfig(async (bookDir, config) => {
+        const target = await pickPreviewTarget(bookDir, log);
+        if (!target) {
+          return;
+        }
+        const authorName = isGitRepo(bookDir) ? authClient.signedInName() : undefined;
+        await runWithProgress(`Staging a preview of ${target === MANUSCRIPT_BRANCH ? "the manuscript" : target} online…`, async () => {
+          log(`$ stage preview of ${target} online (in ${bookDir})\n`);
+          await buildAndStagePreview(bookDir, config, target, authorName, log);
+          log("\nDone.");
         });
       }),
     ),
@@ -2156,6 +2488,10 @@ function activate(context) {
 
     vscode.commands.registerCommand("authorTools.adminOpenOnGitHub", () =>
       controller.handleAdminOpenOnGitHub(),
+    ),
+
+    vscode.commands.registerCommand("authorTools.generateChapterAudio", () =>
+      withBookAndConfig((bookDir, config) => generateChapterAudio(bookDir, config)),
     ),
   );
 }

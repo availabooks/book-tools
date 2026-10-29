@@ -1,0 +1,438 @@
+const { spawn } = require("child_process");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const cheerio = require("cheerio");
+
+const authClient = require("./authClient");
+
+// Fully automated chapter narration: reads a published (or staged preview)
+// chapter's #audio-manifest (see html.js's injectChapterAudio/paragraphHashId), voices
+// each narratable element with the edge-tts CLI, and PUTs each clip to the
+// same /audio/<slug>/<id>.mp3 endpoint the Chrome narration extension
+// (tools/narration-extension) uploads to. Working from a deployed page — not
+// a local build — guarantees every clip's id matches what readers' players
+// actually request. Ids are content hashes in one flat per-book namespace,
+// so clips made from a staged manuscript are picked up as-is on publish.
+
+const PUBLIC_SITE_ORIGIN = "https://availabooks.com";
+const APP_ORIGIN = "https://app.availabooks.com";
+
+const MANIFEST_PATTERN_ID = "audio-manifest";
+const AUDIO_SRC_PATTERN = /^\/audio\/([^/]+)\/[^/]+\.mp3$/;
+
+const RETRY_DELAY_MS = 3000;
+
+// ---------------------------------------------------------------------------
+// Narration text — a cheerio port of tools/narration-extension/content/
+// extract.js's narrationTextFor/collectParagraphs. Keep the two in sync: a
+// change to what one reads aloud should be made in both.
+// ---------------------------------------------------------------------------
+
+// Literal copies of css.css's ::before callout labels (never real DOM text).
+const CALLOUT_LABELS = {
+  note: "Note: ",
+  tip: "Tip: ",
+  term: "Term: ",
+  caution: "Caution: ",
+  review: "Review: ",
+};
+
+// css.css's `.objectives::before` lead-in, plus a trailing space.
+const OBJECTIVES_LABEL = "After completing this lesson, the successful student will be able to: ";
+
+const PARAGRAPH_TAGS = new Set(["p", "li", "h1", "h2", "h3", "h4", "h5", "h6"]);
+const HEADING_TAGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
+
+// Elements read by the book's "heading" voice: every heading (including the
+// chapter's own H1 title), the note/tip/term/caution/review callouts, and the
+// .learning objectives box. Unlike extract.js's isCalloutElement, figures
+// stay with the body voice.
+const HEADING_VOICE_CLASSES = new Set([...Object.keys(CALLOUT_LABELS), "learning"]);
+
+/**
+ * Collects one narration-paragraph string per block-level element (or bare
+ * text run) under `node`, in document order.
+ * @param {import("cheerio").CheerioAPI} $
+ * @param {any} node - A domhandler node.
+ * @param {string[]} out
+ */
+function collectParagraphs($, node, out) {
+  if (node.type === "text") {
+    const text = node.data.trim();
+    if (text) out.push(text);
+    return;
+  }
+  if (node.type !== "tag") {
+    return;
+  }
+  if (PARAGRAPH_TAGS.has(node.name)) {
+    const text = $(node).text().replace(/\s+/g, " ").trim();
+    if (text) out.push(text);
+    return;
+  }
+  for (const child of node.children || []) {
+    collectParagraphs($, child, out);
+  }
+}
+
+/**
+ * An element's narration text — footnote markers removed, the section number
+ * split out of a heading, CSS-only labels reinserted, and each underlying
+ * block joined with a paragraph break. Mutates a clone, never `el` itself.
+ * @param {import("cheerio").CheerioAPI} $
+ * @param {any} el
+ */
+function narrationTextFor($, el) {
+  const clone = $(el).clone();
+  clone.find(".footnote-ref").remove();
+
+  const paragraphs = [];
+  const sectionNumberEl = clone.find(".header-section-number").first();
+  if (sectionNumberEl.length) {
+    const numberText = sectionNumberEl.text().trim();
+    sectionNumberEl.remove();
+    if (numberText) {
+      paragraphs.push(numberText);
+    }
+  }
+
+  for (const [className, label] of Object.entries(CALLOUT_LABELS)) {
+    if (clone.hasClass(className)) {
+      const firstParagraph = clone.find("blockquote p:first-child").first();
+      if (firstParagraph.length) {
+        firstParagraph.prepend(label);
+      }
+    }
+  }
+
+  const objectivesEl = clone.find(".objectives").first();
+  if (objectivesEl.length) {
+    objectivesEl.prepend(OBJECTIVES_LABEL);
+  }
+
+  collectParagraphs($, clone.get(0), paragraphs);
+  return paragraphs.length > 0 ? paragraphs.join("\n\n") : clone.text().trim().replace(/\s+/g, " ");
+}
+
+/**
+ * Which of the book's two voices reads `el`: "heading" or "body".
+ * @param {import("cheerio").CheerioAPI} $
+ * @param {any} el
+ */
+function narrationRoleFor($, el) {
+  if (HEADING_TAGS.has(el.name)) {
+    return "heading";
+  }
+  for (const className of HEADING_VOICE_CLASSES) {
+    if ($(el).hasClass(className)) {
+      return "heading";
+    }
+  }
+  return "body";
+}
+
+// ---------------------------------------------------------------------------
+// Deployed site (published or staged)
+// ---------------------------------------------------------------------------
+
+/**
+ * A deployed book's chapter list from its book.json.
+ * @param {string} baseUrl - The site root, e.g. "https://availabooks.com/js" or a staged
+ *   "https://manuscript.book-js.pages.dev" (no trailing slash).
+ * @returns {Promise<{ href: string, label: string, title: string }[]>}
+ */
+async function fetchSiteChapters(baseUrl) {
+  const url = `${baseUrl}/book.json`;
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Could not load ${url} (HTTP ${response.status}).`);
+  }
+  const book = await response.json();
+  const chapters = Array.isArray(book.chapters) ? book.chapters : [];
+  if (chapters.length === 0) {
+    throw new Error(`${url} lists no chapters.`);
+  }
+  return chapters.map((chapter) => ({
+    href: chapter.href,
+    label: chapter.label || chapter.href,
+    title: chapter.text || chapter.href,
+  }));
+}
+
+/**
+ * Every narratable element of one deployed chapter, in manifest order.
+ * `audioSlug` is the clip namespace taken from the manifest's own src paths
+ * (the build uses the book folder name for it, which needn't match appSlug).
+ * @param {string} baseUrl - See fetchSiteChapters.
+ * @param {string} href - Chapter href from book.json, e.g. "1.html".
+ * @returns {Promise<{ url: string, audioSlug: string | null, items: { id: string, text: string, role: "heading" | "body" }[] }>}
+ */
+async function fetchChapterItems(baseUrl, href) {
+  const url = `${baseUrl}/${href}`;
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Could not load ${url} (HTTP ${response.status}).`);
+  }
+  const $ = cheerio.load(await response.text());
+
+  const manifestEl = $(`script#${MANIFEST_PATTERN_ID}`);
+  if (!manifestEl.length) {
+    return { url, audioSlug: null, items: [] };
+  }
+  let manifest;
+  try {
+    manifest = JSON.parse(manifestEl.text());
+  } catch (error) {
+    throw new Error(`${url} has an unparseable audio manifest: ${error.message}`);
+  }
+  if (!Array.isArray(manifest)) {
+    return { url, audioSlug: null, items: [] };
+  }
+
+  const srcMatch = manifest.length ? AUDIO_SRC_PATTERN.exec(manifest[0].src || "") : null;
+  const items = manifest.map(({ id }) => {
+    const el = $(`[data-audio-id="${id}"]`).get(0);
+    return {
+      id,
+      text: el ? narrationTextFor($, el) : "",
+      role: el ? narrationRoleFor($, el) : "body",
+    };
+  });
+  return { url, audioSlug: srcMatch ? srcMatch[1] : null, items };
+}
+
+/**
+ * Whether a clip is already uploaded (unauthenticated HEAD, like the Chrome
+ * extension's checkAudioExists).
+ * @param {string} audioSlug
+ * @param {string} id
+ */
+async function clipExists(audioSlug, id) {
+  const response = await fetch(`${APP_ORIGIN}/audio/${audioSlug}/${id}.mp3`, { method: "HEAD" });
+  return response.ok;
+}
+
+// ---------------------------------------------------------------------------
+// edge-tts CLI
+// ---------------------------------------------------------------------------
+
+// Tried in order; the first that answers `--help` is cached. pip doesn't
+// always put its Scripts folder on PATH, hence the `-m` fallbacks.
+const EDGE_TTS_CANDIDATES = [
+  { command: "edge-tts", prefix: [] },
+  { command: "python", prefix: ["-m", "edge_tts"] },
+  { command: "py", prefix: ["-m", "edge_tts"] },
+  { command: "python3", prefix: ["-m", "edge_tts"] },
+];
+
+let edgeTtsCommand;
+
+/**
+ * Runs one process to completion, collecting stdout/stderr.
+ * @param {string} command
+ * @param {string[]} args
+ * @returns {Promise<{ code: number | null, stdout: string, stderr: string }>}
+ */
+function runProcess(command, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { windowsHide: true });
+    const stdoutChunks = [];
+    const stderrChunks = [];
+    child.stdout.on("data", (chunk) => stdoutChunks.push(chunk));
+    child.stderr.on("data", (chunk) => stderrChunks.push(chunk));
+    child.on("error", reject);
+    child.on("close", (code) => {
+      resolve({
+        code,
+        stdout: Buffer.concat(stdoutChunks).toString("utf8"),
+        stderr: Buffer.concat(stderrChunks).toString("utf8"),
+      });
+    });
+  });
+}
+
+/**
+ * The working edge-tts invocation, throwing a friendly install hint when
+ * none is found. Cached after the first success.
+ * @returns {Promise<{ command: string, prefix: string[] }>}
+ */
+async function resolveEdgeTts() {
+  if (edgeTtsCommand) {
+    return edgeTtsCommand;
+  }
+  for (const candidate of EDGE_TTS_CANDIDATES) {
+    try {
+      const result = await runProcess(candidate.command, [...candidate.prefix, "--help"]);
+      if (result.code === 0) {
+        edgeTtsCommand = candidate;
+        return candidate;
+      }
+    } catch {
+      // ENOENT etc. — try the next candidate.
+    }
+  }
+  throw new Error(
+    "edge-tts was not found. Install it with `pip install edge-tts` (Python 3.8+), then run this command again.",
+  );
+}
+
+/**
+ * Runs edge-tts with args, throwing its stderr on a non-zero exit.
+ * @param {string[]} args
+ */
+async function runEdgeTts(args) {
+  const { command, prefix } = await resolveEdgeTts();
+  const result = await runProcess(command, [...prefix, ...args]);
+  if (result.code !== 0) {
+    throw new Error(`edge-tts exited with code ${result.code}: ${result.stderr.trim() || result.stdout.trim()}`);
+  }
+  return result.stdout;
+}
+
+/**
+ * Every voice edge-tts offers. Handles both the older "Name: …/Gender: …"
+ * block output and the newer table output.
+ * @returns {Promise<{ name: string, gender: string, locale: string }[]>}
+ */
+async function listVoices() {
+  const stdout = await runEdgeTts(["--list-voices"]);
+  const voices = [];
+  const blockPattern = /^Name:\s*(\S+)[\s\S]*?^Gender:\s*(\S+)/gm;
+  let match;
+  while ((match = blockPattern.exec(stdout))) {
+    voices.push({ name: match[1], gender: match[2] });
+  }
+  if (voices.length === 0) {
+    for (const line of stdout.split(/\r?\n/)) {
+      const row = /^([a-z]{2,3}-[A-Za-z0-9-]+Neural)\s+(\S+)/.exec(line.trim());
+      if (row) {
+        voices.push({ name: row[1], gender: row[2] });
+      }
+    }
+  }
+  return voices.map((voice) => ({ ...voice, locale: voice.name.split("-").slice(0, 2).join("-") }));
+}
+
+/**
+ * Voices `text` to an MP3 at outFile, retrying once after a short pause —
+ * the free endpoint occasionally drops a connection or throttles.
+ * @param {string} text
+ * @param {{ voice: string, rate: string }} options
+ * @param {string} outFile
+ * @param {(text: string) => void} log
+ */
+async function synthesize(text, { voice, rate }, outFile, log) {
+  const textFile = `${outFile}.txt`;
+  fs.writeFileSync(textFile, text, "utf8");
+  const args = ["--file", textFile, "--voice", voice, `--rate=${rate}`, "--write-media", outFile];
+  try {
+    try {
+      await runEdgeTts(args);
+    } catch (error) {
+      log(`  edge-tts failed (${error.message}); retrying once…`);
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+      await runEdgeTts(args);
+    }
+  } finally {
+    fs.rmSync(textFile, { force: true });
+  }
+  const audio = fs.readFileSync(outFile);
+  if (audio.length === 0) {
+    throw new Error("edge-tts produced an empty file.");
+  }
+  return audio;
+}
+
+// ---------------------------------------------------------------------------
+// Main loop
+// ---------------------------------------------------------------------------
+
+/**
+ * Narrates and uploads every narratable element of the given deployed
+ * chapters. One failed clip is logged and skipped rather than aborting the
+ * run; cancellation is honoured between clips.
+ * @param {{
+ *   baseUrl: string,
+ *   chapters: { href: string, label: string, title: string }[],
+ *   mode: "missing" | "all",
+ *   voices: { heading: string, body: string },
+ *   rate: string,
+ * }} options
+ * @param {(text: string) => void} log
+ * @param {{ report: (value: { message?: string, increment?: number }) => void }} progress
+ * @param {{ isCancellationRequested: boolean }} token
+ * @returns {Promise<{ generated: number, skipped: number, failed: string[], cancelled: boolean }>}
+ */
+async function generateChapterAudio({ baseUrl, chapters, mode, voices, rate }, log, progress, token) {
+  await resolveEdgeTts();
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "availabooks-narration-"));
+  const summary = { generated: 0, skipped: 0, failed: [], cancelled: false };
+  const chapterShare = 100 / chapters.length;
+
+  try {
+    for (const chapter of chapters) {
+      if (token.isCancellationRequested) {
+        summary.cancelled = true;
+        break;
+      }
+      log(`\n${chapter.label}: ${chapter.title}`);
+      const { audioSlug, items } = await fetchChapterItems(baseUrl, chapter.href);
+      if (!audioSlug || items.length === 0) {
+        log("  No audio manifest on this page — is audioEnabled on, and was the site published/staged since?");
+        progress.report({ increment: chapterShare });
+        continue;
+      }
+
+      for (const [index, item] of items.entries()) {
+        if (token.isCancellationRequested) {
+          summary.cancelled = true;
+          break;
+        }
+        progress.report({
+          message: `${chapter.label} · ${index + 1}/${items.length}`,
+          increment: chapterShare / items.length,
+        });
+
+        if (!item.text) {
+          log(`  ${item.id}: no text on the page, skipped.`);
+          summary.skipped += 1;
+          continue;
+        }
+        if (mode === "missing" && (await clipExists(audioSlug, item.id))) {
+          summary.skipped += 1;
+          continue;
+        }
+
+        const voice = voices[item.role];
+        try {
+          const outFile = path.join(tempDir, `${item.id}.mp3`);
+          const audio = await synthesize(item.text, { voice, rate }, outFile, log);
+          await authClient.uploadAudioClip(audioSlug, item.id, audio, log);
+          fs.rmSync(outFile, { force: true });
+          summary.generated += 1;
+          log(`  ${item.id} (${item.role}, ${voice}): uploaded ${Math.round(audio.length / 1024)} KB.`);
+        } catch (error) {
+          // Auth problems won't fix themselves on the next clip.
+          if (/publish access|sign-in/i.test(String(error.message))) {
+            throw error;
+          }
+          summary.failed.push(item.id);
+          log(`  ${item.id}: FAILED — ${error.message || error}`);
+        }
+      }
+    }
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+
+  return summary;
+}
+
+module.exports = {
+  PUBLIC_SITE_ORIGIN,
+  fetchSiteChapters,
+  fetchChapterItems,
+  listVoices,
+  generateChapterAudio,
+};

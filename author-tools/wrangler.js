@@ -160,30 +160,41 @@ async function ensurePagesProject(projectName, log, accountId, apiToken) {
 }
 
 /**
- * Direct-uploads outDir as a production deployment — --branch=main matches
- * the project's configured production branch (see ensurePagesProject's
- * --production-branch), so this becomes the live *.pages.dev alias the
- * router (router/src/worker.js) proxies to, not a throwaway preview URL.
- * Authors get their review step locally (build into manuscript/ or draft/
- * + "Open Preview") before ever running this, so there's no separate
- * Cloudflare preview stage in between.
+ * Direct-uploads outDir to Cloudflare Pages. With the default branch "main"
+ * — the project's configured production branch (see ensurePagesProject's
+ * --production-branch) — this becomes the live *.pages.dev alias the
+ * router (router/src/worker.js) proxies to. Any other branch is a preview
+ * deployment at <branch-alias>.<project>.pages.dev, which the router never
+ * serves, so "Stage Preview Online" can use it without touching
+ * availabooks.com/<slug>.
  * @param {string} outDir - Absolute path to the built static site.
  * @param {string} projectName - Cloudflare Pages project name.
  * @param {(text: string) => void} log - Output sink for progress lines.
  * @param {string} [accountId] - Cloudflare account id, see ensurePagesProject.
  * @param {string} [apiToken] - Short-lived Cloudflare API token, see ensurePagesProject.
+ * @param {string} [branch] - Pages branch to deploy to; "main" (production) by default.
+ * @returns {Promise<string>} The branch alias URL for a preview deployment
+ *   when wrangler prints one, otherwise the per-deploy *.pages.dev URL.
  */
-async function deployToPages(outDir, projectName, log, accountId, apiToken) {
+async function deployToPages(outDir, projectName, log, accountId, apiToken, branch = "main") {
   await resolveWrangler();
   const env = {
     ...(accountId ? { CLOUDFLARE_ACCOUNT_ID: accountId } : {}),
     ...(apiToken ? { CLOUDFLARE_API_TOKEN: apiToken } : {}),
   };
   const stdout = await runWranglerProcess(
-    ["pages", "deploy", outDir, "--project-name", projectName, "--branch=main"],
+    ["pages", "deploy", outDir, "--project-name", projectName, `--branch=${branch}`],
     log,
     env,
   );
+  // Cloudflare lowercases and shortens long branch names in the alias, so
+  // take the alias from wrangler's output rather than computing it.
+  if (branch !== "main") {
+    const alias = stdout.match(/alias URL:\s*(https:\/\/[a-z0-9.-]*\.pages\.dev\S*)/i);
+    if (alias) {
+      return alias[1];
+    }
+  }
   const match = stdout.match(/https:\/\/[a-z0-9.-]*\.pages\.dev\S*/i);
   if (!match) {
     throw new Error("wrangler pages deploy succeeded but no *.pages.dev URL was found in its output.");

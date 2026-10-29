@@ -43,17 +43,23 @@ function init(context) {
  * `IncomingMessage.headers["set-cookie"]` is always a plain array of the
  * literal header lines, with no such ambiguity.
  * @param {string} path
- * @param {{ method?: string, body?: object, cookiePair?: { name: string, value: string } }} [options]
+ * A Buffer `body` is sent as-is with `contentType` (e.g. an MP3 clip); any
+ * other body is sent as JSON.
+ * @param {{ method?: string, body?: object | Buffer, contentType?: string, cookiePair?: { name: string, value: string } }} [options]
  * @returns {Promise<{ status: number, json: object, setCookie: string[] }>}
  */
 function requestJson(path, options = {}) {
   return new Promise((resolve, reject) => {
     const url = new URL(`${APP_BASE_URL}${path}`);
-    const payload = options.body ? JSON.stringify(options.body) : undefined;
+    const isRaw = Buffer.isBuffer(options.body);
+    const payload = isRaw ? options.body : options.body ? JSON.stringify(options.body) : undefined;
     const headers = {
       Origin: "http://localhost",
       ...(payload
-        ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) }
+        ? {
+          "Content-Type": isRaw ? options.contentType || "application/octet-stream" : "application/json",
+          "Content-Length": Buffer.byteLength(payload),
+        }
         : {}),
       ...(options.cookiePair
         ? { Cookie: `${options.cookiePair.name}=${options.cookiePair.value}` }
@@ -259,7 +265,7 @@ async function signOut() {
  * handling session rotation (refreshSealedSession issues a new cookie on an
  * expired-but-refreshable session) and a one-time sign-in retry on 401.
  * @param {string} path - e.g. "/api/books/js/publish-token".
- * @param {{ method?: string, body?: object }} [options]
+ * @param {{ method?: string, body?: object | Buffer, contentType?: string }} [options]
  * @param {(text: string) => void} [log]
  */
 async function apiRequest(path, options = {}, log) {
@@ -438,6 +444,19 @@ async function createBook(slug, title, ownerEmail, log) {
   return apiRequest("/api/books", { method: "POST", body: { slug, title, ownerEmail } }, log);
 }
 
+/**
+ * Uploads one narration clip to `app`'s R2-backed audio route (see
+ * app/src/routes/api/audio.ts) — the same PUT the Chrome narration extension
+ * makes, overwriting any existing clip with that id.
+ * @param {string} slug - The book's audio namespace (from a chapter's manifest src).
+ * @param {string} id - The element's data-audio-id.
+ * @param {Buffer} mp3 - Raw MP3 bytes (10 MB max server-side).
+ * @param {(text: string) => void} [log]
+ */
+async function uploadAudioClip(slug, id, mp3, log) {
+  return apiRequest(`/audio/${slug}/${id}.mp3`, { method: "PUT", body: mp3, contentType: "audio/mpeg" }, log);
+}
+
 module.exports = {
   init,
   signIn,
@@ -453,4 +472,5 @@ module.exports = {
   addBookOwner,
   createBook,
   removeBookOwner,
+  uploadAudioClip,
 };

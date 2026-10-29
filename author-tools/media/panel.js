@@ -21,8 +21,13 @@ const TASKS = [
   },
   {
     id: "preview",
-    label: "Preview and Publish",
-    hint: "Build and preview the manuscript or a draft; publish the manuscript",
+    label: "Preview",
+    hint: "Build a preview of the manuscript or a draft, open it locally, or stage it online",
+  },
+  {
+    id: "publish",
+    label: "Publish",
+    hint: "Publish the shared manuscript to availabooks.com",
   },
   {
     id: "manageBookAccess",
@@ -785,11 +790,12 @@ function PreviewVersionPicker() {
 }
 
 /**
- * The "Preview and Publish" task's body: a branch picker + "Build Preview",
- * an optional version picker + "Open Preview", and — only when the branch
- * picker is on "Manuscript" — a "Publish Manuscript to Web" button.
+ * The "Preview" task's body: a branch picker + "Build Preview", an optional
+ * version picker + "Open Preview Locally", and "Stage Preview Online", which
+ * builds the picked branch and uploads it to a *.pages.dev preview URL
+ * without changing availabooks.com.
  */
-function PreviewPublishBody() {
+function PreviewBody() {
   return div(
     { class: "task-body" },
     PreviewTargetPicker(),
@@ -814,19 +820,59 @@ function PreviewPublishBody() {
         }),
       },
       Icon("list"),
-      "Open Preview",
+      "Open Preview Locally",
     ),
-    () => (previewTarget.val === MANUSCRIPT_TARGET
-      ? button(
-          {
-            type: "button",
-            disabled: () => running.val,
-            onclick: () => vscode.postMessage({ type: "publishManuscript" }),
-          },
-          Icon("upload"),
-          "Publish Manuscript to Web",
-        )
-      : div({ hidden: true })),
+    button(
+      {
+        type: "button",
+        disabled: () => running.val,
+        onclick: () => vscode.postMessage({ type: "stagePreviewOnline", target: previewTarget.val }),
+      },
+      Icon("send"),
+      "Stage Preview Online",
+    ),
+    p(
+      { class: "choice-hint" },
+      "Staging uploads a fresh build to a *.pages.dev link you can share. It doesn't change availabooks.com.",
+    ),
+  );
+}
+
+/**
+ * The "Publish" task's body: "Publish Manuscript to Web", which always
+ * builds and publishes the shared manuscript, whatever the Preview task's
+ * branch picker is on, plus "Generate Chapter Audio" for the published
+ * chapters.
+ */
+function PublishBody() {
+  return div(
+    { class: "task-body" },
+    button(
+      {
+        type: "button",
+        disabled: () => running.val,
+        onclick: () => vscode.postMessage({ type: "publishManuscript" }),
+      },
+      Icon("upload"),
+      "Publish Manuscript to Web",
+    ),
+    p(
+      { class: "choice-hint" },
+      "Builds the latest shared manuscript and makes it live at availabooks.com.",
+    ),
+    button(
+      {
+        type: "button",
+        disabled: () => running.val,
+        onclick: () => vscode.postMessage({ type: "generateChapterAudio" }),
+      },
+      Icon("unmute"),
+      "Generate Chapter Audio",
+    ),
+    p(
+      { class: "choice-hint" },
+      "Narrates published chapters with two edge-tts voices (one for headings and callouts, one for body text) and uploads the clips.",
+    ),
   );
 }
 
@@ -972,7 +1018,10 @@ function TaskList() {
         return () => (gitBacked.val ? TaskDetails(task, VersionControlBody()) : div({ hidden: true }));
       }
       if (task.id === "preview") {
-        return TaskDetails(task, PreviewPublishBody());
+        return TaskDetails(task, PreviewBody());
+      }
+      if (task.id === "publish") {
+        return TaskDetails(task, PublishBody());
       }
       if (task.id === "aiPrompts") {
         return TaskDetails(task, AiPromptsBody());
