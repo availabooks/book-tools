@@ -754,13 +754,14 @@
                 letter-spacing: .04em;
                 font-size: .85rem;
             }
-            dl.interview-facts {
-                display: grid;
-                grid-template-columns: max-content 1fr;
-                gap: .2rem .75rem;
-                margin: 0 0 .75rem 0;
+            dl.interview-facts { margin: 0 0 .75rem 0; }
+            dl.interview-facts dt {
+                font-weight: bold;
+                color: #1e3a8a;
+                font-size: .85rem;
+                margin: .5rem 0 .1rem 0;
             }
-            dl.interview-facts dt { font-weight: bold; color: #1e3a8a; }
+            dl.interview-facts dt:first-child { margin-top: 0; }
             dl.interview-facts dd { margin: 0; }
             details.interview-prepare {
                 background: white;

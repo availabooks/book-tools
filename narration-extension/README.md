@@ -6,6 +6,40 @@ and uploads each clip directly to Availabooks — no local file juggling, no
 rebuild. Full server-side contract this implements against:
 `../../CHROME_EXTENSION_AUDIO_INTEGRATION.md`.
 
+## Alternative: fully automated edge-tts narration (VS Code)
+
+The Author Tools VS Code extension has a hands-off alternative to this
+extension: **Availabooks: Generate Chapter Audio (edge-tts)…** (also the
+"Generate Chapter Audio" button under Publish in the sidebar). It reads the
+same published `#audio-manifest`, voices each element with the
+[edge-tts](https://github.com/rany2/edge-tts) CLI and PUTs the clips to the
+same `/audio/<slug>/<id>.mp3` endpoint. It doesn't need a browser, Revoicer
+or a `CORS_ORIGINS` change.
+
+- **Prerequisite:** `pip install edge-tts`. If the `edge-tts` executable
+  isn't on PATH, the extension falls back to `python -m edge_tts` or
+  `py -m edge_tts`.
+- **Two voices per book**, saved in `config.json` as
+  `"narration": { "headingVoice", "bodyVoice", "rate" }`:
+  - **Heading voice:** headings, the note/tip/term/caution/review callouts
+    and the learning objectives.
+  - **Body voice:** everything else, including figure captions.
+- **Modes:** "Only paragraphs without audio" (the default) or "Regenerate
+  every paragraph". To re-voice clips that already exist after changing
+  voices, use "Regenerate every paragraph".
+- **Published or staged:** once a branch has been through **Stage Preview
+  Online**, the command offers its `*.pages.dev` preview as well as the
+  published site.
+  - Clip ids are content hashes in one per-book folder, so clips made from
+    the staged manuscript are used as-is when it's published. Paragraphs
+    edited in between just need a "missing only" run.
+  - Staged builds proxy `/audio/*` through `_redirects`, so the preview's
+    player works too.
+  - Don't prune until you've published: prune only keeps clips that
+    *published* chapters use.
+- Source: `tools/author-tools/narration.js`. Its text rules are a port of
+  `content/extract.js`, so keep the two in sync.
+
 ## Status
 
 Everything on the Availabooks side works end-to-end (extraction, upload,

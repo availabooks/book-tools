@@ -24,15 +24,15 @@ just this monorepo.
   It's run as a pandoc filter on every chapter build to number formal figures
   and resolve figure references — see "Formal figures" below.
 - **[Wrangler](https://developers.cloudflare.com/workers/wrangler/)** must be
-  installed and on your PATH (`npm install -g wrangler`) to use "Publish
-  Manuscript to Web". Run `wrangler login` once in a real terminal before
-  first use — the extension can't drive its OAuth flow.
+  installed and on your PATH (`npm install -g wrangler`) to use "Stage
+  Preview Online" and "Publish Manuscript to Web". You don't need to run
+  `wrangler login`: the extension gets a short-lived Cloudflare token from
+  your Availabooks account, so you need publish access to the book.
 - **Git** must be installed and on your PATH for a book that has its own git
   repo (the normal case) — used for the draft/manuscript workflow (see
   "Version Control" below).
 - Your book folder, opened as the VS Code workspace: `config.json` plus the
-  numbered chapter files (`1.md`, `2.md`, …), and optionally an
-  `assessments/` folder.
+  chapter files in `chapters/`, and optionally an `assessments/` folder.
 
 ## Install
 
@@ -70,16 +70,31 @@ Either way, once it's cloned: click **Initialize New Book** (or, via "Add
 Book…", you're taken straight into the same prompt), sign in if prompted,
 and enter the book's title. Its slug is always the repo's own name (the
 folder it's cloned into) — not something you type separately, so there's
-exactly one name to keep straight for a book. This scaffolds `config.json`
-and a first chapter, makes the book's first commit (on both your own draft
+exactly one name to keep straight for a book. This scaffolds `config.json`,
+a first chapter, and a starter `AGENTS.md` (instructions for AI assistants
+working on this book, which you fill in; see "Book-specific instructions" in
+`authoring-chapters.md`) with a one-line `CLAUDE.md` that imports it, makes the book's first commit (on both your own draft
 branch and `manuscript`), and registers the book with Availabooks with you
 as its first publish-access owner. "Add Book…" also works for a book that
 already exists and is just new to your machine — pick it up with no
 prompts, and start editing.
 
 From then on, the book behaves like any other — use **Edit Book Info** to
-add co-authors/details, and **Manage Book Access** to add co-authors'
+add co-authors/details, **AI Instructions** (under Edit → Book) to view and
+edit the book's `AGENTS.md`, and **Manage Book Access** to add co-authors'
 publish access.
+
+### Audio narration
+
+Audio is off until you turn it on for a book. In **Edit Book Info**, the
+**Audio Narration** card has an **Enable audio narration** checkbox (config.json's
+`audioEnabled`), the two edge-tts voices (one for headings, callouts and
+learning objectives, one for body text), and the speaking rate. Click **Save**.
+
+Turning audio on takes effect the next time you stage or publish, because that's
+when each paragraph gets its audio id. So stage or publish once more, then run
+**Generate Chapter Audio**. If you run it on a book without audio, the error has
+an **Enable Audio** button that turns it on and offers to restage.
 
 ### The wizard
 
@@ -87,7 +102,7 @@ Open your book folder, then look for the **Availabooks book icon in the
 activity bar** (the vertical bar on the left edge of the window). Click it to
 open the "Availabooks" panel — a small wizard, not just a list:
 
-1. Pick a task: **Edit**, **Version Control**, **Preview and Publish**,
+1. Pick a task: **Edit**, **Version Control**, **Preview**, **Publish**,
    **Manage Access**, or **AI Prompts**.
 2. Click a button. Output streams live into the panel's log pane, with a
    status line at the top of it.
@@ -120,12 +135,23 @@ never edit the shared manuscript directly. Task reference:
     your work with co-authors. If your draft conflicts with the manuscript,
     you're asked (by chapter name) whether to keep your text, the
     manuscript's, or abandon the merge.
-- **Preview and Publish** → pick a branch (the manuscript, your own draft, or
-  any co-author's draft), then **Build Preview** (always builds the whole
-  book) and **Open Preview** (opens that branch's `index.html` with the "Live
-  Server" extension — pick a version too, for a book with more than one).
-  **Publish Manuscript to Web** only appears when "Manuscript" is selected —
-  it's the only branch that can ever be published, and only after a merge.
+- **Preview** → pick a branch (the manuscript, your own draft, or any
+  co-author's draft), then:
+  - **Build Preview** always builds the whole book.
+  - **Open Preview Locally** opens that branch's `index.html` with the "Live
+    Server" extension. Pick a version too, for a book with more than one.
+  - **Stage Preview Online** builds the branch fresh and uploads it to
+    Cloudflare Pages as a preview deployment named after the branch, for
+    example `https://manuscript.book-<slug>.pages.dev` or
+    `https://draft-<your-name>.book-<slug>.pages.dev`. Anyone with the link
+    can view it, so it's a way to share a preview with co-authors or
+    reviewers. It never changes `availabooks.com/<slug>`. Staging uses the
+    same publish token as publishing, so it needs publish access to the book.
+- **Publish** → **Publish Manuscript to Web** builds the latest shared
+  `manuscript` branch and makes it live at `availabooks.com/<slug>`. Only
+  the manuscript can be published, so a draft has to be merged first.
+  Cloudflare can't promote a staged preview to the live site, so publishing
+  always rebuilds the manuscript on your machine.
 - **Manage Access** → add or remove who can publish this book.
 - **AI Prompts** → click a ready-made prompt to copy it to your clipboard, for
   pasting into an AI coding session about this book.

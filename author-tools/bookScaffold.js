@@ -24,6 +24,53 @@ const STUB_CHAPTER = { id: "coming-soon", title: "Coming Soon", filename: "1.htm
 const STUB_CHAPTER_FILE = "01-coming-soon.md";
 const STUB_CHAPTER_BODY = "Coming soon.\n";
 
+// A book's own instructions for AI assistants. AI tools load AGENTS.md on
+// their own, and CLAUDE.md imports it for Claude Code. Neither is published:
+// the build reads only chapters/, assessments/ and images/.
+const AGENTS_FILE = "AGENTS.md";
+const CLAUDE_FILE = "CLAUDE.md";
+const CLAUDE_BODY = "@AGENTS.md\n";
+
+/**
+ * The starter AGENTS.md for a book called `title`.
+ * @param {string} title
+ */
+function agentInstructionsFor(title) {
+  return `# AI instructions for ${title}
+
+This file is for AI assistants working on this book only. The platform's general rules for writing chapters are in \`tools/system-files/authoring-chapters.md\` in the monorepo (also published at https://availabooks-system.pages.dev/authoring-chapters.md), and they apply here too. Where this file and that one disagree, this file wins for this book.
+
+This file and \`CLAUDE.md\` are not published. The build reads only \`chapters/\`, \`assessments/\` and \`images/\`.
+
+## About this book
+
+<!-- Who the book is for, what it covers, and its tone. -->
+
+## Conventions
+
+<!-- Rules for this book: terminology, chapter structure, recurring examples, files to treat as reference, and things never to do. -->
+`;
+}
+
+/**
+ * Writes AGENTS.md and CLAUDE.md into bookDir, leaving either one alone if
+ * it already exists.
+ * @param {string} bookDir
+ * @param {string} title
+ */
+function writeAgentInstructions(bookDir, title) {
+  const files = [
+    [AGENTS_FILE, agentInstructionsFor(title)],
+    [CLAUDE_FILE, CLAUDE_BODY],
+  ];
+  for (const [name, body] of files) {
+    const filePath = path.join(bookDir, name);
+    if (!fs.existsSync(filePath)) {
+      fs.writeFileSync(filePath, body, "utf8");
+    }
+  }
+}
+
 /**
  * Resolves a clone URL from what "Add Book" was given: a full URL or
  * git@ SSH remote used verbatim, an "owner/repo" pair assumed to be on
@@ -50,7 +97,8 @@ function repoFolderNameFor(input) {
 }
 
 /**
- * Writes a brand-new book's config.json + chapters/1.md into an empty
+ * Writes a brand-new book's config.json + chapters/1.md (plus AGENTS.md and
+ * CLAUDE.md, see writeAgentInstructions) into an empty
  * (or at least book-less) folder. Throws if config.json already exists —
  * never scaffolds over an existing book.
  *
@@ -85,6 +133,7 @@ function scaffoldBook(bookDir, { title, slug, authorName }) {
   const chaptersDir = path.join(bookDir, "chapters");
   fs.mkdirSync(chaptersDir, { recursive: true });
   fs.writeFileSync(path.join(chaptersDir, "1.md"), PLACEHOLDER_CHAPTER, "utf8");
+  writeAgentInstructions(bookDir, title);
 }
 
 /**
@@ -103,7 +152,8 @@ function slugFromTitle(title) {
 
 /**
  * Writes an admin's "New Availabook" stub — config.json plus one chapter
- * that just says "Coming soon." — into bookDir (created if needed). Throws
+ * that just says "Coming soon.", plus AGENTS.md and CLAUDE.md — into bookDir
+ * (created if needed). Throws
  * rather than overwrite an existing config.json.
  *
  * Unlike scaffoldBook, this declares a "default" version listing the
@@ -138,6 +188,7 @@ function writeBookStub(bookDir, { title, slug, authors }) {
   fs.mkdirSync(path.join(bookDir, "chapters"), { recursive: true });
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n", "utf8");
   fs.writeFileSync(path.join(bookDir, "chapters", STUB_CHAPTER_FILE), STUB_CHAPTER_BODY, "utf8");
+  writeAgentInstructions(bookDir, title);
 }
 
 module.exports = {
@@ -146,6 +197,8 @@ module.exports = {
   scaffoldBook,
   slugFromTitle,
   writeBookStub,
+  agentInstructionsFor,
+  writeAgentInstructions,
   resolveCloneUrl,
   repoFolderNameFor,
 };

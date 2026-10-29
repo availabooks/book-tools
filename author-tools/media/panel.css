@@ -266,6 +266,18 @@ section {
   color: var(--vscode-foreground);
 }
 
+.audio-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+}
+
+.audio-progress progress,
+.audio-progress button {
+  margin: 0;
+}
+
 .choice-hint {
   font-size: 0.8em;
   color: var(--vscode-descriptionForeground, var(--vscode-foreground));

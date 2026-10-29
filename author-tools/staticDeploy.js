@@ -202,8 +202,53 @@ async function deployPreview(bookDir, config, log) {
   }
 }
 
+// Pages branch names for staging: git branch names like "manuscript" or
+// "draft-first-last". Validating here keeps the value safe to pass through
+// wrangler.js's shell:true invocation.
+const STAGING_BRANCH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * Stages an already-built preview online: uploads outDir to the book's
+ * Cloudflare Pages project as a preview deployment on `branch`, reachable at
+ * <branch-alias>.<project>.pages.dev. Unlike deployPreview, this never
+ * deploys to "main" and never touches the availabooks.com listing, so
+ * availabooks.com/<slug> keeps serving the last published manuscript.
+ * @param {string} bookDir - Absolute path to the book folder.
+ * @param {object} config - Parsed config.json.
+ * @param {string} outDir - Absolute path to the built static site to upload.
+ * @param {string} branch - MANUSCRIPT_BRANCH or a "draft-*" branch name.
+ * @param {(text: string) => void} log - Output sink for progress lines.
+ */
+async function stagePreview(bookDir, config, outDir, branch, log) {
+  if (branch === "main" || !STAGING_BRANCH_PATTERN.test(branch)) {
+    throw new Error(`Can't stage a preview on the branch '${branch}'.`);
+  }
+  const projectName = pagesProjectNameFor(bookDir, config);
+  const accountId = config.cloudflareAccountId;
+  const slug = appSlugFor(config);
+
+  const { token } = await authClient.requestPublishToken(slug, log);
+
+  log(`\nEnsuring Cloudflare Pages project '${projectName}'...`);
+  await ensurePagesProject(projectName, log, accountId, token);
+
+  log(`\nStaging '${branch}' online...`);
+  const stagedUrl = await deployToPages(outDir, projectName, log, accountId, token, branch);
+  log(`\nStaged: ${stagedUrl} (${PUBLIC_SITE_ORIGIN}/${slug}/ is unchanged)`);
+
+  // Not awaited, for the same reason as deployPreview's toast.
+  vscode.window.showInformationMessage(`Staged a preview of '${branch}' online.`, "Open Staged Preview").then((choice) => {
+    if (choice === "Open Staged Preview") {
+      vscode.env.openExternal(vscode.Uri.parse(stagedUrl));
+    }
+  });
+
+  return stagedUrl;
+}
+
 module.exports = {
   pagesProjectNameFor,
   appSlugFor,
   deployPreview,
+  stagePreview,
 };

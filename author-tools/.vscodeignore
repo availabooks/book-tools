@@ -1,3 +1,24 @@
 .vscode-test
 .vscode/launch.json
 *.vsix
+
+# Build-time sources: webviewSrc/ is bundled into media/chapterEditorCore.bundle.js.
+scripts/**
+webviewSrc/**
+
+# Downloaded on first use instead (see pagefindIndex.js / pagefindBinary.js).
+node_modules/@pagefind/**
+
+# Never loaded at runtime: types, tests, sample images, source maps, docs,
+# and browser builds of packages the extension only uses from Node.
+node_modules/@types/**
+node_modules/**/test/**
+node_modules/**/tests/**
+node_modules/**/__tests__/**
+node_modules/**/__image_snapshots__/**
+node_modules/**/src/images/**
+node_modules/**/*.map
+node_modules/**/*.ts
+node_modules/**/*.md
+node_modules/jimp/dist/browser/**
+!node_modules/**/LICENSE*

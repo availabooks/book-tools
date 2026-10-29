@@ -15,6 +15,8 @@ edge if hand-typed, that's called out explicitly — prefer the editor for those
 
 ```text
 books/<slug>/
+  AGENTS.md        instructions for AI assistants, for this book only
+  CLAUDE.md        one line: @AGENTS.md
   config.json
   chapters/
     01-some-slug.md
@@ -40,6 +42,28 @@ books/<slug>/
   are written as `images/<fileName>` (relative, no leading `./` or `/`) — see
   "Images and figures" below. (An older convention in some imported books hotlinks
   external URLs directly instead; don't use that for new content.)
+
+### Book-specific instructions (`AGENTS.md`)
+
+Every book has its own `AGENTS.md` in its root, with instructions for AI assistants
+that apply to that book only. **Read it before writing or editing anything in the
+book.** Where it and this guide disagree, `AGENTS.md` wins for that book.
+
+- It's the place for anything true of one book and not the platform: who the book is
+  for, its tone, its terminology, how its chapters are structured, its running cases
+  or examples, which files are reference material (outlines, case data), and things
+  never to do.
+- `CLAUDE.md` next to it contains just `@AGENTS.md`, so Claude Code loads the same
+  file other assistants (Cursor, Codex, Copilot) read. Keep it that one line, and put
+  everything in `AGENTS.md`.
+- Initialize New Book creates both files with a short starter `AGENTS.md`. If a book
+  is missing them, create them the same way.
+- When an author gives you a rule that should hold for the whole book ("always call
+  them *learners*", "every chapter ends with a summary"), offer to add it to that
+  book's `AGENTS.md` so the next session follows it too.
+- Neither file is published. The build reads only `chapters/`, `assessments/` and
+  `images/`, so other working files (an outline, a `reference/` folder) can sit in
+  the book root as well. Mention them in `AGENTS.md` so assistants know they exist.
 
 ## Footnotes
 

@@ -2,7 +2,7 @@ import van from "./van.js";
 import { Icon } from "./icons.js";
 
 const vscode = acquireVsCodeApi();
-const { button, details, div, header, input, label, p, span, strong, summary } = van.tags;
+const { button, details, div, header, input, label, p, progress, span, strong, summary } = van.tags;
 
 // Matches git.js's MANUSCRIPT_BRANCH constant — the webview can't import the
 // Node module, so this string is duplicated here.
@@ -21,8 +21,13 @@ const TASKS = [
   },
   {
     id: "preview",
-    label: "Preview and Publish",
-    hint: "Build and preview the manuscript or a draft; publish the manuscript",
+    label: "Preview",
+    hint: "Build a preview of the manuscript or a draft, open it locally, or stage it online",
+  },
+  {
+    id: "publish",
+    label: "Publish",
+    hint: "Publish the shared manuscript to availabooks.com",
   },
   {
     id: "manageBookAccess",
@@ -77,6 +82,11 @@ const otherDrafts = van.state(/** @type {{ branch: string, displayName: string }
 // toggleTask) and again after every grant/revoke.
 const bookOwners = van.state(/** @type {{ id: string, label: string }[]} */ ([]));
 const bookAccessError = van.state("");
+// Generate Chapter Audio's latest progress (see the "audioProgress" message),
+// or null before the first run.
+const audioProgress = van.state(
+  /** @type {{ active: boolean, percent?: number, message: string, error?: boolean } | null} */ (null),
+);
 
 let lastSelectedBookPath;
 
@@ -532,6 +542,21 @@ function BookInfoRow() {
 }
 
 /**
+ * Row in the Edit task's "Book" sub-section that opens the book's AGENTS.md
+ * (its book-wide instructions for AI assistants) as a plain Markdown file.
+ */
+function AgentInstructionsRow() {
+  return button(
+    {
+      type: "button",
+      class: "file-row",
+      onclick: () => vscode.postMessage({ type: "editAgentInstructions" }),
+    },
+    "AI Instructions",
+  );
+}
+
+/**
  * One row in the Edit task's assignment list — clicking it asks the
  * extension to open that assessment file in the assignment editor. Shows
  * the assignment's own title (see book.js's listAssessmentsWithTitles)
@@ -641,7 +666,7 @@ function EditChaptersBody() {
         "book",
         "Book",
         undefined,
-        div({ class: "checklist" }, BookInfoRow()),
+        div({ class: "checklist" }, BookInfoRow(), AgentInstructionsRow()),
       ),
       EditSubSection(
         "chapters",
@@ -785,11 +810,12 @@ function PreviewVersionPicker() {
 }
 
 /**
- * The "Preview and Publish" task's body: a branch picker + "Build Preview",
- * an optional version picker + "Open Preview", and — only when the branch
- * picker is on "Manuscript" — a "Publish Manuscript to Web" button.
+ * The "Preview" task's body: a branch picker + "Build Preview", an optional
+ * version picker + "Open Preview Locally", and "Stage Preview Online", which
+ * builds the picked branch and uploads it to a *.pages.dev preview URL
+ * without changing availabooks.com.
  */
-function PreviewPublishBody() {
+function PreviewBody() {
   return div(
     { class: "task-body" },
     PreviewTargetPicker(),
@@ -814,19 +840,89 @@ function PreviewPublishBody() {
         }),
       },
       Icon("list"),
-      "Open Preview",
+      "Open Preview Locally",
     ),
-    () => (previewTarget.val === MANUSCRIPT_TARGET
+    button(
+      {
+        type: "button",
+        disabled: () => running.val,
+        onclick: () => vscode.postMessage({ type: "stagePreviewOnline", target: previewTarget.val }),
+      },
+      Icon("send"),
+      "Stage Preview Online",
+    ),
+    p(
+      { class: "choice-hint" },
+      "Staging uploads a fresh build to a *.pages.dev link you can share. It doesn't change availabooks.com.",
+    ),
+  );
+}
+
+/**
+ * Generate Chapter Audio's progress, shown under its button: a bar and the
+ * current chapter/paragraph plus Cancel while running, then the result.
+ */
+function AudioProgress() {
+  const state = audioProgress.val;
+  if (!state) {
+    return div({ hidden: true });
+  }
+  return div(
+    { class: "audio-progress" },
+    state.active || state.percent !== undefined
+      ? progress({ max: 100, value: Math.round(state.percent || 0) })
+      : null,
+    p({ class: state.error ? "error" : "choice-hint" }, state.message),
+    state.active
       ? button(
-          {
-            type: "button",
-            disabled: () => running.val,
-            onclick: () => vscode.postMessage({ type: "publishManuscript" }),
-          },
-          Icon("upload"),
-          "Publish Manuscript to Web",
-        )
-      : div({ hidden: true })),
+        {
+          type: "button",
+          class: "secondary",
+          onclick: () => vscode.postMessage({ type: "cancelChapterAudio" }),
+        },
+        Icon("x"),
+        "Cancel",
+      )
+      : null,
+  );
+}
+
+/**
+ * The "Publish" task's body: "Publish Manuscript to Web", which always
+ * builds and publishes the shared manuscript, whatever the Preview task's
+ * branch picker is on, plus "Generate Chapter Audio" for the published
+ * chapters.
+ */
+function PublishBody() {
+  return div(
+    { class: "task-body" },
+    button(
+      {
+        type: "button",
+        disabled: () => running.val,
+        onclick: () => vscode.postMessage({ type: "publishManuscript" }),
+      },
+      Icon("upload"),
+      "Publish Manuscript to Web",
+    ),
+    p(
+      { class: "choice-hint" },
+      "Builds the latest shared manuscript and makes it live at availabooks.com.",
+    ),
+    button(
+      {
+        type: "button",
+        disabled: () => running.val || Boolean(audioProgress.val && audioProgress.val.active),
+        onclick: () => vscode.postMessage({ type: "generateChapterAudio" }),
+      },
+      Icon("unmute"),
+      "Generate Chapter Audio",
+    ),
+    AudioProgress,
+    p(
+      { class: "choice-hint" },
+      "Narrates published chapters with two edge-tts voices (one for headings and callouts, one for body text) and uploads the clips.",
+    ),
   );
 }
 
@@ -972,7 +1068,10 @@ function TaskList() {
         return () => (gitBacked.val ? TaskDetails(task, VersionControlBody()) : div({ hidden: true }));
       }
       if (task.id === "preview") {
-        return TaskDetails(task, PreviewPublishBody());
+        return TaskDetails(task, PreviewBody());
+      }
+      if (task.id === "publish") {
+        return TaskDetails(task, PublishBody());
       }
       if (task.id === "aiPrompts") {
         return TaskDetails(task, AiPromptsBody());
@@ -1058,6 +1157,9 @@ window.addEventListener("message", (event) => {
       break;
     case "bookAccess":
       applyBookAccess(message);
+      break;
+    case "audioProgress":
+      audioProgress.val = message.progress || null;
       break;
     case "status":
       running.val = Boolean(message.running);

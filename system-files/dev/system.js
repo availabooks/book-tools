@@ -814,7 +814,10 @@ function buildMenu() {
             <span class='material-symbols-outlined tool' onclick='fontSize(.1)'>text_increase</span>
             <span class='material-symbols-outlined tool' onclick='fontSize(-.1)'>text_decrease</span>
             <span class='material-symbols-outlined tool' onclick='fontSize()'>rotate_auto</span>
-        </div>  
+        </div>
+        <div id='phone-tool' class='tool-row' onclick='openOnPhone()'>
+            Open on phone<span class='material-symbols-outlined tool'>send_to_mobile</span>
+        </div>
         <div id='search-div'>
         <h6>Search Book</h6>  
         <input id='search' placeholder='search book'/><span class='material-symbols-outlined tool' id='search-button'>search</span></div>
@@ -1781,6 +1784,114 @@ function fontSize(adjustment) {
 
 }
 
+/**
+ * True when the page is a local preview a phone can't reach (see the
+ * localhost -> local.availabooks.com redirect in template.html).
+ */
+function isLocalPreview() {
+    return ["local.availabooks.com", "localhost", "127.0.0.1"].includes(location.hostname)
+}
+
+/**
+ * The link a phone should open to land on this page and section. Local
+ * previews map to the published availabooks.com/<appSlug>/ copy, since the
+ * phone can't resolve local.availabooks.com. bookUrl() isn't used: it builds
+ * the older <slug>.availabooks.com form.
+ */
+function phoneUrl() {
+    if (!isLocalPreview()) {
+        return location.origin + location.pathname + location.hash
+    }
+    const slug = globals.bookInfo?.appSlug
+    if (!slug) {
+        return location.href
+    }
+    const page = stripHtmlExt(location.pathname.split("/").pop() || "")
+    const path = page === "index" ? "" : page
+    return `https://availabooks.com/${encodeURIComponent(slug)}/${path}${path ? location.hash : ""}`
+}
+
+/**
+ * Lazy-loads the vendored QR generator (qrcode.js, which defines
+ * window.qrcode) once; later calls reuse the same promise.
+ */
+function loadQrLib() {
+    if (!loadQrLib._promise) {
+        loadQrLib._promise = new Promise((resolve, reject) => {
+            if (window.qrcode) {
+                resolve(window.qrcode)
+                return
+            }
+            const script = document.createElement("script")
+            script.src = `${window.SYSTEM_FILES_BASE || location.origin}/${window.SYSTEM_VERSION || "dev"}/qrcode.js`
+            script.onload = () => window.qrcode ? resolve(window.qrcode) : reject(new Error("qrcode.js loaded without window.qrcode"))
+            script.onerror = () => reject(new Error("Couldn't load qrcode.js"))
+            document.head.appendChild(script)
+        }).catch((err) => {
+            loadQrLib._promise = null
+            throw err
+        })
+    }
+    return loadQrLib._promise
+}
+
+/**
+ * Renders a URL as a scalable QR-code SVG string (white background built in).
+ * @param {(typeNumber: number, level: string) => any} qrcode - window.qrcode.
+ * @param {string} url - Link to encode.
+ */
+function qrSvg(qrcode, url) {
+    qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"]
+    const qr = qrcode(0, "M")
+    qr.addData(url)
+    qr.make()
+    return qr.createSvgTag({ cellSize: 6, margin: 4, scalable: true, alt: "QR code for " + url })
+}
+
+/**
+ * Menu action: shows a QR code (plus Copy link / Share) for the current
+ * chapter and section so the reader can pick up on their phone.
+ */
+async function openOnPhone() {
+    hideMenu()
+    const url = phoneUrl()
+    let svg
+    try {
+        svg = qrSvg(await loadQrLib(), url)
+    } catch (err) {
+        console.error(err)
+        showToast("Couldn't make the QR code", "error")
+        return
+    }
+    const note = isLocalPreview()
+        ? "<div class='qr-note'>Preview: this code opens the published version.</div>"
+        : ""
+    const buttons = [{
+        text: "Copy link",
+        fn: () => navigator.clipboard.writeText(url)
+            .then(() => showToast("Link copied"))
+            .catch(console.error),
+    }]
+    if (navigator.share) {
+        buttons.push({
+            text: "Share",
+            fn: () => navigator.share({ title: document.title, url }).catch(() => {}),
+        })
+    }
+    buttons.push({ text: "Close", fn: closeMessage })
+    message({
+        title: "Open on your phone",
+        text: `
+            <div class='qr-box'>${svg}</div>
+            <div class='qr-caption'>Point your phone's camera at the code.</div>
+            ${note}
+            <div class='qr-url'>${escapeHtml(url)}</div>
+        `,
+        buttons,
+        modal: true,
+    })
+}
+
 
 function playAudio(td) {
     let elem = td
@@ -2061,8 +2172,24 @@ function addBookFooter() {
     if (!toc || document.querySelector('.book-footer')) { return }
     const footer = document.createElement('footer')
     footer.className = 'book-footer'
-    footer.innerHTML = `This is a free book from Availabooks. All books at Availabooks are free.<br>Learn more at <a href="https://availabooks.com/">Availabooks.com</a>`
+    footer.innerHTML = `<div class="book-qr" hidden></div>This is a free book from Availabooks. All books at Availabooks are free.<br>Learn more at <a href="https://availabooks.com/">Availabooks.com</a>`
     toc.parentElement.appendChild(footer)
+    addBookFooterQr(footer.querySelector('.book-qr'))
+}
+
+/**
+ * Fills the landing page's "read on your phone" QR code. css.css hides it on
+ * phones; on any failure the block just stays hidden.
+ * @param {HTMLElement} box - The footer's .book-qr element.
+ */
+function addBookFooterQr(box) {
+    // On the landing page phoneUrl() is the book's home page.
+    loadQrLib()
+        .then((qrcode) => {
+            box.innerHTML = `<div class="book-qr-code">${qrSvg(qrcode, phoneUrl())}</div><div>Read this book on your phone</div>`
+            box.hidden = false
+        })
+        .catch(console.error)
 }
 addBookFooter()
 

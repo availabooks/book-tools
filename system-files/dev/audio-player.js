@@ -5,7 +5,7 @@
 // paragraph in the chapter, not just narrated ones — clips are uploaded
 // directly to /audio/<slug>/<id>.mp3 by an external tool at any time, so
 // whether a given one actually exists yet is a runtime question this script
-// answers itself (a HEAD check before showing the bar at all, and skipping
+// answers itself (a load check before showing the bar at all, and skipping
 // forward past any clip that 404s during playback), not something baked in
 // at build time. No-ops entirely when the page has no manifest.
 (async function () {
@@ -22,26 +22,47 @@
     }
     if (!Array.isArray(clips) || clips.length === 0) { return }
 
+    // The manifest's srcs are root-relative ("/audio/<slug>/<id>.mp3"),
+    // which only resolve on availabooks.com, where the router proxies
+    // /audio/* to the app. A staged *.pages.dev preview can't proxy them
+    // (Pages ignores _redirects rewrites to another origin and serves its
+    // HTML fallback with a 200 instead), so everywhere else clips load
+    // straight from the app. <audio> needs no CORS, so that's safe.
+    const CLIP_ORIGIN = /(^|\.)availabooks\.com$/.test(location.hostname) ? "" : "https://app.availabooks.com"
+    clips = clips.map((clip) => ({ ...clip, src: clip.src.startsWith("/") ? CLIP_ORIGIN + clip.src : clip.src }))
+
+    /**
+     * Whether src loads as playable audio. Uses a throwaway <audio> element
+     * rather than fetch HEAD: it needs no CORS on a cross-origin clip, and a
+     * 200 HTML fallback page fails it instead of passing for a clip.
+     * @param {string} src - A clip URL.
+     * @returns {Promise<boolean>}
+     */
+    function clipLoads(src) {
+        return new Promise((resolve) => {
+            const probe = new Audio()
+            probe.preload = "metadata"
+            const done = (ok) => {
+                probe.removeAttribute("src")
+                resolve(ok)
+            }
+            probe.addEventListener("loadedmetadata", () => done(true), { once: true })
+            probe.addEventListener("error", () => done(false), { once: true })
+            probe.src = src
+        })
+    }
+
     // Narration is authored front-to-back, but the very first manifest
     // entry is now often something nobody will ever record (e.g. every
     // chapter's own title heading, now that headings are narratable too) —
     // so "is clip 1 there" is no longer a safe stand-in for "has this
-    // chapter been started." Instead, probe leading clips (HEAD, bounded
-    // and in parallel — cheap, but not unbounded on a long chapter) until
-    // one actually exists, and start there. No hit within the bound means
-    // no bar, rather than one that does nothing.
+    // chapter been started." Instead, probe leading clips (bounded and in
+    // parallel — cheap, but not unbounded on a long chapter) until one
+    // actually exists, and start there. No hit within the bound means no
+    // bar, rather than one that does nothing.
     const PROBE_LIMIT = Math.min(8, clips.length)
-    let startIndex = -1
-    try {
-        const found = await Promise.all(
-            clips.slice(0, PROBE_LIMIT).map((clip) =>
-                fetch(clip.src, { method: "HEAD" }).then((r) => r.ok).catch(() => false)
-            )
-        )
-        startIndex = found.indexOf(true)
-    } catch (err) {
-        startIndex = -1
-    }
+    const found = await Promise.all(clips.slice(0, PROBE_LIMIT).map((clip) => clipLoads(clip.src)))
+    const startIndex = found.indexOf(true)
     if (startIndex === -1) { return }
 
     /**
@@ -140,6 +161,7 @@
         audio.play().catch((err) => {
             console.warn("audio-player: could not play", err)
             setPlaying(false)
+            statusEl.textContent = `${index + 1} of ${clips.length} · couldn't play this clip`
         })
     }
 
@@ -187,6 +209,7 @@
         consecutiveErrors += 1
         if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
             pause()
+            statusEl.textContent = `${index + 1} of ${clips.length} · no audio for the next paragraphs yet`
             return
         }
         advance()

@@ -31,6 +31,9 @@ const { buildPagefindIndex } = require("./pagefindIndex");
 // files without a per-book rebuild whenever they change.
 const SYSTEM_FILES_ORIGIN = "https://availabooks-system.pages.dev";
 
+// `app` Worker origin serving narration clips (app/src/routes/api/audio.ts).
+const AUDIO_ORIGIN = "https://app.availabooks.com";
+
 /**
  * A book's chosen system-files version, from config.json's "system" field
  * ("dev" or "stable") — defaults to "dev" for books that haven't set it, so
@@ -123,15 +126,20 @@ async function loadTemplateHtml(bookDir, systemVersion, systemFilesBase, log) {
  * shared availabooks-system Pages project. Written once at the deployed
  * root, since a versioned book's outDir/<versionName>/ subfolders are all
  * part of the same Cloudflare Pages deployment (see buildStaticSite).
+ * With audio enabled, /audio/* is listed too, but Pages ignores 200 rewrites
+ * to another origin and serves its HTML fallback instead, so audio-player.js
+ * loads clips straight from `app` off availabooks.com (where the router
+ * proxies /audio/* itself, so requests never get here).
  * @param {string} outDir - Absolute path to the site being built.
  * @param {string} systemVersion - "dev" or "stable", see systemVersionFor.
+ * @param {boolean} [audioEnabled] - config.json's audioEnabled.
  */
-function writeSystemRedirects(outDir, systemVersion) {
-  fs.writeFileSync(
-    path.join(outDir, "_redirects"),
-    `/${systemVersion}/* ${SYSTEM_FILES_ORIGIN}/${systemVersion}/:splat 200\n`,
-    "utf8",
-  );
+function writeSystemRedirects(outDir, systemVersion, audioEnabled) {
+  const lines = [`/${systemVersion}/* ${SYSTEM_FILES_ORIGIN}/${systemVersion}/:splat 200`];
+  if (audioEnabled) {
+    lines.push(`/audio/* ${AUDIO_ORIGIN}/audio/:splat 200`);
+  }
+  fs.writeFileSync(path.join(outDir, "_redirects"), `${lines.join("\n")}\n`, "utf8");
 }
 
 /**
@@ -489,7 +497,7 @@ async function buildStaticSite(bookDir, config, outDir, log, chapterBases) {
     log("  Wrote index.html (version chooser)");
   }
 
-  writeSystemRedirects(outDir, systemVersion);
+  writeSystemRedirects(outDir, systemVersion, Boolean(config.audioEnabled));
   log("  Wrote _redirects");
 
   return { chapterCount, assessmentCount, outDir };

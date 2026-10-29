@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const vscode = require("vscode");
+const { pickNarrationVoices } = require("./narrationVoices");
 
 /**
  * Builds the webview document shell for the book info editor panel. Mirrors
@@ -151,6 +152,18 @@ function openBookInfoEditor(context, bookDir, onSaved) {
             }
           },
           (error) => post({ type: "saveError", text: `Could not use that image: ${error.message || error}` }),
+        );
+        break;
+      case "pickNarrationVoices":
+        // Like the hero image, the picked voices go back to the form and are
+        // only written to config.json on Save.
+        pickNarrationVoices(message.current || {}).then(
+          (voices) => {
+            if (voices) {
+              post({ type: "narrationVoicesPicked", ...voices });
+            }
+          },
+          (error) => post({ type: "saveError", text: `Could not load narration voices: ${error.message || error}` }),
         );
         break;
       case "save":

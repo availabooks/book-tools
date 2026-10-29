@@ -2,7 +2,7 @@
   "name": "availabooks-author-tools",
   "displayName": "Availabooks Author Tools",
   "description": "Build and deploy Availabooks chapters/assessments to Cloudflare Pages without Python or API access",
-  "version": "0.0.1",
+  "version": "0.0.7",
   "publisher": "Availabookscom",
   "private": true,
   "repository": {
@@ -63,6 +63,10 @@
         "title": "Availabooks: Build Preview…"
       },
       {
+        "command": "authorTools.stagePreviewOnline",
+        "title": "Availabooks: Stage Preview Online…"
+      },
+      {
         "command": "authorTools.editAssessment",
         "title": "Availabooks: Edit Assignment…"
       },
@@ -75,8 +79,12 @@
         "title": "Availabooks: Edit Book Info…"
       },
       {
+        "command": "authorTools.editAgentInstructions",
+        "title": "Availabooks: Edit AI Instructions (AGENTS.md)…"
+      },
+      {
         "command": "authorTools.openTocWithLiveServer",
-        "title": "Availabooks: Open Preview…"
+        "title": "Availabooks: Open Preview Locally…"
       },
       {
         "command": "authorTools.signIn",
@@ -97,6 +105,10 @@
       {
         "command": "authorTools.addBook",
         "title": "Availabooks: Add Book…"
+      },
+      {
+        "command": "authorTools.generateChapterAudio",
+        "title": "Availabooks: Generate Chapter Audio (edge-tts)…"
       },
       {
         "command": "authorTools.adminNewBook",
@@ -138,11 +150,11 @@
     "js-yaml": "^4.1.0",
     "node-diff3": "^3.2.1",
     "nspell": "^2.1.5",
-    "pagefind": "^1.5.2",
-    "quill": "^2.0.3"
+    "pagefind": "^1.5.2"
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "quill": "^2.0.3"
   },
   "allowScripts": {
     "esbuild@0.28.2": true

@@ -2,7 +2,7 @@ const vscode = require("vscode");
 const path = require("path");
 
 const { findRepoRoot } = require("./repo");
-const { buildExtensionVsix } = require("./build");
+const { buildExtensionVsix, extensionId } = require("./build");
 const { deploySystemFiles } = require("./systemDeploy");
 const { deployConversationsSite } = require("./conversationsDeploy");
 const { promoteDevToStable } = require("./systemFilesPromote");
@@ -77,8 +77,63 @@ function runWithProgress(title, task) {
  */
 async function installVsix(vsixPath, runLog) {
   runLog(`Installing ${vsixPath}`);
-  await vscode.commands.executeCommand("workbench.extensions.installExtension", vscode.Uri.file(vsixPath));
+  try {
+    await vscode.commands.executeCommand("workbench.extensions.installExtension", vscode.Uri.file(vsixPath));
+  } catch (error) {
+    const message = String(error.message || error);
+    if (!/restart|reload/i.test(message)) {
+      throw error;
+    }
+    runLog(`VS Code needs a reload before it can install this build: ${message}`);
+    runLog(`After reloading, run "Extensions: Install from VSIX…" on ${vsixPath}, or run the build again.`);
+    const RELOAD = "Reload Window";
+    vscode.window
+      .showWarningMessage(
+        `VS Code needs a reload before installing. Afterwards, install ${path.basename(vsixPath)} with "Extensions: Install from VSIX…" or rebuild.`,
+        RELOAD,
+      )
+      .then((choice) => {
+        if (choice === RELOAD) {
+          vscode.commands.executeCommand("workbench.action.reloadWindow");
+        }
+      });
+    return;
+  }
   runLog("Installed. Reload the window if the extension was already active.");
+}
+
+/**
+ * Uninstalls an extension by ID so the next install starts clean. Skips
+ * quietly when it isn't installed (e.g. the first build on a machine).
+ * @param {string} id - "publisher.name"
+ * @param {(text: string) => void} runLog
+ */
+async function uninstallExtension(id, runLog) {
+  runLog(`Uninstalling ${id}`);
+  try {
+    await vscode.commands.executeCommand("workbench.extensions.uninstallExtension", id);
+  } catch (error) {
+    if (!/not installed|not found/i.test(String(error.message || error))) {
+      throw error;
+    }
+    runLog(`${id} is not installed, skipping.`);
+  }
+}
+
+/**
+ * Installs a freshly built .vsix. Author and Blogger Tools are uninstalled
+ * first; Developer Tools is installed over itself, since uninstalling the
+ * running extension would cut off this flow.
+ * @param {string} repoRoot
+ * @param {'developer'|'author'|'blogger'} target
+ * @param {string} vsixPath
+ * @param {(text: string) => void} runLog
+ */
+async function reinstallBuiltExtension(repoRoot, target, vsixPath, runLog) {
+  if (target !== "developer") {
+    await uninstallExtension(extensionId(repoRoot, target), runLog);
+  }
+  await installVsix(vsixPath, runLog);
 }
 
 /**
@@ -89,7 +144,7 @@ async function runBuildCommand(target) {
   await withRepoRoot(async (repoRoot) => {
     await runWithProgress(`Building ${target} extension…`, async () => {
       const vsixPath = await buildExtensionVsix(repoRoot, target, log);
-      await installVsix(vsixPath, log);
+      await reinstallBuiltExtension(repoRoot, target, vsixPath, log);
     });
   });
 }
@@ -441,7 +496,7 @@ class DeveloperToolsController {
 
     this.runExclusive(`Building ${target} extension`, async () => {
       const vsixPath = await buildExtensionVsix(repoRoot, target, (text) => this.log(text));
-      await installVsix(vsixPath, (text) => this.log(text));
+      await reinstallBuiltExtension(repoRoot, target, vsixPath, (text) => this.log(text));
     });
   }
 

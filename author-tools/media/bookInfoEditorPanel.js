@@ -3,7 +3,7 @@ import { Icon } from "./icons.js";
 
 const vscode = acquireVsCodeApi();
 const {
-  button, details, div, h2, header, input, label, option, p, section, select, span, strong, summary, textarea,
+  a, button, details, div, h2, header, input, label, option, p, section, select, span, strong, summary, textarea,
 } = van.tags;
 
 const saveMessage = van.state("");
@@ -26,6 +26,17 @@ let versionEntries = [];
  * picker or turn a path into a URL the webview may load. */
 const heroImageName = van.state("");
 const heroImageUri = van.state("");
+
+/** config.json's audioEnabled and narration voices — van-reactive so the
+ * voice rows show and hide with the checkbox, and update when the extension
+ * answers "pickNarrationVoices" with "narrationVoicesPicked". */
+const audioEnabled = van.state(false);
+const headingVoice = van.state("");
+const bodyVoice = van.state("");
+
+// edge-tts speaking rates offered in the dropdown; a book's own other value
+// is kept and listed too.
+const NARRATION_RATES = ["-20%", "-10%", "+0%", "+10%", "+20%"];
 
 /**
  * Plain single-line text field, uncontrolled (initial value only) so typing
@@ -130,6 +141,84 @@ function HeroImageField() {
     p(
       { class: "field-hint" },
       "Fills the background of the book's table of contents, washed pale so the chapter list stays readable. A wide landscape image works best. Images from outside the book are copied into its images folder as hero.jpg (or .png/.webp). Click Save to keep the change.",
+    ),
+  );
+}
+
+/**
+ * An edge-tts voice name without its locale prefix and "Neural" suffix
+ * (en-US-AriaNeural → Aria), the way the voice picker labels it.
+ * @param {string} name
+ */
+function voiceLabel(name) {
+  return name.replace(/^[a-z]{2,3}-[A-Z]{2}-/, "").replace(/(Multilingual)?Neural$/, "");
+}
+
+/**
+ * The "Audio Narration" card: the audioEnabled switch, plus the book's two
+ * narration voices and speaking rate (config.json's "narration" block) used
+ * by Generate Chapter Audio.
+ */
+function AudioSection() {
+  const narration = formData.narration || {};
+  const rate = narration.rate || "+0%";
+  const rates = NARRATION_RATES.includes(rate) ? NARRATION_RATES : [...NARRATION_RATES, rate];
+  const voiceText = (voice) => (voice ? `${voiceLabel(voice)} (${voice})` : "Not chosen yet");
+
+  return section(
+    { class: "card" },
+    h2("Audio Narration"),
+    label(
+      { class: "inline" },
+      input({
+        type: "checkbox",
+        checked: audioEnabled.val,
+        onchange: (e) => { audioEnabled.val = e.target.checked; },
+      }),
+      "Enable audio narration",
+    ),
+    p(
+      { class: "field-hint" },
+      "Gives every narratable paragraph a stable audio id and adds the audio player to chapter pages. It takes effect the next time you stage or publish the book, and Generate Chapter Audio works only on a site staged or published with it on.",
+    ),
+    div(
+      { hidden: () => !audioEnabled.val },
+      div(
+        { class: "field" },
+        span({ class: "field-label" }, "Voices"),
+        p(() => `Headings, callouts and learning objectives: ${voiceText(headingVoice.val)}`),
+        p(() => `Body text: ${voiceText(bodyVoice.val)}`),
+        button(
+          {
+            type: "button",
+            class: "secondary",
+            onclick: () => vscode.postMessage({
+              type: "pickNarrationVoices",
+              current: { headingVoice: headingVoice.val, bodyVoice: bodyVoice.val },
+            }),
+          },
+          Icon("pencil"),
+          () => (headingVoice.val && bodyVoice.val ? "Change Voices…" : "Choose Voices…"),
+        ),
+        p(
+          { class: "field-hint" },
+          "The edge-tts voices every chapter is narrated with. Changing them doesn't re-voice clips you already made: choose \"Regenerate every paragraph\" in Generate Chapter Audio for that. Click Save to keep the change.",
+        ),
+        p(
+          { class: "field-hint" },
+          "Want to hear the voices before choosing? You can sample them at ",
+          // VS Code opens https links clicked in a webview in the browser.
+          a({ href: "https://edge-tts.com/" }, "edge-tts.com"),
+          ".",
+        ),
+      ),
+      selectField(
+        "Speaking Rate",
+        rate,
+        rates.map((value) => ({ value, text: value === "+0%" ? "Normal (+0%)" : value })),
+        (v) => { formData.narration = { ...(formData.narration || {}), rate: v }; },
+        { hint: "How much faster or slower than normal the voices speak." },
+      ),
     ),
   );
 }
@@ -413,6 +502,30 @@ function toPayload() {
     delete payload.heroImage;
   }
 
+  // Left off when off, the way books without audio have always looked on
+  // disk. The narration block is kept either way, so turning audio back on
+  // doesn't lose the chosen voices.
+  if (audioEnabled.val) {
+    payload.audioEnabled = true;
+  } else {
+    delete payload.audioEnabled;
+  }
+  const narration = { ...(formData.narration || {}) };
+  if (headingVoice.val) {
+    narration.headingVoice = headingVoice.val;
+  }
+  if (bodyVoice.val) {
+    narration.bodyVoice = bodyVoice.val;
+  }
+  if (narration.headingVoice || narration.bodyVoice) {
+    narration.rate = narration.rate || "+0%";
+  }
+  if (Object.keys(narration).length > 0) {
+    payload.narration = narration;
+  } else {
+    delete payload.narration;
+  }
+
   // The Pro Edition feature is retired — drop any leftover "pro" key on save
   // rather than leaving it editable nowhere but still lying around on disk.
   delete payload.pro;
@@ -464,6 +577,7 @@ function App() {
       textAreaField("Description", formData.description, (v) => { formData.description = v; }, { hint: "One or two sentences shown on this book's catalog card." }),
       HeroImageField(),
     ),
+    AudioSection(),
     section(
       { class: "card" },
       h2("Tools"),
@@ -508,7 +622,14 @@ window.addEventListener("message", (event) => {
       formData = message.data;
       heroImageName.val = formData.heroImage || "";
       heroImageUri.val = message.heroImageUri || "";
+      audioEnabled.val = Boolean(formData.audioEnabled);
+      headingVoice.val = (formData.narration && formData.narration.headingVoice) || "";
+      bodyVoice.val = (formData.narration && formData.narration.bodyVoice) || "";
       mountApp();
+      break;
+    case "narrationVoicesPicked":
+      headingVoice.val = message.headingVoice;
+      bodyVoice.val = message.bodyVoice;
       break;
     case "heroImagePicked":
       formData.heroImage = message.name;
