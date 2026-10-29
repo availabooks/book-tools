@@ -55,7 +55,9 @@ Click the **Availabooks Dev** icon in the activity bar to open the panel:
   Pages as it currently sits on disk (both `dev/` and `stable/` in one shot;
   wrangler only uploads files that actually changed).
 - **Build** — packages `author-tools/`, `developer-tools/`, or
-  `blogger-tools/` itself into a `.vsix` and installs it.
+  `blogger-tools/` itself into a `.vsix` and installs it. Author and Blogger
+  Tools are uninstalled first so the new build installs clean; if VS Code
+  asks for a reload, reload and install the `.vsix` (or rebuild).
 
 All three are also available from the Command Palette (**Availabooks:
 Promote System Files (dev to stable)**, **Availabooks: Deploy System Files

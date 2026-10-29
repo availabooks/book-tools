@@ -62,7 +62,8 @@ right:0;
 height:100vh;
 min-width:calc(20rem  * var(--font-zoom));
 max-width:50%;
-z-index:12;
+/* Above message()'s modal .msg-overlay (z-index 9998) */
+z-index:9999;
 background-color: transparent;
 pointer-events: none;
 padding: 1rem 1rem 0 0;
@@ -644,6 +645,50 @@ color:var(--text-muted);
 }
 .book-footer a{
 color:var(--accent);
+}
+.book-qr{
+margin:0 auto 1.5rem;
+font-size:calc(0.85rem  * var(--font-zoom));
+}
+.book-qr-code{
+width:140px;
+margin:0 auto .4rem;
+}
+.book-qr-code svg, .qr-box svg{
+display:block;
+width:100%;
+height:auto;
+}
+/* Already on a phone: no point showing a code to scan */
+@media (max-width: 700px), (pointer: coarse){
+.book-qr{
+display:none;
+}
+}
+.tool-row{
+cursor:pointer;
+margin-top:.5rem;
+}
+.tool-row:hover .tool{
+color:var(--accent);
+}
+.qr-box{
+max-width:260px;
+margin:0 auto;
+}
+.qr-caption, .qr-note{
+text-align:center;
+margin-top:.5rem;
+}
+.qr-note{
+color:#b45309;
+}
+.qr-url{
+text-align:center;
+margin-top:.5rem;
+font-size:12px;
+color:#666;
+word-break:break-all;
 }
 .tool {
 cursor:pointer;

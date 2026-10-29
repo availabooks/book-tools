@@ -1,4 +1,5 @@
 const path = require("path");
+const { ensurePagefindBinary } = require("./pagefindBinary");
 
 /**
  * Builds a Pagefind static-search index for one version's already-built site
@@ -26,6 +27,7 @@ const path = require("path");
  * @returns {Promise<number>} Number of pages indexed.
  */
 async function buildPagefindIndex(versionOutDir, log) {
+  await ensurePagefindBinary(log);
   const pagefind = await import("pagefind");
   try {
     const { index, errors: createErrors } = await pagefind.createIndex({});

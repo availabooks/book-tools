@@ -2,7 +2,7 @@
   "name": "availabooks-developer-tools",
   "displayName": "Availabooks Developer Tools",
   "description": "Deploy tools/system-files/ modules to Cloudflare Pages, promote dev to stable, and run/publish the app/ Worker",
-  "version": "0.0.1",
+  "version": "0.0.3",
   "publisher": "Availabookscom",
   "private": true,
   "engines": {

@@ -11,9 +11,9 @@ const { deployPreview, stagePreview } = require("./staticDeploy");
 const {
   PUBLIC_SITE_ORIGIN: NARRATION_SITE_ORIGIN,
   fetchSiteChapters,
-  listVoices,
   generateChapterAudio: runNarration,
 } = require("./narration");
+const { pickNarrationVoices } = require("./narrationVoices");
 const { buildStaticSite } = require("./staticSite");
 const {
   scaffoldBook,
@@ -23,6 +23,7 @@ const {
   AVAILABOOKS_ORG,
   resolveCloneUrl,
   repoFolderNameFor,
+  writeAgentInstructions,
 } = require("./bookScaffold");
 const { signedInGitHubUser, repoExists, createOrgRepo, inviteCollaborator, githubRepoFor } = require("./github");
 const authClient = require("./authClient");
@@ -448,6 +449,24 @@ async function openTocWithLiveServer(tocPath) {
 }
 
 /**
+ * Opens a book's AGENTS.md (its book-wide instructions for AI assistants)
+ * in a normal text editor, first writing the starter AGENTS.md/CLAUDE.md
+ * (bookScaffold.js's writeAgentInstructions) if the book predates them.
+ * @param {string} bookDir
+ * @param {object} config - Parsed config.json.
+ */
+async function openAgentInstructions(bookDir, config) {
+  const filePath = path.join(bookDir, "AGENTS.md");
+  try {
+    writeAgentInstructions(bookDir, config.title || path.basename(bookDir));
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
+    await vscode.window.showTextDocument(doc, { preview: false });
+  } catch (error) {
+    vscode.window.showErrorMessage(`Could not open ${filePath}: ${error.message || error}`);
+  }
+}
+
+/**
  * Resolves the book's app-catalog slug from config.json's appSlug, matching
  * staticDeploy.js's own validation so a clear error shows before any network
  * call rather than a confusing 404/403 from the API.
@@ -547,7 +566,22 @@ class AuthorToolsController {
     // GitHub login gh is signed in as, for the Admin Tools card: undefined
     // until first checked (when that card opens), "" when signed out.
     this.githubUser = undefined;
+    // Latest Generate Chapter Audio progress shown under its sidebar button
+    // (see setAudioProgress), and the source the sidebar's Cancel trips
+    // while a run is going.
+    this.audioProgress = null;
+    this.chapterAudioCancel = undefined;
     this.watchAiPrompts();
+  }
+
+  /**
+   * Shows Generate Chapter Audio's progress under its sidebar button, and
+   * remembers it so a sidebar that's re-opened mid-run catches up.
+   * @param {{ active: boolean, percent?: number, message: string, error?: boolean } | null} update
+   */
+  setAudioProgress(update) {
+    this.audioProgress = update;
+    this.broadcast({ type: "audioProgress", progress: update });
   }
 
   /**
@@ -577,6 +611,9 @@ class AuthorToolsController {
     this.webviewListeners.set(webview, subscription);
     this.pushState();
     this.syncActiveEditor();
+    if (this.audioProgress) {
+      webview.postMessage({ type: "audioProgress", progress: this.audioProgress });
+    }
   }
 
   /**
@@ -911,6 +948,9 @@ class AuthorToolsController {
       case "editBookInfo":
         this.handleEditBookInfo();
         break;
+      case "editAgentInstructions":
+        this.handleEditAgentInstructions();
+        break;
       case "openChapterFile":
         this.handleOpenChapterFile(message.fileName);
         break;
@@ -994,6 +1034,11 @@ class AuthorToolsController {
         break;
       case "generateChapterAudio":
         vscode.commands.executeCommand("authorTools.generateChapterAudio");
+        break;
+      case "cancelChapterAudio":
+        if (this.chapterAudioCancel) {
+          this.chapterAudioCancel.cancel();
+        }
         break;
       default:
         break;
@@ -1850,6 +1895,22 @@ class AuthorToolsController {
   }
 
   /**
+   * Resolves the active book, then opens its AGENTS.md (book-wide
+   * instructions for AI assistants) in a normal text editor.
+   */
+  async handleEditAgentInstructions() {
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
+      return;
+    }
+    const name = await ensureOwnDraftReady(ctx.bookDir, (text) => this.log(text));
+    if (name === null) {
+      return;
+    }
+    await openAgentInstructions(ctx.bookDir, ctx.config);
+  }
+
+  /**
    * Opens one of the active book's chapter markdown files for editing.
    * @param {string} fileName - Chapter file name, e.g. "01-welcome.md".
    */
@@ -2064,26 +2125,6 @@ function waitForRendered(webview, token) {
 }
 
 /**
- * Asks for one edge-tts voice via QuickPick — English voices only, labelled
- * by gender and locale.
- * @param {{ name: string, gender: string, locale: string }[]} voices
- * @param {string} title
- * @param {string} [current] - Shown first and marked as the current choice.
- * @param {string} [otherVoice] - The book's other voice, marked so the two are easy to keep distinct.
- */
-async function pickNarrationVoice(voices, title, current, otherVoice) {
-  const english = voices.filter((voice) => voice.locale.startsWith("en-"));
-  const items = english.map((voice) => ({
-    label: voice.name.replace(/^[a-z]{2,3}-[A-Z]{2}-/, "").replace(/(Multilingual)?Neural$/, ""),
-    description: `${voice.gender} · ${voice.locale}${voice.name === current ? " · current" : ""}${voice.name === otherVoice ? " · other voice" : ""}`,
-    voice: voice.name,
-  }));
-  items.sort((a, b) => (b.voice === current) - (a.voice === current) || a.description.localeCompare(b.description));
-  const choice = await vscode.window.showQuickPick(items, { title, matchOnDescription: true, ignoreFocusOut: true });
-  return choice ? choice.voice : undefined;
-}
-
-/**
  * Asks for the book's two narration voices and saves them to config.json's
  * "narration" block, so every chapter and co-author narrates alike.
  * Returns the updated narration settings, or undefined if cancelled.
@@ -2091,28 +2132,52 @@ async function pickNarrationVoice(voices, title, current, otherVoice) {
  * @param {{ headingVoice?: string, bodyVoice?: string, rate?: string }} current
  */
 async function chooseNarrationVoices(bookDir, current) {
-  const voices = await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: "Loading edge-tts voices…" },
-    () => listVoices(),
-  );
-  const headingVoice = await pickNarrationVoice(
-    voices, "Voice for headings, callouts and learning objectives", current.headingVoice,
-  );
-  if (!headingVoice) {
+  const picked = await pickNarrationVoices(current);
+  if (!picked) {
     return undefined;
   }
-  const bodyVoice = await pickNarrationVoice(voices, "Voice for body text", current.bodyVoice, headingVoice);
-  if (!bodyVoice) {
-    return undefined;
-  }
-
-  const narration = { headingVoice, bodyVoice, rate: current.rate || "+0%" };
+  const narration = { ...picked, rate: current.rate || "+0%" };
   const configPath = path.join(bookDir, "config.json");
   const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
   config.narration = narration;
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2), "utf8");
-  log(`Saved narration voices to config.json: headings ${headingVoice}, body ${bodyVoice}.`);
+  log(`Saved narration voices to config.json: headings ${narration.headingVoice}, body ${narration.bodyVoice}.`);
   return narration;
+}
+
+/**
+ * Turns on config.json's audioEnabled for a book that's missing it, then
+ * offers to restage — the flag only takes effect when the site is rebuilt,
+ * since that's when chapters get their audio ids and #audio-manifest.
+ * @param {string} bookDir
+ */
+async function offerToEnableAudio(bookDir) {
+  const ENABLE = "Enable Audio";
+  const choice = await vscode.window.showErrorMessage(
+    "This book doesn't have audio enabled. Enable it, then stage or publish the book again before generating audio.",
+    ENABLE,
+  );
+  if (choice !== ENABLE) {
+    return;
+  }
+  try {
+    const configPath = path.join(bookDir, "config.json");
+    const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    config.audioEnabled = true;
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), "utf8");
+    log("Set \"audioEnabled\": true in config.json.");
+  } catch (error) {
+    vscode.window.showErrorMessage(`Could not update config.json: ${error.message || error}`);
+    return;
+  }
+  const STAGE = "Stage Preview Online";
+  const next = await vscode.window.showInformationMessage(
+    "Audio is enabled. Stage the preview (or publish) again so its pages get audio ids, then run Generate Chapter Audio.",
+    STAGE,
+  );
+  if (next === STAGE) {
+    vscode.commands.executeCommand("authorTools.stagePreviewOnline");
+  }
 }
 
 /**
@@ -2167,12 +2232,11 @@ async function pickNarrationSite(bookDir, config, siteSlug) {
  * staged manuscript are used as-is once it's published.
  * @param {string} bookDir
  * @param {object} config - Parsed config.json.
+ * @param {AuthorToolsController} controller - Shows progress in the sidebar.
  */
-async function generateChapterAudio(bookDir, config) {
+async function generateChapterAudio(bookDir, config, controller) {
   if (!config.audioEnabled) {
-    vscode.window.showErrorMessage(
-      "This book doesn't have audio enabled. Set \"audioEnabled\": true in config.json, then publish or stage it before generating audio.",
-    );
+    await offerToEnableAudio(bookDir);
     return;
   }
   let siteSlug;
@@ -2254,9 +2318,29 @@ async function generateChapterAudio(bookDir, config) {
 
   const scope = selected.length === 1 ? selected[0].label : "all chapters";
   sharedOutput.show();
+  // Mirrors the notification's progress under the sidebar's Generate Chapter
+  // Audio button, whose Cancel stops the run just like the notification's.
+  const sidebarCancel = new vscode.CancellationTokenSource();
+  controller.chapterAudioCancel = sidebarCancel;
+  let percent = 0;
+  controller.setAudioProgress({ active: true, percent, message: `Narrating ${scope}: starting…` });
   await vscode.window.withProgress(
     { location: vscode.ProgressLocation.Notification, title: `Narrating ${scope}`, cancellable: true },
-    async (progress, token) => {
+    async (notificationProgress, notificationToken) => {
+      const token = {
+        get isCancellationRequested() {
+          return notificationToken.isCancellationRequested || sidebarCancel.token.isCancellationRequested;
+        },
+      };
+      let lastMessage = "starting…";
+      const progress = {
+        report(value) {
+          notificationProgress.report(value);
+          percent = Math.min(100, percent + (value.increment || 0));
+          lastMessage = value.message || lastMessage;
+          controller.setAudioProgress({ active: true, percent, message: `Narrating ${scope}: ${lastMessage}` });
+        },
+      };
       try {
         log(`$ generate audio for ${scope} of ${baseUrl} (${modeChoice.mode === "all" ? "every paragraph" : "missing clips only"})`);
         log(`Voices — headings/callouts: ${narration.headingVoice}; body: ${narration.bodyVoice}; rate ${narration.rate || "+0%"}.`);
@@ -2275,9 +2359,37 @@ async function generateChapterAudio(bookDir, config) {
           progress,
           token,
         );
+        if (!summary.cancelled && summary.noAudioIds.length === selected.length) {
+          // Every page predates audioEnabled, so there was nothing to narrate.
+          const where = isPublished ? "The published site" : "This staged preview";
+          const action = isPublished ? "Publish Manuscript to Web" : "Stage Preview Online";
+          const message = `${where} was built before audio was enabled, so its chapters have no audio ids. ${action} again, then rerun Generate Chapter Audio.`;
+          log(`\n${message}`);
+          controller.setAudioProgress({ active: false, message, error: true });
+          vscode.window.showErrorMessage(message, action).then((choice) => {
+            if (choice !== action) {
+              return;
+            }
+            if (isPublished) {
+              controller.handlePublishManuscript();
+            } else {
+              vscode.commands.executeCommand("authorTools.stagePreviewOnline");
+            }
+          });
+          return;
+        }
         const failedNote = summary.failed.length ? `, ${summary.failed.length} failed (${summary.failed.join(", ")})` : "";
-        const result = `${summary.cancelled ? "Cancelled: " : ""}${summary.generated} clips generated, ${summary.skipped} skipped${failedNote}.`;
+        const noIdsNote = summary.noAudioIds.length
+          ? `; ${summary.noAudioIds.join(", ")} had no audio ids (publish or stage again)`
+          : "";
+        const result = `${summary.cancelled ? "Cancelled: " : ""}${summary.generated} clips generated, ${summary.skipped} skipped${failedNote}${noIdsNote}.`;
         log(`\n${result}`);
+        controller.setAudioProgress({
+          active: false,
+          percent: summary.cancelled ? percent : 100,
+          message: `Narration: ${result}`,
+          error: summary.failed.length > 0,
+        });
         if (summary.generated > 0) {
           log("Clips are served with long-lived caching, so a re-recorded clip may need a hard refresh to be heard.");
         }
@@ -2290,12 +2402,15 @@ async function generateChapterAudio(bookDir, config) {
         });
       } catch (error) {
         log(`\nError: ${error.message || error}`);
+        controller.setAudioProgress({ active: false, message: String(error.message || error), error: true });
         vscode.window.showErrorMessage(String(error.message || error));
       } finally {
         log(`Done. Tool ended execution at ${new Date().toLocaleString()}.`);
       }
     },
   );
+  controller.chapterAudioCancel = undefined;
+  sidebarCancel.dispose();
 }
 
 /**
@@ -2432,6 +2547,16 @@ function activate(context) {
       }),
     ),
 
+    vscode.commands.registerCommand("authorTools.editAgentInstructions", () =>
+      withBookAndConfig(async (bookDir, config) => {
+        const name = await ensureOwnDraftReady(bookDir, (text) => sharedOutput.log(text));
+        if (name === null) {
+          return;
+        }
+        await openAgentInstructions(bookDir, config);
+      }),
+    ),
+
     vscode.commands.registerCommand("authorTools.openTocWithLiveServer", () =>
       withBookAndConfig(async (bookDir, config) => {
         const target = await pickPreviewTarget(bookDir, log);
@@ -2491,7 +2616,7 @@ function activate(context) {
     ),
 
     vscode.commands.registerCommand("authorTools.generateChapterAudio", () =>
-      withBookAndConfig((bookDir, config) => generateChapterAudio(bookDir, config)),
+      withBookAndConfig((bookDir, config) => generateChapterAudio(bookDir, config, controller)),
     ),
   );
 }

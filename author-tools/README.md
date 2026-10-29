@@ -80,8 +80,21 @@ already exists and is just new to your machine — pick it up with no
 prompts, and start editing.
 
 From then on, the book behaves like any other — use **Edit Book Info** to
-add co-authors/details, and **Manage Book Access** to add co-authors'
+add co-authors/details, **AI Instructions** (under Edit → Book) to view and
+edit the book's `AGENTS.md`, and **Manage Book Access** to add co-authors'
 publish access.
+
+### Audio narration
+
+Audio is off until you turn it on for a book. In **Edit Book Info**, the
+**Audio Narration** card has an **Enable audio narration** checkbox (config.json's
+`audioEnabled`), the two edge-tts voices (one for headings, callouts and
+learning objectives, one for body text), and the speaking rate. Click **Save**.
+
+Turning audio on takes effect the next time you stage or publish, because that's
+when each paragraph gets its audio id. So stage or publish once more, then run
+**Generate Chapter Audio**. If you run it on a book without audio, the error has
+an **Enable Audio** button that turns it on and offers to restage.
 
 ### The wizard
 

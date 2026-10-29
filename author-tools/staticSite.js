@@ -126,8 +126,9 @@ async function loadTemplateHtml(bookDir, systemVersion, systemFilesBase, log) {
  * shared availabooks-system Pages project. Written once at the deployed
  * root, since a versioned book's outDir/<versionName>/ subfolders are all
  * part of the same Cloudflare Pages deployment (see buildStaticSite).
- * With audio enabled, /audio/* is proxied to `app` the same way, so a staged
- * *.pages.dev preview can play its narration (on availabooks.com the router
+ * With audio enabled, /audio/* is listed too, but Pages ignores 200 rewrites
+ * to another origin and serves its HTML fallback instead, so audio-player.js
+ * loads clips straight from `app` off availabooks.com (where the router
  * proxies /audio/* itself, so requests never get here).
  * @param {string} outDir - Absolute path to the site being built.
  * @param {string} systemVersion - "dev" or "stable", see systemVersionFor.

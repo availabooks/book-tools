@@ -21,7 +21,10 @@ const APP_ORIGIN = "https://app.availabooks.com";
 const MANIFEST_PATTERN_ID = "audio-manifest";
 const AUDIO_SRC_PATTERN = /^\/audio\/([^/]+)\/[^/]+\.mp3$/;
 
-const RETRY_DELAY_MS = 3000;
+// Waits before each retry of a failed clip. The free edge-tts endpoint
+// intermittently answers with no audio (NoAudioReceived) or drops the
+// connection, and usually recovers within seconds.
+const RETRY_DELAYS_MS = [3000, 10000];
 
 // ---------------------------------------------------------------------------
 // Narration text — a cheerio port of tools/narration-extension/content/
@@ -315,8 +318,19 @@ async function listVoices() {
 }
 
 /**
- * Voices `text` to an MP3 at outFile, retrying once after a short pause —
- * the free endpoint occasionally drops a connection or throttles.
+ * The last non-empty line of an edge-tts error — its exception, e.g.
+ * "edge_tts.exceptions.NoAudioReceived: No audio was received…" — rather
+ * than the whole Python traceback.
+ * @param {Error} error
+ */
+function edgeTtsErrorSummary(error) {
+  const lines = String(error.message || error).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  return (lines[lines.length - 1] || "unknown error").replace(/\)$/, "");
+}
+
+/**
+ * Voices `text` to an MP3 at outFile, retrying after each RETRY_DELAYS_MS
+ * pause — the free endpoint occasionally drops a connection or throttles.
  * @param {string} text
  * @param {{ voice: string, rate: string }} options
  * @param {string} outFile
@@ -327,12 +341,18 @@ async function synthesize(text, { voice, rate }, outFile, log) {
   fs.writeFileSync(textFile, text, "utf8");
   const args = ["--file", textFile, "--voice", voice, `--rate=${rate}`, "--write-media", outFile];
   try {
-    try {
-      await runEdgeTts(args);
-    } catch (error) {
-      log(`  edge-tts failed (${error.message}); retrying once…`);
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-      await runEdgeTts(args);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await runEdgeTts(args);
+        break;
+      } catch (error) {
+        if (attempt >= RETRY_DELAYS_MS.length) {
+          throw new Error(`edge-tts failed ${attempt + 1} times: ${edgeTtsErrorSummary(error)}`);
+        }
+        const delay = RETRY_DELAYS_MS[attempt];
+        log(`  edge-tts failed (${edgeTtsErrorSummary(error)}); retrying in ${delay / 1000}s…`);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
     }
   } finally {
     fs.rmSync(textFile, { force: true });
@@ -362,12 +382,14 @@ async function synthesize(text, { voice, rate }, outFile, log) {
  * @param {(text: string) => void} log
  * @param {{ report: (value: { message?: string, increment?: number }) => void }} progress
  * @param {{ isCancellationRequested: boolean }} token
- * @returns {Promise<{ generated: number, skipped: number, failed: string[], cancelled: boolean }>}
+ * @returns {Promise<{ generated: number, skipped: number, failed: string[], noAudioIds: string[], cancelled: boolean }>}
+ *   noAudioIds lists the labels of chapters whose deployed page had no
+ *   #audio-manifest (built before audioEnabled was turned on).
  */
 async function generateChapterAudio({ baseUrl, chapters, mode, voices, rate }, log, progress, token) {
   await resolveEdgeTts();
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "availabooks-narration-"));
-  const summary = { generated: 0, skipped: 0, failed: [], cancelled: false };
+  const summary = { generated: 0, skipped: 0, failed: [], noAudioIds: [], cancelled: false };
   const chapterShare = 100 / chapters.length;
 
   try {
@@ -377,9 +399,11 @@ async function generateChapterAudio({ baseUrl, chapters, mode, voices, rate }, l
         break;
       }
       log(`\n${chapter.label}: ${chapter.title}`);
+      progress.report({ message: `${chapter.label} · loading page` });
       const { audioSlug, items } = await fetchChapterItems(baseUrl, chapter.href);
       if (!audioSlug || items.length === 0) {
         log("  No audio manifest on this page — is audioEnabled on, and was the site published/staged since?");
+        summary.noAudioIds.push(chapter.label);
         progress.report({ increment: chapterShare });
         continue;
       }
