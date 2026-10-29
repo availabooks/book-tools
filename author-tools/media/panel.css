@@ -528,3 +528,20 @@ button {
   margin-top: 0.1rem;
   color: var(--vscode-charts-orange, #f59e0b);
 }
+
+/* Admin Tools: the selected book's GitHub actions, stacked like .task-body
+   but without its padding (it already sits inside one). */
+.admin-repo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.admin-repo > button {
+  width: 100%;
+  margin: 0;
+}
+
+.admin-repo > p {
+  margin: 0;
+}

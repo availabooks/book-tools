@@ -6,6 +6,7 @@ const APP_BASE_URL = "https://app.availabooks.com";
 const SESSION_SECRET_KEY = "availabooks.session";
 const SESSION_EMAIL_KEY = "availabooks.sessionEmail";
 const SESSION_NAME_KEY = "availabooks.sessionName";
+const SESSION_SUPERUSER_KEY = "availabooks.sessionSuperuser";
 const REQUEST_TIMEOUT_MS = 30000;
 
 // `app`'s completeSignIn (app/src/auth/complete.ts) writes the sealed
@@ -167,6 +168,16 @@ function signedInName() {
 }
 
 /**
+ * Whether the signed-in user has the app's "superuser" permission, as last
+ * reported by `GET /api/auth/me` (see getProfile). Only decides whether the
+ * sidebar shows its Admin Tools card — every admin action is still
+ * authorized where it actually happens (GitHub, or the app API).
+ */
+function isSuperuser() {
+  return Boolean(signedInEmail() && extensionContext.globalState.get(SESSION_SUPERUSER_KEY));
+}
+
+/**
  * Prompts email + emailed one-time code via VS Code's native input boxes and
  * exchanges them for a sealed WorkOS session (Magic Auth: two JSON POSTs, no
  * browser redirect needed — see app/src/routes/api/auth.ts). Stores the
@@ -240,6 +251,7 @@ async function signOut() {
   await clearStoredSession();
   await extensionContext.globalState.update(SESSION_EMAIL_KEY, undefined);
   await extensionContext.globalState.update(SESSION_NAME_KEY, undefined);
+  await extensionContext.globalState.update(SESSION_SUPERUSER_KEY, undefined);
 }
 
 /**
@@ -293,6 +305,19 @@ async function apiRequest(path, options = {}, log) {
 }
 
 /**
+ * Caches the parts of a `GET /api/auth/me` user that this extension keeps
+ * around — { firstName, lastName } and the superuser flag — and returns the
+ * name.
+ * @param {{ firstName?: string, lastName?: string, superuser?: boolean }} user
+ */
+async function cacheProfile(user) {
+  const name = { firstName: user.firstName || null, lastName: user.lastName || null };
+  await extensionContext.globalState.update(SESSION_NAME_KEY, name);
+  await extensionContext.globalState.update(SESSION_SUPERUSER_KEY, Boolean(user.superuser));
+  return name;
+}
+
+/**
  * Fetches the signed-in user's WorkOS profile (`GET /api/auth/me`, mounted
  * in app/src/routes/api/app.ts) and caches { firstName, lastName } in
  * globalState so branch/folder naming (see git.js) doesn't need a network
@@ -304,9 +329,35 @@ async function getProfile(log) {
   if (!result.user) {
     return null;
   }
-  const name = { firstName: result.user.firstName || null, lastName: result.user.lastName || null };
-  await extensionContext.globalState.update(SESSION_NAME_KEY, name);
-  return name;
+  return cacheProfile(result.user);
+}
+
+/**
+ * Re-reads `GET /api/auth/me` for an already-stored session, without ever
+ * prompting — unlike getProfile, an expired session or network failure is
+ * silently ignored instead of starting sign-in. Run at startup so the
+ * superuser flag stays current (e.g. for sessions from before the server
+ * reported it). Resolves true when the cached profile was updated.
+ */
+async function refreshProfileQuietly() {
+  const session = await getStoredSession();
+  if (!session) {
+    return false;
+  }
+  try {
+    const result = await requestJson("/api/auth/me", { cookiePair: session });
+    const rotated = findSessionCookie(result.setCookie);
+    if (rotated) {
+      await storeSession(rotated);
+    }
+    if (result.status < 200 || result.status >= 300 || !result.json.user) {
+      return false;
+    }
+    await cacheProfile(result.json.user);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -393,7 +444,9 @@ module.exports = {
   signOut,
   signedInEmail,
   signedInName,
+  isSuperuser,
   getProfile,
+  refreshProfileQuietly,
   requestPublishToken,
   updateBookCatalog,
   getBookAccess,

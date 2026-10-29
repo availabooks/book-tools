@@ -16,6 +16,14 @@ const AVAILABOOKS_ORG = "availabooks";
 
 const PLACEHOLDER_CHAPTER = "# Chapter 1\n\nStart writing here.\n";
 
+// The one placeholder chapter an admin's "New Availabook" stub starts with.
+// The static site pairs config.json's chapters with chapters/*.md in sorted
+// order (see book.js's listChapters), so "01-" keeps it first, and the
+// build adds the "Chapter 1: Coming Soon" heading itself.
+const STUB_CHAPTER = { id: "coming-soon", title: "Coming Soon", filename: "1.html" };
+const STUB_CHAPTER_FILE = "01-coming-soon.md";
+const STUB_CHAPTER_BODY = "Coming soon.\n";
+
 /**
  * Resolves a clone URL from what "Add Book" was given: a full URL or
  * git@ SSH remote used verbatim, an "owner/repo" pair assumed to be on
@@ -79,9 +87,65 @@ function scaffoldBook(bookDir, { title, slug, authorName }) {
   fs.writeFileSync(path.join(chaptersDir, "1.md"), PLACEHOLDER_CHAPTER, "utf8");
 }
 
+/**
+ * A suggested slug for a title: lowercase, runs of anything but letters and
+ * digits collapsed to one hyphen, trimmed to SLUG_PATTERN's 63 characters.
+ * @param {string} title
+ */
+function slugFromTitle(title) {
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 63)
+    .replace(/-+$/, "");
+}
+
+/**
+ * Writes an admin's "New Availabook" stub — config.json plus one chapter
+ * that just says "Coming soon." — into bookDir (created if needed). Throws
+ * rather than overwrite an existing config.json.
+ *
+ * Unlike scaffoldBook, this declares a "default" version listing the
+ * chapter (the same shape martin/ and lowth/ use), so the stub publishes
+ * as "Chapter 1: Coming Soon" rather than a bare filename.
+ * @param {string} bookDir - Absolute path to the book folder.
+ * @param {{ title: string, slug: string, authors: string[] }} options
+ */
+function writeBookStub(bookDir, { title, slug, authors }) {
+  if (!SLUG_PATTERN.test(slug)) {
+    throw new Error(
+      `Invalid book slug '${slug}' — use only lowercase letters, digits, and hyphens (not leading/trailing).`,
+    );
+  }
+  const configPath = path.join(bookDir, "config.json");
+  if (fs.existsSync(configPath)) {
+    throw new Error(`${configPath} already exists — this folder is already a book.`);
+  }
+
+  const config = {
+    title,
+    authors,
+    appSlug: slug,
+    pagesProjectName: `book-${slug}`,
+    cloudflareAccountId: DEFAULT_CLOUDFLARE_ACCOUNT_ID,
+    versions: {
+      default: {
+        chapters: [STUB_CHAPTER],
+      },
+    },
+  };
+  fs.mkdirSync(path.join(bookDir, "chapters"), { recursive: true });
+  fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n", "utf8");
+  fs.writeFileSync(path.join(bookDir, "chapters", STUB_CHAPTER_FILE), STUB_CHAPTER_BODY, "utf8");
+}
+
 module.exports = {
   SLUG_PATTERN,
+  AVAILABOOKS_ORG,
   scaffoldBook,
+  slugFromTitle,
+  writeBookStub,
   resolveCloneUrl,
   repoFolderNameFor,
 };

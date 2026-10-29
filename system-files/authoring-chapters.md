@@ -148,6 +148,66 @@ Optional extra instructions for the assistant, such as what its character knows.
 The results come from the reader's own assistant, so they are practice feedback, not
 a grade. Readers can edit or invent them.
 
+## Interview practice
+
+An `.interview` div sets up an interview that the reader *conducts*: their own AI assistant
+plays the person being interviewed (a client, a witness, a historical figure), the way
+[epic.availabooks.com](https://epic.availabooks.com) practice scenes work. Add
+`_$_import: interview` to the chapter's front matter. The reader copies the prompt, runs the
+interview in their assistant (typed or by voice), types `(OOC) Debrief`, and pastes the
+debrief card back. The block shows a score per criterion plus what they did well, what to
+work on, the facts they never drew out, claims to check, and questions to be ready for, and
+keeps past attempts in synced storage. Like `.conversation`, it makes no server or AI calls.
+The Business Law book's chapter 6 (*Lucy v. Zehmer* napkin deal) is a full example.
+
+```markdown
+::: {.interview #napkin-deal interviewee="Dale Pruitt, a small-business owner" learner-role="A business student interning at a law office" place="A law office conference room" date="October 28, 2026"}
+
+::: situation
+What is going on when the interview starts, in the third person. Shown and sent to the AI.
+:::
+
+::: interviewee
+You are Dale Pruitt… Who the AI plays: history, views, worries, how they talk.
+:::
+
+::: reveal
+- A fact the interviewee shares only when the reader asks about it.
+:::
+
+::: record
+The case or source material. It overrides the assistant's own memory of it.
+:::
+
+::: prepare
+Study notes for the reader: how to run the interview, what to watch out for.
+:::
+
+::: evaluate
+- **Fact-gathering**: what to look for.
+:::
+
+::: debrief
+What the debrief should pay most attention to.
+:::
+
+:::
+```
+
+- The `#id` is required and must be unique in the book. Saved debriefs are keyed by it.
+- What the reader sees: the attributes, `situation`, `prepare`, and the `evaluate`
+  criteria. `prepare` never goes into the prompt.
+- `interviewee`, `reveal`, `record`, and `debrief` go only into the prompt, and `css.css`
+  hides them until the script runs, so readers don't glimpse what the interviewee is
+  holding back. (A reader who opens *See the prompt* can still read them.) Write
+  `interviewee` to the assistant ("You are…").
+- `reveal` is what makes it an interview: the assistant gives each fact only to a
+  question aimed at it, and the debrief lists any the reader never drew out.
+- Every part is optional. Without `evaluate`, the debrief scores Questioning, Listening,
+  Explaining, Accuracy, and Closing.
+- Don't put `#` headings inside the block: they would land in the chapter's table of
+  contents. Use bold leads instead.
+
 ## Cross-chapter references
 
 ```markdown

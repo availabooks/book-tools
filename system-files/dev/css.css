@@ -595,7 +595,9 @@ with the text. */
 position:fixed;
 inset:0;
 z-index:-1;
-background:var(--book-hero) center / cover no-repeat;
+background-position:center;
+background-size:cover;
+background-repeat:no-repeat;
 }
 .book-hero::after{
 content:"";
@@ -632,6 +634,16 @@ text-align:left;
 padding-left: 1rem;
 text-indent: -1rem;
 margin-bottom: 0.55rem;
+}
+.book-footer{
+text-align: center;
+margin: 3rem 0 2rem;
+font-size:calc(0.95rem  * var(--font-zoom));
+line-height:1.6;
+color:var(--text-muted);
+}
+.book-footer a{
+color:var(--accent);
 }
 .tool {
 cursor:pointer;
@@ -716,6 +728,11 @@ background:transparent;
 div.index-boxnbt{
 background:var(--surface);
 padding-bottom:2rem;
+}
+/* The z-index:-1 .book-hero paints beneath this box's opaque surface, so let
+it show through on TOC pages that have one. */
+div.index-boxnbt:has(.book-hero){
+background:transparent;
 }
 .assessment-toolbar{
 display:flex;
@@ -888,6 +905,12 @@ div.learning p:first-child{
 /* the caption sits just below the box, so pull the box's bottom margin in */
 .ai-conversation blockquote:has(+ div.ai-source){
   margin-bottom:.35rem;
+}
+
+/* interview.js: parts only the AI should see stay hidden until the script
+   rebuilds the block, so readers never glimpse what the interviewee holds back */
+div.interview:not([data-interview-mounted]) > div:is(.interviewee, .reveal, .record, .debrief, .evaluate){
+  display:none;
 }
 
 div.ai-prompt{

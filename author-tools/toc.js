@@ -15,10 +15,12 @@ function buildTocHtml(bookInfo, chapters, log) {
   // Optional full-page background behind the TOC — config.json's heroImage
   // names a file in the book's images/ folder (copied next to index.html by
   // staticSite.js's copyImages). css.css's .book-hero pins it behind the page
-  // and washes it pale so the chapter list stays readable.
+  // and washes it pale so the chapter list stays readable. The url() must be
+  // set as background-image right here: a relative url() passed through a
+  // custom property resolves against css.css's origin, not this page.
   if (bookInfo.heroImage) {
     lines.push(
-      `<div class="book-hero" style="--book-hero: url('images/${encodeURIComponent(bookInfo.heroImage)}')" aria-hidden="true"></div>`,
+      `<div class="book-hero" style="background-image: url('images/${encodeURIComponent(bookInfo.heroImage)}')" aria-hidden="true"></div>`,
     );
   }
   lines.push(

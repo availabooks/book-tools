@@ -34,6 +34,12 @@ const TASKS = [
     label: "AI Prompts",
     hint: "Copy a ready-made prompt to paste into an AI coding session for this book",
   },
+  {
+    id: "adminTools",
+    label: "Admin Tools",
+    hint: "Superusers only: create a new Availabook on GitHub, or give an author GitHub access",
+    icon: "book-cog",
+  },
 ];
 
 const error = van.state("");
@@ -51,6 +57,12 @@ const versions = van.state(/** @type {string[]} */ ([]));
 const gitBacked = van.state(false);
 const info = van.state("");
 const signedInEmail = van.state(/** @type {string | null} */ (null));
+// Admin Tools: shown only when /api/auth/me says the signed-in user is a
+// superuser. githubUser is undefined until checked (on opening the card),
+// "" when gh is signed out; bookRepo is the selected book's "owner/repo".
+const superuser = van.state(false);
+const githubUser = van.state(/** @type {string | undefined} */ (undefined));
+const bookRepo = van.state(/** @type {string | undefined} */ (undefined));
 const running = van.state(false);
 const expandedTasks = van.state(new Set());
 const expandedEditSections = van.state(new Set());
@@ -92,6 +104,9 @@ function toggleTask(taskId) {
     }
     if (taskId === "manageBookAccess") {
       vscode.postMessage({ type: "refreshBookAccess" });
+    }
+    if (taskId === "adminTools") {
+      vscode.postMessage({ type: "refreshGitHubStatus" });
     }
   }
   expandedTasks.val = next;
@@ -160,6 +175,9 @@ function applyState(state) {
   gitBacked.val = Boolean(state.gitBacked);
   info.val = state.info || "";
   signedInEmail.val = state.signedInEmail || null;
+  superuser.val = Boolean(state.superuser);
+  githubUser.val = state.githubUser;
+  bookRepo.val = state.bookRepo;
   if (typeof state.running === "boolean") {
     running.val = state.running;
   }
@@ -272,7 +290,7 @@ function BookSelect() {
  * Shared collapsible <details> shell for every non-launcher task: a plain
  * chevron + bold label summary row (the hint becomes its hover tooltip
  * rather than a visible subtitle) plus an arbitrary body.
- * @param {{ id: string, label: string, hint: string }} task
+ * @param {{ id: string, label: string, hint: string, icon?: string }} task
  * @param {*} body - A van.tags child (a node, or a reactive `() => node` function).
  */
 function TaskDetails(task, body) {
@@ -291,6 +309,7 @@ function TaskDetails(task, body) {
         },
       },
       Icon("chevron-right", "task-chevron"),
+      task.icon ? Icon(task.icon) : null,
       strong(task.label),
     ),
     body,
@@ -871,8 +890,76 @@ function ManageAccessBody() {
 }
 
 /**
+ * GitHub sign-in line for the Admin Tools card: which account gh uses, or a
+ * warning when it's signed out (every admin action needs it).
+ */
+function GitHubStatus() {
+  return () => {
+    if (githubUser.val === undefined) {
+      return p({ class: "choice-hint" }, "Checking GitHub sign-in…");
+    }
+    if (!githubUser.val) {
+      return p({ class: "choice-hint" }, Icon("alert-triangle"), " The GitHub CLI isn't signed in — run gh auth login in a terminal.");
+    }
+    return p({ class: "choice-hint" }, "GitHub: signed in as ", strong(githubUser.val));
+  };
+}
+
+/**
+ * The "Admin Tools" task's body (superusers only): New Availabook, then
+ * GitHub actions for the selected book — invite an author by GitHub
+ * username, or open the repo.
+ */
+function AdminToolsBody() {
+  const usernameInput = input({ type: "text", placeholder: "GitHub username" });
+
+  function submitInvite() {
+    const username = usernameInput.value.trim();
+    if (!username) {
+      return;
+    }
+    vscode.postMessage({ type: "adminInviteGitHub", username });
+    usernameInput.value = "";
+  }
+
+  return div(
+    { class: "task-body" },
+    GitHubStatus(),
+    button(
+      {
+        type: "button",
+        disabled: () => running.val || !githubUser.val,
+        onclick: () => vscode.postMessage({ type: "adminNewBook" }),
+      },
+      Icon("plus"),
+      "New Availabook…",
+    ),
+    p(
+      { class: "choice-hint" },
+      "Creates github.com/availabooks/<slug> and pushes a stub — the title plus a Chapter 1 that says \"Coming soon.\"",
+    ),
+    () => (bookRepo.val
+      ? div(
+        { class: "admin-repo" },
+        p({ class: "choice-hint" }, "This book on GitHub: ", strong(bookRepo.val)),
+        div(
+          { class: "add-owner-row" },
+          usernameInput,
+          button(
+            { type: "button", disabled: () => running.val || !githubUser.val, onclick: submitInvite },
+            Icon("user-plus"),
+            "Invite to Repo",
+          ),
+        ),
+        ghostButton("Open on GitHub", () => vscode.postMessage({ type: "adminOpenOnGitHub" }), { icon: "external-link" }),
+      )
+      : p({ class: "choice-hint" }, "The selected book isn't a clone of a GitHub repo.")),
+  );
+}
+
+/**
  * Full task list: every task expands in place. "Version Control" self-hides
- * for a book with no git repo.
+ * for a book with no git repo, and "Admin Tools" for anyone but a superuser.
  */
 function TaskList() {
   return div(
@@ -889,6 +976,9 @@ function TaskList() {
       }
       if (task.id === "aiPrompts") {
         return TaskDetails(task, AiPromptsBody());
+      }
+      if (task.id === "adminTools") {
+        return () => (superuser.val ? TaskDetails(task, AdminToolsBody()) : div({ hidden: true }));
       }
       return TaskDetails(task, ManageAccessBody());
     }),

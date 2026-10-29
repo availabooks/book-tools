@@ -153,7 +153,42 @@ const ICONS = {
     s.polyline({ points: "17 8 12 3 7 8" }),
     s.line({ x1: "12", x2: "12", y1: "3", y2: "15" }),
   ],
+  "external-link": () => [
+    s.path({ d: "M15 3h6v6" }),
+    s.path({ d: "M10 14 21 3" }),
+    s.path({ d: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" }),
+  ],
+  "user-plus": () => [
+    s.path({ d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" }),
+    s.circle({ cx: "9", cy: "7", r: "4" }),
+    s.line({ x1: "19", x2: "19", y1: "8", y2: "14" }),
+    s.line({ x1: "22", x2: "16", y1: "11", y2: "11" }),
+  ],
+  // The Admin Tools mark: book-open with a gear knocked out of its lower
+  // right corner. The mask id must be unique per rendered copy.
+  "book-cog": () => {
+    bookCogMasks += 1;
+    const maskId = `book-cog-mask-${bookCogMasks}`;
+    return [
+      s.defs(
+        s.mask(
+          { id: maskId },
+          s.rect({ width: "24", height: "24", fill: "white", stroke: "none" }),
+          s.circle({ cx: "18", cy: "17.5", r: "6.1", fill: "black", stroke: "none" }),
+        ),
+      ),
+      s.g(
+        { mask: `url(#${maskId})` },
+        s.path({ d: "M12 7v14" }),
+        s.path({ d: "M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" }),
+      ),
+      s.circle({ cx: "18", cy: "17.5", r: "2.6" }),
+      s.path({ d: "M20.9 17.5h1.3M18 20.4v1.3M15.1 17.5h-1.3M18 14.6v-1.3M20.05 19.55l.92.92M15.95 19.55l-.92.92M15.95 15.45l-.92-.92M20.05 15.45l.92-.92" }),
+    ];
+  },
 };
+
+let bookCogMasks = 0;
 
 /**
  * Lucide-style stroke icon. Creates fresh SVG nodes on each call.

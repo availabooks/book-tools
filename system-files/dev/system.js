@@ -2051,6 +2051,21 @@ async function syncBookActivityForActiveCourse() {
     scheduleBookActivitySave()
 }
 
+/**
+ * Adds the "free book from Availabooks" footer to a table-of-contents page
+ * (any page with .book-toc, including a version chooser). Done here rather
+ * than in toc.js so every already-published book gets it without a rebuild.
+ */
+function addBookFooter() {
+    const toc = document.querySelector('.book-toc')
+    if (!toc || document.querySelector('.book-footer')) { return }
+    const footer = document.createElement('footer')
+    footer.className = 'book-footer'
+    footer.innerHTML = `This is a free book from Availabooks. All books at Availabooks are free.<br>Learn more at <a href="https://availabooks.com/">Availabooks.com</a>`
+    toc.parentElement.appendChild(footer)
+}
+addBookFooter()
+
 // Assignment pages define window.loadBook in assessment-host.js, which is a
  // module and therefore runs *after* classic defer scripts. Prefer the window
  // binding and skip when the host has not installed it yet (it will call

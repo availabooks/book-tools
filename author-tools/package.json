@@ -97,8 +97,27 @@
       {
         "command": "authorTools.addBook",
         "title": "Availabooks: Add Book…"
+      },
+      {
+        "command": "authorTools.adminNewBook",
+        "title": "Availabooks Admin: New Availabook (GitHub repo + stub)…"
+      },
+      {
+        "command": "authorTools.adminInviteGitHub",
+        "title": "Availabooks Admin: Give Author GitHub Access to Selected Book…"
+      },
+      {
+        "command": "authorTools.adminOpenOnGitHub",
+        "title": "Availabooks Admin: Open Selected Book on GitHub"
       }
-    ]
+    ],
+    "menus": {
+      "commandPalette": [
+        { "command": "authorTools.adminNewBook", "when": "availabooks.superuser" },
+        { "command": "authorTools.adminInviteGitHub", "when": "availabooks.superuser" },
+        { "command": "authorTools.adminOpenOnGitHub", "when": "availabooks.superuser" }
+      ]
+    }
   },
   "scripts": {
     "build:chapter-editor": "node scripts/buildChapterEditor.js",

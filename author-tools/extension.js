@@ -9,7 +9,16 @@ const { ChapterEditorProvider, CHAPTER_EDITOR_VIEW_TYPE } = require("./chapterEd
 const { openBookInfoEditor } = require("./bookInfoEditor");
 const { deployPreview } = require("./staticDeploy");
 const { buildStaticSite } = require("./staticSite");
-const { scaffoldBook, SLUG_PATTERN, resolveCloneUrl, repoFolderNameFor } = require("./bookScaffold");
+const {
+  scaffoldBook,
+  writeBookStub,
+  slugFromTitle,
+  SLUG_PATTERN,
+  AVAILABOOKS_ORG,
+  resolveCloneUrl,
+  repoFolderNameFor,
+} = require("./bookScaffold");
+const { signedInGitHubUser, repoExists, createOrgRepo, inviteCollaborator, githubRepoFor } = require("./github");
 const authClient = require("./authClient");
 const sharedOutput = require("./outputChannel");
 const {
@@ -19,6 +28,7 @@ const {
   draftBranchNameFor,
   ensureOnOwnDraftBranch,
   initializeManuscriptBranch,
+  initializeNewRepo,
   returnToOwnDraft,
   checkoutForBuild,
   listRemoteDraftBranches,
@@ -29,6 +39,10 @@ const {
 
 let selectedBookPath;
 let extensionContext;
+
+// GitHub's own username rule: alphanumerics and single inner hyphens, at
+// most 39 characters.
+const GITHUB_USERNAME_PATTERN = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
 
 // workspaceState (not globalState) since a remembered path is only valid for
 // the workspace it was found in.
@@ -156,6 +170,31 @@ function runWithProgress(title, task) {
       log(`Done. Tool ended execution at ${new Date().toLocaleString()}.`);
     }
   });
+}
+
+/**
+ * The open workspace folder whose "books" subfolder a new book goes into —
+ * the only one, or whichever the user picks when several are open.
+ * Undefined (after a warning, if no folder is open at all) when there's
+ * nowhere to put it or the pick was cancelled.
+ * @param {string} title - QuickPick title, e.g. "Add Book".
+ */
+async function pickBooksParentFolder(title) {
+  const folders = workspaceFolderPaths();
+  if (folders.length === 0) {
+    vscode.window.showWarningMessage(
+      "Open a folder first — the new book goes into its \"books\" subfolder.",
+    );
+    return undefined;
+  }
+  if (folders.length === 1) {
+    return folders[0];
+  }
+  const picked = await vscode.window.showQuickPick(
+    folders.map((folder) => ({ label: path.basename(folder), description: folder, folder })),
+    { title, placeHolder: "Add to which open folder's \"books\" subfolder?" },
+  );
+  return picked ? picked.folder : undefined;
 }
 
 /**
@@ -450,6 +489,9 @@ class AuthorToolsController {
     // this session — avoids re-checking out / re-prompting sign-in on every
     // pushState (e.g. a chapter-folder file-watcher tick). Cleared on sign-out.
     this.gitReadyBooks = new Set();
+    // GitHub login gh is signed in as, for the Admin Tools card: undefined
+    // until first checked (when that card opens), "" when signed out.
+    this.githubUser = undefined;
     this.watchAiPrompts();
   }
 
@@ -603,6 +645,9 @@ class AuthorToolsController {
         info: "",
         running: this.running,
         signedInEmail: authClient.signedInEmail(),
+        superuser: authClient.isSuperuser(),
+        githubUser: this.githubUser,
+        bookRepo: undefined,
         aiPrompts: listAiPrompts(),
       };
     }
@@ -622,6 +667,9 @@ class AuthorToolsController {
       info,
       running: this.running,
       signedInEmail: authClient.signedInEmail(),
+      superuser: authClient.isSuperuser(),
+      githubUser: this.githubUser,
+      bookRepo: githubRepoFor(bookDir),
       aiPrompts: listAiPrompts(),
     };
   }
@@ -643,6 +691,8 @@ class AuthorToolsController {
       this.watchBook(bookDir);
     }
     this.broadcast({ type: "state", ...this.snapshot(books, bookDir) });
+    // Drives the `when` clauses that hide the admin commands (package.json).
+    vscode.commands.executeCommand("setContext", "availabooks.superuser", authClient.isSuperuser());
     if (changed && bookDir) {
       this.ensureGitSetup(bookDir);
     }
@@ -863,6 +913,18 @@ class AuthorToolsController {
       case "refreshBookAccess":
         this.handleRefreshBookAccess();
         break;
+      case "refreshGitHubStatus":
+        this.handleRefreshGitHubStatus();
+        break;
+      case "adminNewBook":
+        this.handleAdminNewBook();
+        break;
+      case "adminInviteGitHub":
+        this.handleAdminInviteGitHub(message.username);
+        break;
+      case "adminOpenOnGitHub":
+        this.handleAdminOpenOnGitHub();
+        break;
       case "addBookOwner":
         this.handleAddBookOwner(message.email);
         break;
@@ -1039,24 +1101,9 @@ class AuthorToolsController {
    * instead of erroring that the folder already exists.
    */
   async handleAddBook() {
-    const folders = workspaceFolderPaths();
-    if (folders.length === 0) {
-      vscode.window.showWarningMessage(
-        "Open a folder first — the new book clones into its \"books\" subfolder.",
-      );
+    const parentFolder = await pickBooksParentFolder("Add Book");
+    if (!parentFolder) {
       return;
-    }
-
-    let parentFolder = folders[0];
-    if (folders.length > 1) {
-      const picked = await vscode.window.showQuickPick(
-        folders.map((folder) => ({ label: path.basename(folder), description: folder, folder })),
-        { title: "Add Book", placeHolder: "Add to which open folder's \"books\" subfolder?" },
-      );
-      if (!picked) {
-        return;
-      }
-      parentFolder = picked.folder;
     }
 
     const input = await vscode.window.showInputBox({
@@ -1130,6 +1177,239 @@ class AuthorToolsController {
       }
       await this.scaffoldAndRegisterBook(bookDir, details, runLog);
     });
+  }
+
+  /**
+   * Guard shared by every Admin Tools handler: true for a superuser, else a
+   * warning. The card and commands are already hidden from everyone else,
+   * so this only catches stale UI (e.g. right after signing out).
+   */
+  requireSuperuser() {
+    if (authClient.isSuperuser()) {
+      return true;
+    }
+    vscode.window.showWarningMessage("Admin Tools are only available to Availabooks superusers.");
+    return false;
+  }
+
+  /**
+   * Re-checks which GitHub account gh is signed in as and pushes it to the
+   * Admin Tools card — a subprocess call, so it only runs when that card is
+   * opened or after an admin action, never on every pushState.
+   */
+  async handleRefreshGitHubStatus() {
+    this.githubUser = await signedInGitHubUser();
+    this.pushState();
+  }
+
+  /**
+   * Admin Tools' "New Availabook": prompts for the details, then creates
+   * github.com/availabooks/<slug>, writes a stub (the title plus one
+   * "Coming soon" chapter — bookScaffold.js's writeBookStub) into
+   * <workspace>/books/<slug>/, pushes it as the only branch, "manuscript",
+   * registers it in the catalog with the author as publish owner, invites
+   * the author's GitHub account, and selects the new book.
+   */
+  async handleAdminNewBook() {
+    if (!this.requireSuperuser()) {
+      return;
+    }
+    if (this.running) {
+      vscode.window.showWarningMessage("Another tool is already running. Wait for it to finish.");
+      return;
+    }
+    this.githubUser = await signedInGitHubUser();
+    this.pushState();
+    if (!this.githubUser) {
+      vscode.window.showErrorMessage("The GitHub CLI isn't signed in. Run `gh auth login` in a terminal, then try again.");
+      return;
+    }
+    const parentFolder = await pickBooksParentFolder("New Availabook");
+    if (!parentFolder) {
+      return;
+    }
+    const booksRoot = path.join(parentFolder, "books");
+
+    const title = await vscode.window.showInputBox({
+      title: "New Availabook (1/6)",
+      prompt: "Book title — shown on the stub's table of contents",
+      placeHolder: "e.g. Personal Productivity with JavaScript",
+      ignoreFocusOut: true,
+      validateInput: (value) => (value.trim() ? undefined : "Title is required."),
+    });
+    if (!title) {
+      return;
+    }
+    const slug = await vscode.window.showInputBox({
+      title: "New Availabook (2/6)",
+      prompt: `Slug — becomes github.com/${AVAILABOOKS_ORG}/<slug>, books/<slug>/, and availabooks.com/<slug>/`,
+      value: slugFromTitle(title.trim()),
+      ignoreFocusOut: true,
+      validateInput: (value) => {
+        if (!SLUG_PATTERN.test(value.trim())) {
+          return "Use only lowercase letters, digits, and hyphens (not leading/trailing).";
+        }
+        return fs.existsSync(path.join(booksRoot, value.trim())) ? `books/${value.trim()}/ already exists.` : undefined;
+      },
+    });
+    if (!slug) {
+      return;
+    }
+    const ownName = authClient.signedInName();
+    const authorsText = await vscode.window.showInputBox({
+      title: "New Availabook (3/6)",
+      prompt: "Author name(s) as shown in the book, comma-separated",
+      value: ownName && ownName.firstName ? `${ownName.firstName} ${ownName.lastName || ""}`.trim() : "",
+      ignoreFocusOut: true,
+      validateInput: (value) => (value.split(",").some((name) => name.trim()) ? undefined : "At least one author is required."),
+    });
+    if (!authorsText) {
+      return;
+    }
+    const ownerEmail = await vscode.window.showInputBox({
+      title: "New Availabook (4/6)",
+      prompt: "Author's Availabooks email — gets publish access to the book",
+      value: authClient.signedInEmail() || "",
+      ignoreFocusOut: true,
+      validateInput: (value) => (/^\S+@\S+$/.test(value.trim()) ? undefined : "Enter an email address."),
+    });
+    if (!ownerEmail) {
+      return;
+    }
+    const githubUsername = await vscode.window.showInputBox({
+      title: "New Availabook (5/6)",
+      prompt: "Author's GitHub username to invite with write access — leave blank to skip",
+      placeHolder: "e.g. octocat",
+      ignoreFocusOut: true,
+      validateInput: (value) => (!value.trim() || GITHUB_USERNAME_PATTERN.test(value.trim().replace(/^@/, "")) ? undefined : "Enter a GitHub username, or leave blank."),
+    });
+    if (githubUsername === undefined) {
+      return;
+    }
+    const visibility = await vscode.window.showQuickPick(
+      [
+        { label: "Private", description: "Recommended — most book repos are private", value: "private" },
+        { label: "Public", value: "public" },
+      ],
+      { title: "New Availabook (6/6)", placeHolder: "GitHub repo visibility", ignoreFocusOut: true },
+    );
+    if (!visibility) {
+      return;
+    }
+
+    const details = {
+      title: title.trim(),
+      slug: slug.trim(),
+      authors: authorsText.split(",").map((name) => name.trim()).filter(Boolean),
+    };
+    const repo = `${AVAILABOOKS_ORG}/${details.slug}`;
+    if (await repoExists(repo)) {
+      vscode.window.showErrorMessage(`github.com/${repo} already exists — choose a different slug.`);
+      return;
+    }
+    const confirm = await vscode.window.showInformationMessage(
+      `Create ${visibility.value} repo github.com/${repo} and push a stub of "${details.title}" to it?`,
+      { modal: true, detail: `The stub goes in ${path.join(booksRoot, details.slug)} with one chapter that says "Coming soon."` },
+      "Create",
+    );
+    if (confirm !== "Create") {
+      return;
+    }
+
+    const bookDir = path.join(booksRoot, details.slug);
+    const adminEmail = authClient.signedInEmail();
+    this.runExclusive(`Creating new Availabook '${details.slug}'`, async () => {
+      const runLog = (text) => this.log(text);
+      const remoteUrl = await createOrgRepo(details.slug, { description: details.title, visibility: visibility.value }, runLog);
+      this.log(`Created https://github.com/${repo}.`);
+
+      writeBookStub(bookDir, details);
+      this.log(`Wrote the stub (config.json + chapters/01-coming-soon.md) into ${bookDir}.`);
+      await initializeNewRepo(bookDir, remoteUrl, adminEmail, runLog);
+      this.log("Pushed it as 'manuscript'.");
+
+      try {
+        await authClient.createBook(details.slug, details.title, ownerEmail.trim(), runLog);
+        this.log(`Registered '${details.slug}' in the catalog, owned by ${ownerEmail.trim()}.`);
+      } catch (error) {
+        if (String(error.message || error) !== "user_not_found" || ownerEmail.trim() === adminEmail) {
+          throw error;
+        }
+        await authClient.createBook(details.slug, details.title, adminEmail, runLog);
+        this.log(`${ownerEmail.trim()} has no Availabooks account yet, so you own '${details.slug}' for now — add them under Manage Access once they sign up.`);
+      }
+
+      const login = githubUsername.trim().replace(/^@/, "");
+      if (login) {
+        await inviteCollaborator(repo, login, runLog);
+        this.log(`Invited ${login} to ${repo} (GitHub emails them).`);
+      }
+
+      this.log(`\n'${details.title}' is ready. Publish the stub from Preview and Publish, then use Developer Tools → Manage Book Access to list it on availabooks.com.`);
+      this.setSelectedBookPath(bookDir);
+      this.pushState();
+      const OPEN = "Open on GitHub";
+      vscode.window
+        .showInformationMessage(`Created '${details.title}' at github.com/${repo}.`, OPEN)
+        .then((choice) => {
+          if (choice === OPEN) {
+            vscode.env.openExternal(vscode.Uri.parse(`https://github.com/${repo}`));
+          }
+        });
+    });
+  }
+
+  /**
+   * Invites a GitHub user to the selected book's repo with write access.
+   * @param {string} [username] - From the Admin Tools card; prompted for when omitted (Command Palette).
+   */
+  async handleAdminInviteGitHub(username) {
+    if (!this.requireSuperuser()) {
+      return;
+    }
+    const repo = this.selectedBookPath && githubRepoFor(this.selectedBookPath);
+    if (!repo) {
+      vscode.window.showWarningMessage("Choose a book that's a clone of a GitHub repo first.");
+      return;
+    }
+    let login = (username || "").trim().replace(/^@/, "");
+    if (!login) {
+      const typed = await vscode.window.showInputBox({
+        title: `Give Author GitHub Access — ${repo}`,
+        prompt: "GitHub username to invite with write access",
+        placeHolder: "e.g. octocat",
+        ignoreFocusOut: true,
+        validateInput: (value) => (GITHUB_USERNAME_PATTERN.test(value.trim().replace(/^@/, "")) ? undefined : "Enter a GitHub username."),
+      });
+      if (!typed) {
+        return;
+      }
+      login = typed.trim().replace(/^@/, "");
+    }
+    if (!GITHUB_USERNAME_PATTERN.test(login)) {
+      vscode.window.showErrorMessage(`'${login}' isn't a valid GitHub username.`);
+      return;
+    }
+    this.runExclusive(`Inviting ${login} to ${repo}`, async () => {
+      await inviteCollaborator(repo, login, (text) => this.log(text));
+      this.log(`Invited ${login}. GitHub emails them; they have write access once they accept.`);
+      vscode.window.showInformationMessage(`Invited ${login} to ${repo}.`);
+    });
+  }
+
+  /**
+   * Opens the selected book's GitHub repo in the browser.
+   */
+  handleAdminOpenOnGitHub() {
+    if (!this.requireSuperuser()) {
+      return;
+    }
+    const repo = this.selectedBookPath && githubRepoFor(this.selectedBookPath);
+    if (!repo) {
+      vscode.window.showWarningMessage("Choose a book that's a clone of a GitHub repo first.");
+      return;
+    }
+    vscode.env.openExternal(vscode.Uri.parse(`https://github.com/${repo}`));
   }
 
   /**
@@ -1740,6 +2020,9 @@ function activate(context) {
 
   const controller = new AuthorToolsController(context);
   const provider = new AuthorToolsViewProvider(context, controller);
+  // Picks up a superuser flag the cached profile doesn't have yet (e.g. a
+  // session from before /api/auth/me reported it) without ever prompting.
+  authClient.refreshProfileQuietly().then(() => controller.pushState());
   const chapterEditorProvider = new ChapterEditorProvider(context, controller, ensureOwnDraftReady, log);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("authorTools.menu", provider, {
@@ -1838,6 +2121,7 @@ function activate(context) {
     vscode.commands.registerCommand("authorTools.signIn", async () => {
       try {
         const email = await authClient.signIn(log);
+        controller.pushState();
         vscode.window.showInformationMessage(`Signed in as ${email}.`);
       } catch (error) {
         vscode.window.showErrorMessage(String(error.message || error));
@@ -1846,6 +2130,7 @@ function activate(context) {
 
     vscode.commands.registerCommand("authorTools.signOut", async () => {
       await authClient.signOut();
+      controller.pushState();
       vscode.window.showInformationMessage("Signed out of Availabooks.");
     }),
 
@@ -1859,6 +2144,18 @@ function activate(context) {
 
     vscode.commands.registerCommand("authorTools.addBook", () =>
       controller.handleAddBook(),
+    ),
+
+    vscode.commands.registerCommand("authorTools.adminNewBook", () =>
+      controller.handleAdminNewBook(),
+    ),
+
+    vscode.commands.registerCommand("authorTools.adminInviteGitHub", () =>
+      controller.handleAdminInviteGitHub(),
+    ),
+
+    vscode.commands.registerCommand("authorTools.adminOpenOnGitHub", () =>
+      controller.handleAdminOpenOnGitHub(),
     ),
   );
 }

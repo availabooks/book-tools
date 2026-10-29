@@ -400,6 +400,26 @@ async function initializeManuscriptBranch(bookDir, email, firstName, lastName, l
 }
 
 /**
+ * Turns a freshly written (not yet versioned) book folder into a repo on
+ * "manuscript", commits everything as "Initialize book", and pushes it to
+ * remoteUrl — an admin's "New Availabook". Unlike initializeManuscriptBranch
+ * it pushes no draft branch, so manuscript is the only branch on GitHub
+ * (and therefore the repo's default); authors' draft branches get created
+ * from it as usual once they open the book.
+ * @param {string} bookDir
+ * @param {string} remoteUrl
+ * @param {string} email - Signed-in admin's email, used as the commit identity.
+ * @param {(text: string) => void} [log]
+ */
+async function initializeNewRepo(bookDir, remoteUrl, email, log) {
+  await runGit(bookDir, ["init", "-b", MANUSCRIPT_BRANCH], log);
+  await runGit(bookDir, withIdentity(email, ["add", "-A"]), log);
+  await runGit(bookDir, withIdentity(email, ["commit", "-m", "Initialize book"]), log);
+  await runGit(bookDir, ["remote", "add", "origin", remoteUrl], log);
+  await runGit(bookDir, ["push", "-u", "origin", MANUSCRIPT_BRANCH], log);
+}
+
+/**
  * Chapter/file titles for a merge-conflict summary: maps each conflicting
  * path to a human label (a chapter's title from config, or the bare filename
  * for anything else, e.g. config.json itself).
@@ -580,6 +600,7 @@ module.exports = {
   currentBranch,
   ensureOnOwnDraftBranch,
   initializeManuscriptBranch,
+  initializeNewRepo,
   returnToOwnDraft,
   listRemoteDraftBranches,
   checkoutForBuild,

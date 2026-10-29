@@ -129,6 +129,23 @@ never edit the shared manuscript directly. Task reference:
 - **Manage Access** → add or remove who can publish this book.
 - **AI Prompts** → click a ready-made prompt to copy it to your clipboard, for
   pasting into an AI coding session about this book.
+- **Admin Tools** (book-and-gear icon) → only appears when your Availabooks
+  account has the `superuser` permission (reported by `/api/auth/me`). It
+  needs the [GitHub CLI](https://cli.github.com/) signed in (`gh auth
+  login`) as someone who can create repos in the `availabooks` org.
+  - **New Availabook…** asks for the title, slug, author names, the
+    author's Availabooks email and (optionally) GitHub username, and
+    private/public. It then creates `github.com/availabooks/<slug>` and
+    writes a stub into `books/<slug>/`: `config.json` plus a Chapter 1 that
+    says "Coming soon." It pushes the stub as `manuscript`, registers the
+    book in the catalog with the author as owner, invites their GitHub
+    account, and selects the new book.
+  - For the selected book, **Invite to Repo** gives a GitHub user write
+    access, and **Open on GitHub** opens the repo in your browser.
+
+  The same three actions are in the Command Palette as **Availabooks Admin:
+  …** for superusers only. Hiding them is just for convenience: GitHub
+  and the app API still check every action against your own permissions.
 
 A book with no git repo of its own keeps the older, simpler behavior: no
 draft/manuscript distinction, no sign-in required to edit, one flat preview.
