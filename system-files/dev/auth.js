@@ -1,9 +1,16 @@
-/*
- * Generated file — do not edit directly.
- * Source: tools/modules-builder/src/modules/auth/
- * Rebuild: cd tools/modules-builder && npm run build -- auth
+/**
+ * Book embed for signing in to the Pro app.
+ * Replaces each `<pre class="auth">` with a sign-in panel.
+ * Needs `window.van` (the book template loads van.js before this script).
  */
-(function(z){"use strict";let h=Object.getPrototypeOf,v,b,c,f,$={isConnected:1},at=1e3,A,M={},rt=h($),I=h(h),m,H=(t,e,r,a)=>(t??(a?setTimeout(r,a):queueMicrotask(r),new Set)).add(e),q=(t,e,r)=>{let a=c;c=e;try{return t(r)}catch(s){return console.error(s),r}finally{c=a}},T=t=>t.filter(e=>{var r;return(r=e._dom)==null?void 0:r.isConnected}),D=t=>A=H(A,t,()=>{for(let e of A)e._bindings=T(e._bindings),e._listeners=T(e._listeners);A=m},at),P={get val(){var t;return(t=c==null?void 0:c._getters)==null||t.add(this),this.rawVal},get oldVal(){var t;return(t=c==null?void 0:c._getters)==null||t.add(this),this._oldVal},set val(t){var e;(e=c==null?void 0:c._setters)==null||e.add(this),t!==this.rawVal&&(this.rawVal=t,this._bindings.length+this._listeners.length?(b==null||b.add(this),v=H(v,this,nt)):this._oldVal=t)}},Y=t=>({__proto__:P,rawVal:t,_oldVal:t,_bindings:[],_listeners:[]}),w=(t,e)=>{let r={_getters:new Set,_setters:new Set},a={f:t},s=f;f=[];let i=q(t,r,e);i=(i??document).nodeType?i:new Text(i);for(let l of r._getters)r._setters.has(l)||(D(l),l._bindings.push(a));for(let l of f)l._dom=i;return f=s,a._dom=i},j=(t,e=Y(),r)=>{let a={_getters:new Set,_setters:new Set},s={f:t,s:e};s._dom=r??(f==null?void 0:f.push(s))??$,e.val=q(t,a,e.rawVal);for(let i of a._getters)a._setters.has(i)||(D(i),i._listeners.push(s));return e},F=(t,...e)=>{for(let r of e.flat(1/0)){let a=h(r??0),s=a===P?w(()=>r.val):a===I?w(r):r;s!=m&&t.append(s)}return t},G=(t,e,...r)=>{var C,k,L;let[{is:a,...s},...i]=h(r[0]??0)===rt?r:[{},...r],l=t?document.createElementNS(t,e,{is:a}):document.createElement(e,{is:a});for(let[g,n]of Object.entries(s)){let o=x=>x&&(Object.getOwnPropertyDescriptor(x,g)??o(h(x))),d=!t&&!a&&!e.includes("-")?M[k=e+","+g]??(M[k]=((C=o(h(l)))==null?void 0:C.set)??0):(L=o(h(l)))==null?void 0:L.set,S=g.startsWith("on"),tt=S?(x,pt)=>{let et=g.slice(2);l.removeEventListener(et,pt),l.addEventListener(et,x)}:d?d.bind(l):l.setAttribute.bind(l,g),U=h(n??0);S||U===I&&(n=j(n),U=P),U===P?w(()=>(tt(n.val,n._oldVal),l)):tt(n)}return F(l,i)},J=t=>({get:(e,r)=>G.bind(m,t,r)}),W=(t,e)=>e?e!==t&&t.replaceWith(e):t.remove(),nt=()=>{let t=100,e=[...v].filter(a=>a.rawVal!==a._oldVal);do{b=new Set;for(let a of new Set(e.flatMap(s=>s._listeners=T(s._listeners))))j(a.f,a.s,a._dom),a._dom=m}while(--t&&(e=[...b]).length);let r=[...v].filter(a=>a.rawVal!==a._oldVal);v=m;for(let a of new Set(r.flatMap(s=>s._bindings=T(s._bindings))))W(a._dom,w(a.f,a._dom)),a._dom=m;for(let a of r)a._oldVal=a.rawVal};const p={tags:new Proxy(t=>new Proxy(G,J(t)),J()),hydrate:(t,e)=>W(t,w(e,t)),add:F,state:Y,derive:j},{button:O,dd:E,div:u,dl:ot,dt:V,h2:B,p:y,pre:st,span:_}=p.tags,K="data-auth-mounted",Q="data-auth-styles",it="http://localhost:2732",lt=`
+(function (api) {
+    "use strict"
+
+    const MOUNTED = "data-auth-mounted"
+    const STYLES_ATTR = "data-auth-styles"
+    const PUBLISHED_APP_URL = "https://app.availabooks.com"
+
+    const STYLES = `
 @layer availabooks-auth {
   .auth {
     --auth-font: "Roboto", "Helvetica Neue", Arial, sans-serif;
@@ -272,4 +279,359 @@
     word-break: break-word;
   }
 }
-`;function dt(){if(typeof document>"u"||document.head.querySelector(`style[${Q}]`))return;const t=document.createElement("style");t.setAttribute(Q,""),t.textContent=lt,document.head.append(t)}function ut(t,e){for(const r of e){const a=t.getAttribute(r);if(a!=null&&a.trim()!=="")return a.trim()}return null}function ct(t){return{origin:(ut(t,["data-origin","origin"])??it).replace(/\/$/,"")}}function N(t,e){return t?new URL(e,`${t}/`).toString():e}function ht(){const t=document.createElement("div");return t.className="auth",t.setAttribute(K,""),t}function R(t){const e=[t.firstName,t.lastName].filter(Boolean);return e.length>0?e.join(" "):t.email||t.id}function ft(t){var e;return(e=t.roles)!=null&&e.length?t.roles:t.role?[t.role]:[]}function gt(t){const e=new URL("/login",`${t||window.location.origin}/`);return e.searchParams.set("next",window.location.href),e.toString()}function mt(t){const e=p.state("loading"),r=p.state("Checking…"),a=p.state(null),s=p.state(null),i=(n,o)=>{e.val=n.kind,n.kind==="loading"?(r.val="Checking…",a.val=null):n.kind==="signed-out"?(r.val="Signed out",a.val=null):n.kind==="signed-in"?(r.val=`Signed in as ${R(n.user)}`,a.val=n.user):(r.val=n.message,a.val=null),s.val=o===void 0?null:JSON.stringify(o,null,2)},l=async()=>{i({kind:"loading"});const n=N(t,"/api/auth/me");try{const o=await fetch(n,{credentials:"include"}),d=await o.json().catch(()=>null);if(!o.ok){i({kind:"error",message:`auth/me failed: HTTP ${o.status}`},d);return}const S=d==null?void 0:d.user;if(!S){i({kind:"signed-out"},d);return}i({kind:"signed-in",user:S},d)}catch(o){const d=o instanceof Error?o.message:String(o);i({kind:"error",message:`Could not reach Pro auth (${d}). Is the Pro server running at this origin? Books must be on *.availabooks.com (or localhost) so the session cookie is sent.`})}},C=async()=>{const n=N(t,"/api/auth/protected");try{const o=await fetch(n,{credentials:"include"}),d=await o.json().catch(()=>null);s.val=JSON.stringify({status:o.status,body:d},null,2),o.ok||(e.val="error",r.val=`Protected route: HTTP ${o.status}`)}catch(o){const d=o instanceof Error?o.message:String(o);s.val=d,e.val="error",r.val="Protected route request failed"}},k=t||"(same origin)",L=()=>{window.location.assign(gt(t))},g=async()=>{try{await fetch(N(t,"/api/auth/logout"),{method:"POST",credentials:"include",headers:{Accept:"application/json"}})}catch{}await l()};return l(),u({class:"panel"},y({class:()=>e.val==="error"?"status is-error":"status",hidden:()=>e.val==="signed-in"||e.val==="signed-out"},r),u({class:"profile",hidden:()=>e.val!=="signed-in"||a.val==null},u({class:"profile-header"},B({class:"heading"},"Profile"),y({class:"lead"},"You are signed in to Pro.")),u({class:"profile-identity"},u({class:"avatar","aria-hidden":"true"},()=>(a.val?R(a.val):"?").slice(0,1).toUpperCase()),u(y({class:"profile-name"},()=>a.val?R(a.val):""),y({class:"profile-email"},()=>{var n;return((n=a.val)==null?void 0:n.email)||""}))),ot({class:"details"},u(V("User ID"),E(()=>{var n;return((n=a.val)==null?void 0:n.id)||"—"})),u(V("Organization"),E(()=>{var n;return((n=a.val)==null?void 0:n.organizationId)||"—"})),u(V("Role"),E(()=>{const n=a.val;if(!n)return"—";const o=ft(n);return o.length?_({class:"chip-row"},...o.map(d=>_({class:"chip"},d))):"—"})),u(V("Permissions"),E(()=>{var o;const n=((o=a.val)==null?void 0:o.permissions)??[];return n.length?_({class:"chip-row"},...n.map(d=>_({class:"chip"},d))):"—"}))),u({class:"actions"},O({type:"button",class:"btn btn-secondary",onclick:()=>void g()},"Sign out"))),u({class:"login",hidden:()=>e.val==="signed-in"||e.val==="loading"},u({class:"login-header"},B({class:"heading"},"Sign in"),y({class:"lead"},"Continue to Pro to sign in with a one-time email code. You will return here afterward.")),u({class:"actions"},O({type:"button",class:"btn btn-primary",onclick:L},"Sign in with Pro"))),u({class:"tools"},O({type:"button",class:"btn btn-secondary",onclick:()=>void l()},"Refresh"),O({type:"button",class:"btn btn-secondary",onclick:()=>void C()},"Test protected"),_({class:"origin-hint",title:k},()=>`Origin: ${k}`)),st({class:"raw",hidden:()=>s.val==null},()=>s.val??""))}function X(t){if(!(t instanceof HTMLElement)||t.getAttribute(K)!=null)return null;dt();const e=ct(t),r=ht();return e.origin&&r.setAttribute("data-origin",e.origin),t.replaceWith(r),p.add(r,mt(e.origin)),r}function Z(t){const e=t||document;if(!e||!("querySelectorAll"in e))return[];const r=e.querySelectorAll("pre.auth"),a=[];for(const s of r){if(!(s instanceof HTMLElement))continue;const i=X(s);i&&a.push(i)}return a}typeof document<"u"&&Z(),z.mountAuth=X,z.scanAndMountAuths=Z,Object.defineProperty(z,Symbol.toStringTag,{value:"Module"})})(this.auth=this.auth||{});
+`
+
+    /**
+     * Inserts the auth stylesheet once.
+     */
+    function ensureStyles() {
+        if (typeof document === "undefined" || document.head.querySelector(`style[${STYLES_ATTR}]`)) {
+            return
+        }
+        const style = document.createElement("style")
+        style.setAttribute(STYLES_ATTR, "")
+        style.textContent = STYLES
+        document.head.append(style)
+    }
+
+    /**
+     * First non-empty attribute value from the element.
+     * @param {HTMLElement} element - Element to read.
+     * @param {string[]} names - Attribute names, in preference order.
+     */
+    function readAttribute(element, names) {
+        for (const name of names) {
+            const value = element.getAttribute(name)
+            if (value != null && value.trim() !== "") {
+                return value.trim()
+            }
+        }
+        return null
+    }
+
+    /**
+     * Resolves the Pro origin for an auth block.
+     * Uses data-origin or origin when set, otherwise the book page's globals.appUrl,
+     * otherwise the published app.
+     * @param {HTMLElement} element - The pre.auth element being mounted.
+     */
+    function readOrigin(element) {
+        const explicit = readAttribute(element, ["data-origin", "origin"])
+        if (explicit) {
+            return explicit.replace(/\/$/, "")
+        }
+        const fromBook = typeof window !== "undefined" && window.globals && window.globals.appUrl
+        const origin = typeof fromBook === "string" && fromBook.trim()
+            ? fromBook
+            : PUBLISHED_APP_URL
+        return origin.replace(/\/$/, "")
+    }
+
+    /**
+     * Absolute URL for a path on the Pro origin. A missing origin stays relative.
+     * @param {string} origin - Pro origin, without a trailing slash.
+     * @param {string} path - Path beginning with `/`.
+     */
+    function apiUrl(origin, path) {
+        return origin ? new URL(path, `${origin}/`).toString() : path
+    }
+
+    /**
+     * Name shown for a signed-in user.
+     * @param {{ firstName?: string, lastName?: string, email?: string, id?: string }} user - Auth user.
+     */
+    function displayName(user) {
+        const parts = [user.firstName, user.lastName].filter(Boolean)
+        return parts.length > 0 ? parts.join(" ") : user.email || user.id
+    }
+
+    /**
+     * Role labels on a user, from `roles` or a single `role`.
+     * @param {{ roles?: string[], role?: string }} user - Auth user.
+     */
+    function roleList(user) {
+        if (user.roles && user.roles.length) {
+            return user.roles
+        }
+        return user.role ? [user.role] : []
+    }
+
+    /**
+     * Login URL that returns to this page after sign-in.
+     * @param {string} origin - Pro origin, without a trailing slash.
+     */
+    function loginUrl(origin) {
+        const url = new URL("/login", `${origin || window.location.origin}/`)
+        url.searchParams.set("next", window.location.href)
+        return url.toString()
+    }
+
+    /**
+     * Builds the sign-in panel and starts the session check.
+     * @param {typeof window.van} van - van.js API from the book page.
+     * @param {string} origin - Pro origin, without a trailing slash.
+     */
+    function renderPanel(van, origin) {
+        const { button, dd, div, dl, dt, h2, p, pre, span } = van.tags
+        const kind = van.state("loading")
+        const statusText = van.state("Checking…")
+        const user = van.state(null)
+        const raw = van.state(null)
+
+        /**
+         * Updates the panel to a loading, signed-out, signed-in, or error view.
+         * @param {{ kind: string, user?: object, message?: string }} view - Next view.
+         * @param {unknown} [body] - Optional JSON to show in the raw panel.
+         */
+        function show(view, body) {
+            kind.val = view.kind
+            if (view.kind === "loading") {
+                statusText.val = "Checking…"
+                user.val = null
+            } else if (view.kind === "signed-out") {
+                statusText.val = "Signed out"
+                user.val = null
+            } else if (view.kind === "signed-in") {
+                statusText.val = `Signed in as ${displayName(view.user)}`
+                user.val = view.user
+            } else {
+                statusText.val = view.message
+                user.val = null
+            }
+            raw.val = body === undefined ? null : JSON.stringify(body, null, 2)
+        }
+
+        /**
+         * Loads `/api/auth/me` and updates the panel.
+         */
+        async function refresh() {
+            show({ kind: "loading" })
+            const url = apiUrl(origin, "/api/auth/me")
+            try {
+                const response = await fetch(url, { credentials: "include" })
+                const body = await response.json().catch(() => null)
+                if (!response.ok) {
+                    show({ kind: "error", message: `auth/me failed: HTTP ${response.status}` }, body)
+                    return
+                }
+                const signedIn = body == null ? undefined : body.user
+                if (!signedIn) {
+                    show({ kind: "signed-out" }, body)
+                    return
+                }
+                show({ kind: "signed-in", user: signedIn }, body)
+            } catch (error) {
+                const message = error instanceof Error ? error.message : String(error)
+                show({
+                    kind: "error",
+                    message: `Could not reach Pro auth (${message}). Is the Pro server running at this origin? Books must be on *.availabooks.com (or localhost) so the session cookie is sent.`,
+                })
+            }
+        }
+
+        /**
+         * Calls `/api/auth/protected` and prints the response.
+         */
+        async function testProtected() {
+            const url = apiUrl(origin, "/api/auth/protected")
+            try {
+                const response = await fetch(url, { credentials: "include" })
+                const body = await response.json().catch(() => null)
+                raw.val = JSON.stringify({ status: response.status, body }, null, 2)
+                if (!response.ok) {
+                    kind.val = "error"
+                    statusText.val = `Protected route: HTTP ${response.status}`
+                }
+            } catch (error) {
+                const message = error instanceof Error ? error.message : String(error)
+                raw.val = message
+                kind.val = "error"
+                statusText.val = "Protected route request failed"
+            }
+        }
+
+        const originLabel = origin || "(same origin)"
+
+        /**
+         * Sends the browser to the Pro login page.
+         */
+        function signIn() {
+            window.location.assign(loginUrl(origin))
+        }
+
+        /**
+         * Signs out, then reloads the session.
+         */
+        async function signOut() {
+            try {
+                await fetch(apiUrl(origin, "/api/auth/logout"), {
+                    method: "POST",
+                    credentials: "include",
+                    headers: { Accept: "application/json" },
+                })
+            } catch {
+                // A failed logout still falls through to a session refresh.
+            }
+            await refresh()
+        }
+
+        refresh()
+
+        return div(
+            { class: "panel" },
+            p(
+                {
+                    class: () => kind.val === "error" ? "status is-error" : "status",
+                    hidden: () => kind.val === "signed-in" || kind.val === "signed-out",
+                },
+                statusText,
+            ),
+            div(
+                {
+                    class: "profile",
+                    hidden: () => kind.val !== "signed-in" || user.val == null,
+                },
+                div(
+                    { class: "profile-header" },
+                    h2({ class: "heading" }, "Profile"),
+                    p({ class: "lead" }, "You are signed in to Pro."),
+                ),
+                div(
+                    { class: "profile-identity" },
+                    div(
+                        { class: "avatar", "aria-hidden": "true" },
+                        () => (user.val ? displayName(user.val) : "?").slice(0, 1).toUpperCase(),
+                    ),
+                    div(
+                        p({ class: "profile-name" }, () => user.val ? displayName(user.val) : ""),
+                        p({ class: "profile-email" }, () => (user.val && user.val.email) || ""),
+                    ),
+                ),
+                dl(
+                    { class: "details" },
+                    div(
+                        dt("User ID"),
+                        dd(() => (user.val && user.val.id) || "—"),
+                    ),
+                    div(
+                        dt("Organization"),
+                        dd(() => (user.val && user.val.organizationId) || "—"),
+                    ),
+                    div(
+                        dt("Role"),
+                        dd(() => {
+                            const current = user.val
+                            if (!current) {
+                                return "—"
+                            }
+                            const roles = roleList(current)
+                            return roles.length
+                                ? span({ class: "chip-row" }, ...roles.map((role) => span({ class: "chip" }, role)))
+                                : "—"
+                        }),
+                    ),
+                    div(
+                        dt("Permissions"),
+                        dd(() => {
+                            const permissions = (user.val && user.val.permissions) || []
+                            return permissions.length
+                                ? span({ class: "chip-row" }, ...permissions.map((permission) => span({ class: "chip" }, permission)))
+                                : "—"
+                        }),
+                    ),
+                ),
+                div(
+                    { class: "actions" },
+                    button({ type: "button", class: "btn btn-secondary", onclick: () => void signOut() }, "Sign out"),
+                ),
+            ),
+            div(
+                {
+                    class: "login",
+                    hidden: () => kind.val === "signed-in" || kind.val === "loading",
+                },
+                div(
+                    { class: "login-header" },
+                    h2({ class: "heading" }, "Sign in"),
+                    p({ class: "lead" }, "Continue to Pro to sign in with a one-time email code. You will return here afterward."),
+                ),
+                div(
+                    { class: "actions" },
+                    button({ type: "button", class: "btn btn-primary", onclick: signIn }, "Sign in with Pro"),
+                ),
+            ),
+            div(
+                { class: "tools" },
+                button({ type: "button", class: "btn btn-secondary", onclick: () => void refresh() }, "Refresh"),
+                button({ type: "button", class: "btn btn-secondary", onclick: () => void testProtected() }, "Test protected"),
+                span({ class: "origin-hint", title: originLabel }, () => `Origin: ${originLabel}`),
+            ),
+            pre({ class: "raw", hidden: () => raw.val == null }, () => raw.val ?? ""),
+        )
+    }
+
+    /**
+     * Empty root that replaces the `<pre class="auth">` marker.
+     */
+    function createRoot() {
+        const root = document.createElement("div")
+        root.className = "auth"
+        root.setAttribute(MOUNTED, "")
+        return root
+    }
+
+    /**
+     * Replaces one `<pre class="auth">` with the sign-in panel.
+     * @param {HTMLElement} element - Marker element to mount.
+     */
+    function mountAuth(element) {
+        if (!(element instanceof HTMLElement) || element.getAttribute(MOUNTED) != null) {
+            return null
+        }
+        const van = window.van
+        if (!van || !van.tags || typeof van.state !== "function" || typeof van.add !== "function") {
+            console.error("auth.js: van.js is not on this page")
+            return null
+        }
+        ensureStyles()
+        const origin = readOrigin(element)
+        const root = createRoot()
+        if (origin) {
+            root.setAttribute("data-origin", origin)
+        }
+        element.replaceWith(root)
+        van.add(root, renderPanel(van, origin))
+        return root
+    }
+
+    /**
+     * Mounts every `<pre class="auth">` under `root` (or the document).
+     * @param {ParentNode} [root] - Subtree to scan. Defaults to the document.
+     */
+    function scanAndMountAuths(root) {
+        const scope = root || document
+        if (!scope || !("querySelectorAll" in scope)) {
+            return []
+        }
+        const nodes = scope.querySelectorAll("pre.auth")
+        const mounted = []
+        for (const node of nodes) {
+            if (!(node instanceof HTMLElement)) {
+                continue
+            }
+            const result = mountAuth(node)
+            if (result) {
+                mounted.push(result)
+            }
+        }
+        return mounted
+    }
+
+    if (typeof document !== "undefined") {
+        scanAndMountAuths()
+    }
+
+    api.mountAuth = mountAuth
+    api.scanAndMountAuths = scanAndMountAuths
+    Object.defineProperty(api, Symbol.toStringTag, { value: "Module" })
+})(this.auth = this.auth || {})

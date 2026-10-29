@@ -1,9 +1,10 @@
 // ##############################################################################
-// ##### Andy assessment engine                                              #####
-// ##### Loads the published circuit-lab library from Andy's Worker, mounts  #####
-// ##### one lab into div.post-body, and implements the assessment.js        #####
-// ##### contract: getDocument / putDocument / gradeDocument + toolbar.      #####
-// ##### Assessment document fields:                                         #####
+// ##### Andy Labs                                                           #####
+// ##### Chapter pages (`_$_import: andy`): load the published circuit-lab    #####
+// ##### library from Andy's Worker so inline `pre.circuit-lab` blocks mount.#####
+// ##### Assignment pages: same library, plus the assessment.js contract     #####
+// ##### (getDocument / putDocument / gradeDocument + toolbar) mounted into  #####
+// ##### div.post-body. Assessment document fields:                          #####
 // #####   assessmentType: "andy"                                            #####
 // #####   lab?: string        — inline circuit-lab YAML                     #####
 // #####   schema?: string     — catalog id (fetches /labs/{id}.yaml)        #####
@@ -14,15 +15,105 @@
 const ANDY_ORIGIN = "https://andy.cotc.workers.dev"
 const ANDY_LIB_URL = ANDY_ORIGIN + "/andy.js"
 const ANDY_SUBMIT_HEADERS = {Accept: "application/json", "Content-Type": "application/json"}
+const ANDY_ASSESSMENT_CSS = `
+  div.andy-assessment-lab {
+    margin: 1rem 0 1.5rem;
+    min-height: 560px;
+  }
+  div.andy-assessment-lab .circuit-lab {
+    display: block;
+    width: 100%;
+    height: 560px;
+  }
+  p.andy-assessment-status.is-error,
+  p.andy-submit-status.is-error {
+    color: #b71c1c;
+  }
+  div.andy-assessment-feedback {
+    margin: 1.5rem 0 1rem;
+    padding: 0.65rem 0.75rem;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    font-size: 0.95rem;
+  }
+  div.andy-assessment-feedback.is-pass {
+    border-color: #a5d6a7;
+    background: #e8f5e9;
+    color: #1b5e20;
+  }
+  div.andy-assessment-feedback.is-fail {
+    border-color: #ef9a9a;
+    background: #ffebee;
+    color: #b71c1c;
+  }
+  div.andy-assessment-feedback ul {
+    margin: 0.5rem 0 0;
+    padding-left: 1.25rem;
+  }
+  p.andy-assessment-feedback-header {
+    margin: 0;
+    font-weight: 600;
+  }
+`
 
 /** @type {HTMLElement | null} */
 let andyLabHost = null
 
 /**
- * Boots the Andy assessment UI once assessment.js has loaded this module.
+ * True when assessment.js loaded this module onto a graded Andy assignment.
+ */
+function isAndyAssessmentPage(){
+  const data = window.globals && window.globals.assessment && window.globals.assessment.data
+  return !!data && typeof data === "object"
+}
+
+/**
+ * Injects assignment-only CSS. Uses assessment.js's loadCss when present.
+ */
+function applyAndyAssessmentCss(){
+  if(typeof loadCss === "function"){
+    loadCss(ANDY_ASSESSMENT_CSS)
+    return
+  }
+  if(!document.head){ return }
+  const style = document.createElement("style")
+  style.setAttribute("data-andy-assessment", "1")
+  style.textContent = ANDY_ASSESSMENT_CSS
+  document.head.appendChild(style)
+}
+
+/**
+ * Boots a graded assignment, or mounts inline chapter labs.
  */
 function andyassessmentTypeInit(){
-  void bootAndyAssessment()
+  if(isAndyAssessmentPage()){
+    applyAndyAssessmentCss()
+    void bootAndyAssessment()
+    return
+  }
+  void bootInlineCircuitLabs()
+}
+
+/**
+ * Loads the published circuit-lab client so chapter `pre.circuit-lab` blocks
+ * (and leftover `div.circuit-lab` markup) mount. Does not touch post-body.
+ */
+async function bootInlineCircuitLabs(){
+  if(typeof document === "undefined" || typeof document.querySelector !== "function"){
+    return
+  }
+  if(!document.querySelector("pre.circuit-lab, div.circuit-lab")){
+    return
+  }
+  try{
+    await loadAndyLibrary()
+    const labApi = window.AndyCircuitLab
+    if(labApi && typeof labApi.scanAndMountLabs === "function"){
+      labApi.scanAndMountLabs()
+    }
+  }catch(error){
+    console.error("andy.js - could not load inline circuit lab:", error)
+  }
 }
 
 /**
@@ -439,46 +530,5 @@ async function restoreAndySubmission(){
     andyLabHost.andy.setViewOnly(true)
   }
 }
-
-loadCss(`
-  div.andy-assessment-lab {
-    margin: 1rem 0 1.5rem;
-    min-height: 560px;
-  }
-  div.andy-assessment-lab .circuit-lab {
-    display: block;
-    width: 100%;
-    height: 560px;
-  }
-  p.andy-assessment-status.is-error,
-  p.andy-submit-status.is-error {
-    color: #b71c1c;
-  }
-  div.andy-assessment-feedback {
-    margin: 1.5rem 0 1rem;
-    padding: 0.65rem 0.75rem;
-    border-radius: 4px;
-    border: 1px solid transparent;
-    font-size: 0.95rem;
-  }
-  div.andy-assessment-feedback.is-pass {
-    border-color: #a5d6a7;
-    background: #e8f5e9;
-    color: #1b5e20;
-  }
-  div.andy-assessment-feedback.is-fail {
-    border-color: #ef9a9a;
-    background: #ffebee;
-    color: #b71c1c;
-  }
-  div.andy-assessment-feedback ul {
-    margin: 0.5rem 0 0;
-    padding-left: 1.25rem;
-  }
-  p.andy-assessment-feedback-header {
-    margin: 0;
-    font-weight: 600;
-  }
-`)
 
 andyassessmentTypeInit()
