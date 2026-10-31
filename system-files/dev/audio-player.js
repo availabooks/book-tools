@@ -259,6 +259,66 @@
         bar.hidden = false
     })
 
+    // Callouts whose label is an inline ::before on their first paragraph
+    // (see css.css) — .objectives' label is a block ::before on the div itself.
+    const INLINE_LABEL_CALLOUTS = ["note", "tip", "term", "caution", "review"]
+
+    /**
+     * The narratable element a click should make current, or null: a
+     * heading via its section number, or a callout via its label. The
+     * labels are CSS ::before content with no DOM node of their own (a click
+     * on one lands on its owner element), so they're hit-tested by position.
+     * @param {MouseEvent} event - A document click.
+     */
+    function narrationTarget(event) {
+        const target = event.target
+        if (!(target instanceof Element)) { return null }
+
+        const sectionNumber = target.closest(".header-section-number")
+        if (sectionNumber) { return sectionNumber.closest("[data-audio-id]") }
+
+        if (target.matches(".objectives[data-audio-id]")) {
+            const first = target.firstElementChild
+            if (!first || event.clientY < first.getBoundingClientRect().top) { return target }
+            return null
+        }
+
+        const paragraph = target.closest("blockquote p:first-child")
+        const callout = paragraph && paragraph.closest("[data-audio-id]")
+        if (!callout || !INLINE_LABEL_CALLOUTS.some((name) => callout.classList.contains(name))) { return null }
+        // The label sits on the same line as, and left of, the paragraph's
+        // first real character.
+        const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT)
+        let text = walker.nextNode()
+        while (text && !text.textContent.trim()) { text = walker.nextNode() }
+        if (!text) { return null }
+        const offset = text.textContent.search(/\S/)
+        const range = document.createRange()
+        range.setStart(text, offset)
+        range.setEnd(text, offset + 1)
+        const rect = range.getClientRects()[0]
+        if (!rect) { return null }
+        const onLabel = event.clientY >= rect.top && event.clientY <= rect.bottom && event.clientX < rect.left
+        return onLabel ? callout : null
+    }
+
+    // Same as the skip buttons (skipTo keeps playing only if already playing).
+    document.addEventListener("click", (event) => {
+        const el = narrationTarget(event)
+        if (!el) { return }
+        const i = clips.findIndex((clip) => clip.id === el.dataset.audioId)
+        if (i === -1) { return }
+        if (bar.hidden) {
+            bar.hidden = false
+            reopenButton.hidden = true
+        }
+        skipTo(i)
+    })
+
+    // Lets css.css show section numbers and callout labels as clickable
+    // only on pages that actually have narration.
+    document.body.classList.add("has-narration")
+
     updateVolumeIcon()
     loadClip(startIndex)
 })()

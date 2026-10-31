@@ -58,6 +58,11 @@ book.** Where it and this guide disagree, `AGENTS.md` wins for that book.
   everything in `AGENTS.md`.
 - Initialize New Book creates both files with a short starter `AGENTS.md`. If a book
   is missing them, create them the same way.
+- A brand-new book's starter `AGENTS.md` opens with a "Start here" section: interview
+  the author (title, description, number of chapters, the class it supports and how
+  many weeks that runs, and how AI should be used in the book), then create one
+  chapter file per planned chapter holding just a summary of what it will cover.
+  Follow it before anything else, and delete the section once it's done.
 - When an author gives you a rule that should hold for the whole book ("always call
   them *learners*", "every chapter ends with a summary"), offer to add it to that
   book's `AGENTS.md` so the next session follows it too.

@@ -250,10 +250,23 @@ function updateLoginButton() {
         const name = [globals.user.firstName, globals.user.lastName].filter(Boolean).join(" ")
         loginButton.title = name || globals.user.email
         loginButton.classList.add("logged-in")
+        // The reader's chosen profile avatar (app /api/profiles), in place of the person icon.
+        const avatarSrc = globals.user.profile && globals.user.profile.avatarSrc
+        if (avatarSrc) {
+            const img = document.createElement("img")
+            img.className = "login-avatar"
+            img.src = globals.appUrl + avatarSrc
+            img.alt = ""
+            loginButton.replaceChildren(img)
+            loginButton.classList.add("has-avatar")
+            return
+        }
     } else {
         loginButton.title = "Log in"
         loginButton.classList.remove("logged-in")
     }
+    loginButton.classList.remove("has-avatar")
+    loginButton.textContent = "person"
 }
 
 /**
@@ -322,6 +335,14 @@ async function searchBook() {
     const query = tag("search").value
     tag("search-results").replaceChildren()
     if (!query.trim()) {
+        return
+    }
+
+    // annotations.js adds a "My notes" choice next to the search box for
+    // signed-in readers; that searches their notes on the app instead.
+    const scope = document.querySelector("input[name='search-scope']:checked")
+    if (scope && scope.value === "notes" && typeof window.searchNotes === "function") {
+        await window.searchNotes(query, tag("search-results"))
         return
     }
 
@@ -1995,13 +2016,144 @@ function makePrompt(evt, props) {
 
 }
 
+/**
+ * Opens or closes the account menu under the avatar in the page header.
+ * Signed out it offers Log in; signed in it offers Profile, Notes, and Log out.
+ * Both include a link to availabooks.com.
+ */
 function handleLogin() {
-
-    if (globals.user) {
-        window.location.href = getUrl(globals.appUrl + "/profile")
+    if (closeAccountMenu()) {
         return
     }
-    window.location.href = getUrl(globals.appUrl + "/login?next=" + encodeURIComponent(location.href))
+    const loginButton = document.querySelector(".login-button")
+    if (!loginButton) { return }
+
+    const next = encodeURIComponent(location.href)
+    const canManageRoster = Boolean(globals.user?.permissions?.includes("roster:manage"))
+    const items = globals.user
+        ? [
+            { label: "Courses", icon: "school", href: getUrl(globals.appUrl + "/courses") },
+            canManageRoster && { label: "Roster", icon: "groups", href: courseScopedAppUrl("/roster") },
+            { label: "Submissions", icon: "assignment_turned_in", href: courseScopedAppUrl("/submissions") },
+            { label: "Notes", icon: "sticky_note_2", href: getUrl(globals.appUrl + "/notes") },
+            { label: "Profile", icon: "account_circle", href: getUrl(globals.appUrl + "/profile?next=" + next) },
+            { label: "Availabooks.com", icon: "public", href: "https://availabooks.com" },
+            { label: "Log out", icon: "logout", onclick: handleLogout },
+        ].filter(Boolean)
+        : [
+            { label: "Availabooks.com", icon: "public", href: "https://availabooks.com" },
+            { label: "Log in", icon: "login", href: getUrl(globals.appUrl + "/login?next=" + next) },
+        ]
+
+    const menu = document.createElement("div")
+    menu.className = "account-menu"
+    menu.setAttribute("role", "menu")
+    for (const item of items) {
+        const link = document.createElement("a")
+        link.className = "account-menu-item"
+        link.setAttribute("role", "menuitem")
+        link.href = item.href || "#"
+        const icon = document.createElement("span")
+        icon.className = "material-symbols-outlined"
+        icon.setAttribute("aria-hidden", "true")
+        icon.textContent = item.icon
+        link.append(icon, item.label)
+        if (item.onclick) {
+            link.addEventListener("click", (event) => {
+                event.preventDefault()
+                closeAccountMenu()
+                item.onclick()
+            })
+        }
+        menu.append(link)
+    }
+
+    // Fixed to the viewport so the sticky header's overflow can't clip it.
+    const rect = loginButton.getBoundingClientRect()
+    menu.style.top = `${rect.bottom + 6}px`
+    menu.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`
+    document.body.append(menu)
+    globals.accountMenu = menu
+
+    // Deferred so the click that opened the menu doesn't immediately close it.
+    setTimeout(() => {
+        document.addEventListener("click", onAccountMenuOutsideClick)
+        document.addEventListener("keydown", onAccountMenuKeydown)
+        window.addEventListener("resize", closeAccountMenu)
+    })
+}
+
+/**
+ * Pro app URL carrying this tab's selected course, so course pages open on it.
+ * @param {string} path - App path beginning with `/`.
+ */
+function courseScopedAppUrl(path) {
+    const url = new URL(path, globals.appUrl + "/")
+    const courseId = window.AvailabooksCourseSession?.getSelectedCourseId?.() || globals.user?.organizationId
+    if (courseId) {
+        url.searchParams.set("courseId", courseId)
+    }
+    return getUrl(url.toString())
+}
+
+/**
+ * Removes the account menu if it is open. Returns true when it was open.
+ */
+function closeAccountMenu() {
+    const menu = globals.accountMenu
+    if (!menu) {
+        return false
+    }
+    menu.remove()
+    globals.accountMenu = null
+    document.removeEventListener("click", onAccountMenuOutsideClick)
+    document.removeEventListener("keydown", onAccountMenuKeydown)
+    window.removeEventListener("resize", closeAccountMenu)
+    return true
+}
+
+/**
+ * Closes the account menu on a click outside it (the avatar toggles it itself).
+ * @param {MouseEvent} event - Document click.
+ */
+function onAccountMenuOutsideClick(event) {
+    const target = event.target
+    if (!(target instanceof Node)) {
+        return
+    }
+    if (globals.accountMenu?.contains(target) || document.querySelector(".login-button")?.contains(target)) {
+        return
+    }
+    closeAccountMenu()
+}
+
+/**
+ * Closes the account menu on Escape.
+ * @param {KeyboardEvent} event - Document keydown.
+ */
+function onAccountMenuKeydown(event) {
+    if (event.key === "Escape") {
+        closeAccountMenu()
+    }
+}
+
+/**
+ * Signs out of Pro, tells other tabs, and reloads the page signed out.
+ */
+async function handleLogout() {
+    try {
+        await fetch(globals.appUrl + "/api/auth/logout", {
+            method: "POST",
+            credentials: "include",
+            headers: { Accept: "application/json" },
+        })
+    } catch (err) {
+        // Still reset this tab; the next /me call shows the real session.
+        console.warn("handleLogout - logout request failed:", err)
+    }
+    window.AvailabooksCourseSession?.setSelectedCourseId?.(null)
+    publishAuthSync({ reason: "sign-out" })
+    location.reload()
 }
 
 function getUrl(url) {

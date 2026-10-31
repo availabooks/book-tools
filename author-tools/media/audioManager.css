@@ -1,0 +1,103 @@
+/* Manage Chapter Audio panel — layered on top of assessmentEditor.css's
+   shared .app/.top/.card/.error rules. */
+
+.app {
+  max-width: 1100px;
+}
+
+.top-actions select {
+  width: auto;
+  max-width: 22rem;
+  margin: 0;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--gap);
+  margin-bottom: 0.75rem;
+}
+
+.select-actions,
+.clip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.toolbar button {
+  width: auto;
+  margin: 0;
+  padding: 0.25rem 0.65rem;
+}
+
+.clip-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+button.danger {
+  color: var(--vscode-errorForeground);
+}
+
+.summary,
+.hint,
+.clip-id {
+  opacity: 0.7;
+  font-size: 0.85em;
+}
+
+.summary {
+  margin-left: 0.5rem;
+}
+
+table.clips {
+  width: 100%;
+  margin: 0;
+}
+
+table.clips th,
+table.clips td {
+  padding: 0.35rem 0.5rem;
+  vertical-align: middle;
+  background: transparent;
+}
+
+table.clips tr.selected td {
+  background: var(--vscode-list-inactiveSelectionBackground, color-mix(in srgb, var(--vscode-focusBorder) 15%, transparent));
+}
+
+table.clips input[type="checkbox"] {
+  margin: 0;
+}
+
+table.clips .status,
+table.clips .role {
+  white-space: nowrap;
+}
+
+table.clips .text {
+  width: 100%;
+}
+
+.clip-id {
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+
+.badge.has-audio {
+  color: var(--vscode-testing-iconPassed, #3fb950);
+  font-weight: 600;
+}
+
+.badge.missing {
+  opacity: 0.6;
+}
+
+table.clips audio {
+  height: 2rem;
+  width: 15rem;
+}

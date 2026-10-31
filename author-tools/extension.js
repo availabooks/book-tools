@@ -7,6 +7,7 @@ const { listAiPrompts, PROMPTS_DIR } = require("./aiPrompts");
 const { openAssessmentEditor } = require("./assessmentEditor");
 const { ChapterEditorProvider, CHAPTER_EDITOR_VIEW_TYPE } = require("./chapterEditor");
 const { openBookInfoEditor } = require("./bookInfoEditor");
+const { openAudioManager } = require("./audioManager");
 const { deployPreview, stagePreview } = require("./staticDeploy");
 const {
   PUBLIC_SITE_ORIGIN: NARRATION_SITE_ORIGIN,
@@ -1034,6 +1035,9 @@ class AuthorToolsController {
         break;
       case "generateChapterAudio":
         vscode.commands.executeCommand("authorTools.generateChapterAudio");
+        break;
+      case "manageChapterAudio":
+        vscode.commands.executeCommand("authorTools.manageChapterAudio");
         break;
       case "cancelChapterAudio":
         if (this.chapterAudioCancel) {
@@ -2235,33 +2239,11 @@ async function pickNarrationSite(bookDir, config, siteSlug) {
  * @param {AuthorToolsController} controller - Shows progress in the sidebar.
  */
 async function generateChapterAudio(bookDir, config, controller) {
-  if (!config.audioEnabled) {
-    await offerToEnableAudio(bookDir);
+  const target = await pickNarrationTarget(bookDir, config);
+  if (!target) {
     return;
   }
-  let siteSlug;
-  try {
-    siteSlug = appSlugFor(config);
-  } catch (error) {
-    vscode.window.showErrorMessage(error.message);
-    return;
-  }
-
-  const baseUrl = await pickNarrationSite(bookDir, config, siteSlug);
-  if (!baseUrl) {
-    return;
-  }
-  const isPublished = baseUrl.startsWith(NARRATION_SITE_ORIGIN);
-
-  let chapters;
-  try {
-    chapters = await fetchSiteChapters(baseUrl);
-  } catch (error) {
-    vscode.window.showErrorMessage(
-      `${error.message} ${isPublished ? "Has this book been published?" : "Stage the preview again (Preview ▸ Stage Preview Online)."}`,
-    );
-    return;
-  }
+  const { baseUrl, isPublished, chapters } = target;
   const ALL = "$(list-flat) All chapters";
   const chapterChoice = await vscode.window.showQuickPick(
     [
@@ -2317,9 +2299,80 @@ async function generateChapterAudio(bookDir, config, controller) {
   }
 
   const scope = selected.length === 1 ? selected[0].label : "all chapters";
+  await runNarrationWithProgress(controller, {
+    baseUrl,
+    isPublished,
+    chapters: selected,
+    mode: modeChoice.mode,
+    narration,
+    scope,
+    voicesChanged,
+  });
+}
+
+/**
+ * The opening both narration commands share: makes sure the book has audio
+ * enabled, asks which deployed site to work on, and loads its chapter list.
+ * Returns undefined, having already told the author why, when there's
+ * nothing to work on.
+ * @param {string} bookDir
+ * @param {object} config - Parsed config.json.
+ * @returns {Promise<{ baseUrl: string, isPublished: boolean, chapters: { href: string, label: string, title: string }[] } | undefined>}
+ */
+async function pickNarrationTarget(bookDir, config) {
+  if (!config.audioEnabled) {
+    await offerToEnableAudio(bookDir);
+    return undefined;
+  }
+  let siteSlug;
+  try {
+    siteSlug = appSlugFor(config);
+  } catch (error) {
+    vscode.window.showErrorMessage(error.message);
+    return undefined;
+  }
+
+  const baseUrl = await pickNarrationSite(bookDir, config, siteSlug);
+  if (!baseUrl) {
+    return undefined;
+  }
+  const isPublished = baseUrl.startsWith(NARRATION_SITE_ORIGIN);
+
+  let chapters;
+  try {
+    chapters = await fetchSiteChapters(baseUrl);
+  } catch (error) {
+    vscode.window.showErrorMessage(
+      `${error.message} ${isPublished ? "Has this book been published?" : "Stage the preview again (Preview ▸ Stage Preview Online)."}`,
+    );
+    return undefined;
+  }
+  return { baseUrl, isPublished, chapters };
+}
+
+/**
+ * Runs one narration (see narration.js's generateChapterAudio) with progress
+ * in a cancellable notification mirrored under the sidebar's Generate Chapter
+ * Audio button, whose Cancel stops the run just like the notification's.
+ * Only one run at a time: the sidebar has a single progress bar.
+ * @param {AuthorToolsController} controller
+ * @param {{
+ *   baseUrl: string,
+ *   isPublished: boolean,
+ *   chapters: { href: string, label: string, title: string }[],
+ *   mode: "missing" | "all",
+ *   onlyIds?: Set<string>,
+ *   narration: { headingVoice: string, bodyVoice: string, rate?: string },
+ *   scope: string,
+ *   voicesChanged?: boolean,
+ * }} options - scope names the run in messages, e.g. "Chapter 3".
+ */
+async function runNarrationWithProgress(controller, { baseUrl, isPublished, chapters, mode, onlyIds, narration, scope, voicesChanged = false }) {
+  if (controller.chapterAudioCancel) {
+    vscode.window.showWarningMessage("Audio is already being generated. Wait for it to finish, or cancel it first.");
+    return;
+  }
   sharedOutput.show();
-  // Mirrors the notification's progress under the sidebar's Generate Chapter
-  // Audio button, whose Cancel stops the run just like the notification's.
   const sidebarCancel = new vscode.CancellationTokenSource();
   controller.chapterAudioCancel = sidebarCancel;
   let percent = 0;
@@ -2342,16 +2395,18 @@ async function generateChapterAudio(bookDir, config, controller) {
         },
       };
       try {
-        log(`$ generate audio for ${scope} of ${baseUrl} (${modeChoice.mode === "all" ? "every paragraph" : "missing clips only"})`);
+        const what = onlyIds ? `${onlyIds.size} selected clip(s), re-recorded` : mode === "all" ? "every paragraph" : "missing clips only";
+        log(`$ generate audio for ${scope} of ${baseUrl} (${what})`);
         log(`Voices — headings/callouts: ${narration.headingVoice}; body: ${narration.bodyVoice}; rate ${narration.rate || "+0%"}.`);
-        if (voicesChanged && modeChoice.mode === "missing") {
+        if (voicesChanged && mode === "missing") {
           log("Note: existing clips keep their old voice — run again with \"Regenerate every paragraph\" to re-voice them.");
         }
         const summary = await runNarration(
           {
             baseUrl,
-            chapters: selected,
-            mode: modeChoice.mode,
+            chapters,
+            mode,
+            onlyIds,
             voices: { heading: narration.headingVoice, body: narration.bodyVoice },
             rate: narration.rate || "+0%",
           },
@@ -2359,7 +2414,7 @@ async function generateChapterAudio(bookDir, config, controller) {
           progress,
           token,
         );
-        if (!summary.cancelled && summary.noAudioIds.length === selected.length) {
+        if (!summary.cancelled && summary.noAudioIds.length === chapters.length) {
           // Every page predates audioEnabled, so there was nothing to narrate.
           const where = isPublished ? "The published site" : "This staged preview";
           const action = isPublished ? "Publish Manuscript to Web" : "Stage Preview Online";
@@ -2393,7 +2448,7 @@ async function generateChapterAudio(bookDir, config, controller) {
         if (summary.generated > 0) {
           log("Clips are served with long-lived caching, so a re-recorded clip may need a hard refresh to be heard.");
         }
-        const openUrl = `${baseUrl}/${selected.length === 1 ? selected[0].href : ""}`;
+        const openUrl = `${baseUrl}/${chapters.length === 1 ? chapters[0].href : ""}`;
         // Not awaited, for the same reason as staticDeploy.js's toasts.
         vscode.window.showInformationMessage(`Narration: ${result}`, "Open in Browser").then((choice) => {
           if (choice === "Open in Browser") {
@@ -2411,6 +2466,73 @@ async function generateChapterAudio(bookDir, config, controller) {
   );
   controller.chapterAudioCancel = undefined;
   sidebarCancel.dispose();
+}
+
+/**
+ * The book's narration voices, re-read from config.json (a Manage Chapter
+ * Audio panel can outlive edits to them), asking for them when unset.
+ * Returns undefined if cancelled.
+ * @param {string} bookDir
+ */
+async function narrationVoicesFor(bookDir) {
+  const config = JSON.parse(fs.readFileSync(path.join(bookDir, "config.json"), "utf8"));
+  const narration = config.narration || {};
+  if (narration.headingVoice && narration.bodyVoice) {
+    return narration;
+  }
+  return chooseNarrationVoices(bookDir, narration);
+}
+
+/**
+ * "Manage Chapter Audio": opens a panel listing one deployed chapter's
+ * clips, where the author can play them and delete or re-record the
+ * selected ones (see audioManager.js).
+ * @param {vscode.ExtensionContext} context
+ * @param {string} bookDir
+ * @param {object} config - Parsed config.json.
+ * @param {AuthorToolsController} controller - Shows regenerate progress in the sidebar.
+ */
+async function manageChapterAudio(context, bookDir, config, controller) {
+  const target = await pickNarrationTarget(bookDir, config);
+  if (!target) {
+    return;
+  }
+  const { baseUrl, isPublished, chapters } = target;
+  const chapterChoice = await vscode.window.showQuickPick(
+    chapters.map((chapter) => ({ label: chapter.title, description: chapter.label, chapter })),
+    { title: `Manage audio for which ${isPublished ? "published" : "staged"} chapter?`, matchOnDescription: true },
+  );
+  if (!chapterChoice) {
+    return;
+  }
+  openAudioManager(context, {
+    baseUrl,
+    isPublished,
+    chapters,
+    initialHref: chapterChoice.chapter.href,
+    log,
+    regenerate: async (chapter, ids) => {
+      let narration;
+      try {
+        narration = await narrationVoicesFor(bookDir);
+      } catch (error) {
+        vscode.window.showErrorMessage(String(error.message || error));
+        return;
+      }
+      if (!narration) {
+        return;
+      }
+      await runNarrationWithProgress(controller, {
+        baseUrl,
+        isPublished,
+        chapters: [chapter],
+        mode: "all",
+        onlyIds: new Set(ids),
+        narration,
+        scope: `${ids.length} clip${ids.length === 1 ? "" : "s"} of ${chapter.label}`,
+      });
+    },
+  });
 }
 
 /**
@@ -2617,6 +2739,10 @@ function activate(context) {
 
     vscode.commands.registerCommand("authorTools.generateChapterAudio", () =>
       withBookAndConfig((bookDir, config) => generateChapterAudio(bookDir, config, controller)),
+    ),
+
+    vscode.commands.registerCommand("authorTools.manageChapterAudio", () =>
+      withBookAndConfig((bookDir, config) => manageChapterAudio(context, bookDir, config, controller)),
     ),
   );
 }

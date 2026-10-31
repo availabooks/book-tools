@@ -182,6 +182,48 @@ transform: translateY(-1px);
 background:#2e7d32;
 color:#fff;
 }
+/* Signed in with a profile avatar: the picture replaces the person icon. */
+.login-button.has-avatar{
+background:none;
+padding:0;
+}
+.login-button .login-avatar{
+display:block;
+width:2.1rem;
+height:2.1rem;
+border-radius:999px;
+object-fit:cover;
+box-shadow:0 0 0 2px var(--surface), 0 0 0 3px var(--border);
+}
+/* Account menu opened from the avatar (system.js handleLogin). */
+.account-menu{
+position:fixed;
+z-index:1000;
+min-width:11rem;
+padding:.35rem;
+background:var(--surface);
+border:1px solid var(--border);
+border-radius:var(--radius-md);
+box-shadow:var(--shadow-md);
+}
+.account-menu-item{
+display:flex;
+align-items:center;
+gap:.6rem;
+padding:.5rem .75rem;
+border-radius:.5rem;
+color:var(--text);
+text-decoration:none;
+font-size:.95rem;
+}
+.account-menu-item:hover,
+.account-menu-item:focus-visible{
+background:var(--accent-soft);
+color:var(--accent-strong);
+}
+.account-menu-item .material-symbols-outlined{
+font-size:1.2rem;
+}
 .menu-header{
 top:0;
 position:sticky;
@@ -743,6 +785,16 @@ margin:2.25rem 0 .8rem;
 .header-section-number{
 color:var(--accent);
 font-weight:700;
+}
+/* audio-player.js makes these jump the narration player to their clip */
+body.has-narration .header-section-number,
+body.has-narration .note blockquote p:first-child::before,
+body.has-narration .tip blockquote p:first-child::before,
+body.has-narration .term blockquote p:first-child::before,
+body.has-narration .caution blockquote p:first-child::before,
+body.has-narration .review blockquote p:first-child::before,
+body.has-narration .objectives::before{
+cursor:pointer;
 }
 p{
 margin-top:0;
@@ -1418,4 +1470,248 @@ color: #78350f;
 div.post-body p.submit-status.is-error::before {
 content: "Needs attention";
 color: #b45309;
+}
+
+/* ---- Reader notes and highlights (annotations.js) ---- */
+mark.ab-hl {
+color: inherit;
+border-radius: 0.15em;
+cursor: pointer;
+}
+.ab-hl-yellow { background: rgba(250, 204, 21, 0.38); }
+.ab-hl-green { background: rgba(74, 222, 128, 0.35); }
+.ab-hl-blue { background: rgba(96, 165, 250, 0.35); }
+.ab-hl-pink { background: rgba(244, 114, 182, 0.32); }
+.ab-hl-purple { background: rgba(167, 139, 250, 0.35); }
+mark.ab-hl-changed {
+text-decoration: underline dotted rgba(100, 116, 139, 0.9);
+text-underline-offset: 0.2em;
+}
+mark.ab-hl-note-end::after {
+content: "";
+display: inline-block;
+width: 0.45em;
+height: 0.45em;
+margin-left: 0.15em;
+vertical-align: super;
+border-radius: 999px;
+background: var(--accent);
+}
+mark.ab-flash {
+outline: 3px solid var(--accent);
+outline-offset: 2px;
+}
+.ab-toolbar {
+position: absolute;
+z-index: 1000;
+display: flex;
+gap: 0.35rem;
+align-items: center;
+padding: 0.35rem 0.45rem;
+background: var(--surface);
+border: 1px solid var(--border);
+border-radius: 999px;
+box-shadow: var(--shadow-md);
+}
+.ab-toolbar button {
+font: inherit;
+font-size: 0.85rem;
+border: 0;
+background: none;
+cursor: pointer;
+color: var(--accent-strong);
+}
+.ab-swatch {
+width: 1.4rem;
+height: 1.4rem;
+border-radius: 999px !important;
+border: 2px solid transparent !important;
+padding: 0;
+cursor: pointer;
+}
+.ab-swatch-on {
+border-color: var(--accent-strong) !important;
+}
+/* Solid swatch colors; two classes so they beat ".ab-toolbar button { background: none }". */
+.ab-swatch.ab-hl-yellow { background: #facc15; }
+.ab-swatch.ab-hl-green { background: #4ade80; }
+.ab-swatch.ab-hl-blue { background: #60a5fa; }
+.ab-swatch.ab-hl-pink { background: #f472b6; }
+.ab-swatch.ab-hl-purple { background: #a78bfa; }
+.ab-note-button {
+display: inline-flex;
+align-items: center;
+gap: 0.15rem;
+font-weight: 600;
+}
+.ab-panel {
+position: fixed;
+top: 0;
+right: 0;
+bottom: 0;
+z-index: 1001;
+width: min(24rem, 100vw);
+overflow-y: auto;
+padding: 1rem;
+background: var(--surface);
+border-left: 1px solid var(--border);
+box-shadow: var(--shadow-md);
+font-size: 0.95rem;
+}
+.ab-panel-head {
+display: flex;
+justify-content: space-between;
+align-items: center;
+}
+.ab-panel-head h2 {
+margin: 0;
+font-size: 1.15rem;
+}
+.ab-panel-head button {
+border: 0;
+background: none;
+cursor: pointer;
+}
+.ab-panel h3 {
+margin: 1.25rem 0 0.25rem;
+font-size: 1rem;
+}
+.ab-card {
+margin: 0.75rem 0;
+padding: 0.75rem;
+border: 1px solid var(--border);
+border-radius: var(--radius-md);
+}
+.ab-card-detached {
+border-style: dashed;
+}
+.ab-quote {
+margin: 0 0 0.5rem;
+padding-left: 0.6rem;
+border-left: 3px solid var(--border);
+color: var(--text-muted);
+font-style: italic;
+}
+.ab-quote-block {
+font-size: 0.85rem;
+max-height: 8rem;
+overflow-y: auto;
+}
+.ab-changed {
+margin-bottom: 0.5rem;
+padding: 0.5rem;
+border-radius: 0.4rem;
+background: #fffbeb;
+font-size: 0.85rem;
+}
+.ab-changed p,
+.ab-was,
+.ab-set-label {
+margin: 0 0 0.35rem;
+}
+.ab-set-label,
+.ab-was,
+.ab-hint {
+color: var(--text-muted);
+font-size: 0.8rem;
+}
+.ab-card textarea {
+width: 100%;
+box-sizing: border-box;
+font: inherit;
+padding: 0.4rem;
+border: 1px solid var(--border);
+border-radius: 0.35rem;
+}
+.ab-body {
+white-space: pre-wrap;
+}
+.ab-colors,
+.ab-actions {
+display: flex;
+flex-wrap: wrap;
+gap: 0.4rem;
+margin-top: 0.5rem;
+}
+.ab-actions button,
+.ab-changed button {
+font: inherit;
+font-size: 0.85rem;
+padding: 0.3rem 0.6rem;
+border: 1px solid var(--border);
+border-radius: 0.35rem;
+background: var(--surface);
+cursor: pointer;
+}
+.ab-actions button.ab-danger {
+color: #b91c1c;
+}
+.ab-actions button.ab-danger-confirm {
+background: #b91c1c;
+border-color: #b91c1c;
+color: #fff;
+}
+.ab-confirm-text {
+align-self: center;
+font-size: 0.85rem;
+font-weight: 600;
+}
+#ab-menu {
+margin: 0.75rem 0;
+}
+.ab-row,
+.ab-set-row {
+display: flex;
+align-items: center;
+gap: 0.35rem;
+}
+.ab-set-title {
+flex: 1;
+}
+#ab-search-scope {
+gap: 0.75rem;
+font-size: 0.85rem;
+margin-top: 0.35rem;
+}
+.ab-search-quote,
+.ab-search-body {
+display: block;
+}
+.ab-search-quote {
+font-style: italic;
+color: var(--text-muted);
+}
+/* Someone else's highlight, from a note set shared with the reader. */
+mark.ab-hl-other {
+box-shadow: inset 0 -2px 0 rgba(15, 23, 42, 0.35);
+}
+.ab-author {
+display: flex;
+align-items: center;
+gap: 0.4rem;
+margin: 0 0 0.4rem;
+color: var(--text-muted);
+font-size: 0.8rem;
+}
+.ab-author img,
+.ab-set-owner img {
+width: 1.4rem;
+height: 1.4rem;
+border-radius: 999px;
+object-fit: cover;
+vertical-align: middle;
+}
+.ab-set-owner {
+display: block;
+color: var(--text-muted);
+font-size: 0.75rem;
+}
+.ab-invites {
+margin: 0.35rem 0;
+font-size: 0.85rem;
+}
+/* Last in this section: the toolbar and panel set display, which would
+   otherwise override the hidden attribute. */
+.ab-ui[hidden] {
+display: none !important;
 }
