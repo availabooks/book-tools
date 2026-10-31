@@ -10,6 +10,11 @@ const MANUSCRIPT_TARGET = "manuscript";
 
 const TASKS = [
   {
+    id: "planGenerate",
+    label: "Plan and Generate",
+    hint: "Plan the book with an AI assistant, guided by the book's AGENTS.md",
+  },
+  {
     id: "editChapters",
     label: "Edit",
     hint: "Edit the book's info, chapters, or assignments",
@@ -525,7 +530,8 @@ function AiPromptsBody() {
 }
 
 /**
- * Row in the Edit task's "Book" sub-section that opens the book info editor
+ * Row in the Edit task's "Book" sub-section (its only row — AGENTS.md lives
+ * under "Plan and Generate") that opens the book info editor
  * (title, authors, versions, ...) — a structured editor for config.json, in
  * the main editor area rather than expanding in place. Styled just like a
  * chapter/assignment file row so it reads as part of the same kind of list.
@@ -542,8 +548,8 @@ function BookInfoRow() {
 }
 
 /**
- * Row in the Edit task's "Book" sub-section that opens the book's AGENTS.md
- * (its book-wide instructions for AI assistants) as a plain Markdown file.
+ * Row in the "Plan and Generate" task that opens the book's AGENTS.md (its
+ * book-wide instructions for AI assistants) as a plain Markdown file.
  */
 function AgentInstructionsRow() {
   return button(
@@ -552,7 +558,28 @@ function AgentInstructionsRow() {
       class: "file-row",
       onclick: () => vscode.postMessage({ type: "editAgentInstructions" }),
     },
-    "AI Instructions",
+    "AGENTS.md",
+  );
+}
+
+/**
+ * The "Plan and Generate" task's body: how to start the planning interview
+ * a new book's AGENTS.md opens with (see bookScaffold.js's
+ * PLANNING_INTERVIEW), plus the row that opens AGENTS.md for editing.
+ */
+function PlanGenerateBody() {
+  return div(
+    { class: "task-body" },
+    p(
+      { class: "choice-hint" },
+      "To plan this book, open your AI assistant and ask it to begin the interview defined in AGENTS.md. ",
+      "It will ask you about the book, then create the chapter files from your answers.",
+    ),
+    p(
+      { class: "choice-hint" },
+      "AGENTS.md holds the book-wide instructions every AI assistant follows. Edit it to change the interview or add your own guidance.",
+    ),
+    div({ class: "checklist" }, AgentInstructionsRow()),
   );
 }
 
@@ -666,7 +693,7 @@ function EditChaptersBody() {
         "book",
         "Book",
         undefined,
-        div({ class: "checklist" }, BookInfoRow(), AgentInstructionsRow()),
+        div({ class: "checklist" }, BookInfoRow()),
       ),
       EditSubSection(
         "chapters",
@@ -1061,6 +1088,9 @@ function TaskList() {
   return div(
     { class: "tasks" },
     ...TASKS.map((task) => {
+      if (task.id === "planGenerate") {
+        return TaskDetails(task, PlanGenerateBody());
+      }
       if (task.id === "editChapters") {
         return TaskDetails(task, EditChaptersBody());
       }

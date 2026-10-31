@@ -292,16 +292,28 @@ function injectChapterAudio(html, bookSlug, usedIds) {
   const $ = loadFragment(html);
   const audioClips = [];
 
-  function markNarratable(el) {
-    const text = $(el).text().replace(/\s+/g, " ").trim();
+  for (const el of chapterBlocks($)) {
+    const text = blockText($, el);
     if (!text) {
-      return;
+      continue;
     }
     const id = paragraphHashId(text, usedIds);
     $(el).attr("data-audio-id", id);
     audioClips.push({ id, src: `/audio/${bookSlug}/${id}.mp3` });
   }
 
+  return { html: $.html(), audioClips };
+}
+
+/**
+ * A chapter fragment's top-level blocks in document order: each direct child
+ * of the body, except that a top-level <ul>/<ol> contributes its own <li>s
+ * instead, and the footnotes section is left out. The narration units of
+ * injectChapterAudio and the annotation anchors of injectBlockIds.
+ * @param {import("cheerio").CheerioAPI} $ - Loaded chapter fragment.
+ */
+function chapterBlocks($) {
+  const blocks = [];
   $.root()
     .children()
     .filter((_, el) => !$(el).hasClass("footnotes"))
@@ -310,13 +322,51 @@ function injectChapterAudio(html, bookSlug, usedIds) {
       if (tagName === "ul" || tagName === "ol") {
         $(el)
           .children("li")
-          .each((_, li) => markNarratable(li));
+          .each((_, li) => {
+            blocks.push(li);
+          });
         return;
       }
-      markNarratable(el);
+      blocks.push(el);
     });
+  return blocks;
+}
 
-  return { html: $.html(), audioClips };
+/**
+ * A block's text with tags stripped and whitespace collapsed — what its
+ * hash id is computed from.
+ * @param {import("cheerio").CheerioAPI} $ - Loaded chapter fragment.
+ * @param {import("domhandler").Element} el - One of chapterBlocks($).
+ */
+function blockText($, el) {
+  return $(el).text().replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Sets data-block-id="<hash>" on every block with text (see chapterBlocks),
+ * for every book — reader notes and highlights anchor to these
+ * (system-files/dev/annotations-anchor.js). Same paragraphHashId content hash
+ * as data-audio-id, kept as its own attribute so audio stays opt-in.
+ * Also returns the chapter's contentHash, a hash of all its block text, which
+ * book.json publishes so the reader can tell whether a chapter changed since
+ * a note was anchored.
+ * @param {string} html - Chapter body HTML fragment.
+ * @param {Set<string>} usedIds - Block ids already assigned in this book
+ *   build; one Set per book, shared across chapters (as for injectChapterAudio).
+ */
+function injectBlockIds(html, usedIds) {
+  const $ = loadFragment(html);
+  const texts = [];
+  for (const el of chapterBlocks($)) {
+    const text = blockText($, el);
+    if (!text) {
+      continue;
+    }
+    $(el).attr("data-block-id", paragraphHashId(text, usedIds));
+    texts.push(text);
+  }
+  const contentHash = crypto.createHash("sha1").update(texts.join("\n")).digest("hex").slice(0, 12);
+  return { html: $.html(), contentHash };
 }
 
 /**
@@ -647,6 +697,7 @@ module.exports = {
   makeAiConversation,
   runPreProcess,
   injectChapterAudio,
+  injectBlockIds,
   buildAudioManifestScript,
   removeDivsWithAnyClass,
   chapterNumberFromFilename,

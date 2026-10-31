@@ -19,6 +19,7 @@ const {
   collectFigureNumbers,
   rewriteFigureLinks,
   injectChapterAudio,
+  injectBlockIds,
   buildAudioManifestScript,
 } = require("./html");
 const { buildTocHtml, buildBookJson } = require("./toc");
@@ -305,6 +306,8 @@ async function buildOneVersion(
   // one chapter's, to avoid two different paragraphs in different chapters
   // silently sharing the same clip.
   const usedAudioIds = new Set();
+  // Same flat per-book namespace for the annotation anchors (data-block-id).
+  const usedBlockIds = new Set();
 
   fs.mkdirSync(versionOutDir, { recursive: true });
 
@@ -356,7 +359,8 @@ async function buildOneVersion(
   for (const entry of built) {
     const { chapter } = entry;
     const heading = `${chapterLabel} ${chapterNumberFromFilename(chapter.filename)}: ${chapter.title}`;
-    const headed = prependChapterHeading(entry.html, heading);
+    const { html: headed, contentHash } = injectBlockIds(prependChapterHeading(entry.html, heading), usedBlockIds);
+    entry.contentHash = contentHash;
     if (!config.audioEnabled) {
       entry.html = headed;
       entry.audioClips = [];
@@ -400,6 +404,11 @@ async function buildOneVersion(
     if (skillsJson) {
       modules.push("learner-profile");
     }
+    // Reader notes and highlights (signed-in readers), on for every book
+    // unless config opts out.
+    if (config.annotationsEnabled !== false) {
+      modules.push("annotations-anchor", "annotations");
+    }
     const page = insertChapterModuleScripts(
       markPagefindBody(chapterPageHtml(templateHtml, html, chapter.title)),
       modules,
@@ -411,12 +420,15 @@ async function buildOneVersion(
     writtenCount += 1;
   }
 
-  const tocChapters = built.map(({ chapter, html }) => ({
+  const tocChapters = built.map(({ chapter, html, contentHash }) => ({
     label: `${chapterLabel} ${chapterNumberFromFilename(chapter.filename)}`,
     id: chapter.id,
     href: chapter.filename,
     text: chapter.title,
     sections: sectionsFromChapterHtml(html),
+    // Changes whenever the chapter's text does; annotations compare it to
+    // the hash they were anchored against (annotations-anchor.js).
+    contentHash,
   }));
   const tocHtml = buildTocHtml(config, tocChapters, log);
   const tocPage = tocPageHtml(templateHtml, tocHtml, config.title || "Table of Contents");
@@ -427,7 +439,14 @@ async function buildOneVersion(
   );
   log(`  Wrote ${logPrefix}index.html`);
 
-  fs.writeFileSync(path.join(versionOutDir, "book.json"), buildBookJson(skillsJson ? { ...config, skills: skillsJson } : config, tocChapters), "utf8");
+  // currentVersion tells annotations which variant of a multi-version book
+  // they were made in.
+  const bookJsonInfo = {
+    ...config,
+    ...(skillsJson ? { skills: skillsJson } : {}),
+    ...(allVersionNames.length > 1 ? { currentVersion: versionName } : {}),
+  };
+  fs.writeFileSync(path.join(versionOutDir, "book.json"), buildBookJson(bookJsonInfo, tocChapters), "utf8");
   log(`  Wrote ${logPrefix}book.json`);
 
   const { fileCount: assessmentCount } = await buildAssessmentFiles(bookDir, versionOutDir, log);

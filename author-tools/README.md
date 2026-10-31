@@ -72,8 +72,12 @@ and enter the book's title. Its slug is always the repo's own name (the
 folder it's cloned into) — not something you type separately, so there's
 exactly one name to keep straight for a book. This scaffolds `config.json`,
 a first chapter, and a starter `AGENTS.md` (instructions for AI assistants
-working on this book, which you fill in; see "Book-specific instructions" in
-`authoring-chapters.md`) with a one-line `CLAUDE.md` that imports it, makes the book's first commit (on both your own draft
+working on this book; see "Book-specific instructions" in
+`authoring-chapters.md`) with a one-line `CLAUDE.md` that imports it. The
+starter tells the first AI session to interview you about the book (title,
+description, number of chapters, the class it supports and its length in
+weeks, and how AI should be used) and then create a summary file for each
+chapter, filling in `AGENTS.md` from your answers. It also makes the book's first commit (on both your own draft
 branch and `manuscript`), and registers the book with Availabooks with you
 as its first publish-access owner. "Add Book…" also works for a book that
 already exists and is just new to your machine — pick it up with no

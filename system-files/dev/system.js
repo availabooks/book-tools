@@ -325,6 +325,14 @@ async function searchBook() {
         return
     }
 
+    // annotations.js adds a "My notes" choice next to the search box for
+    // signed-in readers; that searches their notes on the app instead.
+    const scope = document.querySelector("input[name='search-scope']:checked")
+    if (scope && scope.value === "notes" && typeof window.searchNotes === "function") {
+        await window.searchNotes(query, tag("search-results"))
+        return
+    }
+
     let pagefind
     try {
         pagefind = await loadPagefind()
