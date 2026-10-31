@@ -205,7 +205,8 @@
      * text joined with " ¶ " so the reviewer's context is kept intact.
      * The right-click itself must land on one of those blocks, so
      * right-clicking elsewhere keeps the normal browser menu.
-     * @param {Node} clicked - The right-clicked node.
+     * @param {Node} [clicked] - The right-clicked node; omitted when opened
+     *   from the notes toolbar, which has no click inside the text.
      */
     function selectionContext(clicked) {
         const selection = window.getSelection()
@@ -215,7 +216,7 @@
         const range = selection.getRangeAt(0)
         const touched = feedbackBlocks().filter((block) => range.intersectsNode(block))
         if (touched.length === 0) { return null }
-        if (!touched.some((block) => block.contains(clicked))) { return null }
+        if (clicked && !touched.some((block) => block.contains(clicked))) { return null }
         const paragraphText = touched.map(normalizedText).join(" ¶ ")
         return { highlightedText, paragraphText }
     }
@@ -344,4 +345,15 @@
         closeMenu()
         closeModal()
     })
+
+    // The notes toolbar (annotations.js) shows on every selection and offers
+    // a Feedback button that opens this modal for the current selection.
+    // Returns false when nothing usable is highlighted.
+    window.openSelectionFeedback = () => {
+        const context = selectionContext()
+        if (!context) { return false }
+        closeMenu()
+        openModal(context.paragraphText, context.highlightedText)
+        return true
+    }
 })()

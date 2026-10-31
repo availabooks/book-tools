@@ -559,6 +559,18 @@
                 },
             }, [element("span", { class: "material-symbols-outlined", text: "edit_note" }), element("span", { text: "Note" })]))
         }
+        // Book feedback (feedback.js) needs no sign-in, so it's offered either way.
+        if (typeof window.openSelectionFeedback === "function") {
+            toolbar.appendChild(element("button", {
+                type: "button",
+                class: "ab-note-button",
+                title: "Send feedback about this text to the author",
+                onclick: () => {
+                    hideToolbar()
+                    window.openSelectionFeedback()
+                },
+            }, [element("span", { class: "material-symbols-outlined", text: "rate_review" }), element("span", { text: "Feedback" })]))
+        }
         const rect = range.getBoundingClientRect()
         toolbar.hidden = false
         const top = window.scrollY + rect.top - toolbar.offsetHeight - 8
