@@ -438,12 +438,51 @@
         return annotation
     }
 
-    function reportError(error) {
-        console.warn("annotations:", error)
-        const text = error && error.status === 402
+    function errorText(error) {
+        return error && error.status === 402
             ? "Notes need an Availabooks account."
             : "Could not save that. Check your connection and try again."
-        if (typeof showToast === "function") { showToast(text, "error") }
+    }
+
+    function reportError(error) {
+        console.warn("annotations:", error)
+        if (typeof showToast === "function") { showToast(errorText(error), "error") }
+    }
+
+    /**
+     * Runs a save from a button in a note card: the button reads "Saving…"
+     * meanwhile, and a failure is shown in the card (not only as a toast) with
+     * the reader's text left in place to try again.
+     * @param {HTMLButtonElement} button - The Save button.
+     * @param {() => Promise<unknown>} run - The save.
+     */
+    async function saveFromCard(button, run) {
+        const card = button.closest(".ab-card")
+        const old = card && card.querySelector(".ab-error")
+        if (old) { old.remove() }
+        const label = button.textContent
+        button.disabled = true
+        button.textContent = "Saving…"
+        try {
+            await run()
+            // The card may have been redrawn by the save; confirm on whichever Save button is showing now.
+            const shown = button.isConnected ? button : null
+            if (shown) {
+                shown.disabled = false
+                shown.textContent = "Saved"
+                setTimeout(() => { if (shown.textContent === "Saved") { shown.textContent = label } }, 1500)
+            }
+            if (typeof showToast === "function") { showToast("Saved", "success") }
+        } catch (error) {
+            console.warn("annotations:", error)
+            button.disabled = false
+            button.textContent = label
+            if (card) {
+                card.appendChild(element("p", { class: "ab-error", role: "alert", text: errorText(error) }))
+            } else {
+                reportError(error)
+            }
+        }
     }
 
     // ---- selection toolbar ----
@@ -708,7 +747,7 @@
             element("button", {
                 type: "button",
                 text: "Save",
-                onclick: () => saveEdit(annotation, { body: textarea.value }).catch(reportError),
+                onclick: (event) => saveFromCard(event.currentTarget, () => saveEdit(annotation, { body: textarea.value })),
             }),
             deleteButton(annotation),
         ]))
@@ -768,11 +807,12 @@
             element("button", {
                 type: "button",
                 text: "Save note",
-                onclick: () => {
+                onclick: (event) => {
                     if (!textarea.value.trim()) { textarea.focus(); return }
-                    createAnnotation(offsets, "note", color, textarea.value)
-                        .then((annotation) => openPanel({ focus: [annotation.id] }))
-                        .catch(reportError)
+                    saveFromCard(event.currentTarget, async () => {
+                        const annotation = await createAnnotation(offsets, "note", color, textarea.value)
+                        openPanel({ focus: [annotation.id] })
+                    })
                 },
             }),
             element("button", { type: "button", text: "Cancel", onclick: () => openPanel({}) }),
