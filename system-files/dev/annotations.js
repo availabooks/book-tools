@@ -189,6 +189,11 @@
         mark.appendChild(target)
     }
 
+    /** Whether the annotation carries note text. Highlights given text before the app set kind on edit are still stored as "highlight". */
+    function hasNote(annotation) {
+        return annotation.kind === "note" || Boolean(annotation.body && annotation.body.trim())
+    }
+
     function annotationById(id) {
         return state.annotations.find((annotation) => annotation.id === id) || null
     }
@@ -214,7 +219,7 @@
         }
         for (const segment of segments.reverse()) {
             const top = segment.covering[segment.covering.length - 1].annotation
-            const endsNote = segment.covering.some((entry) => entry.annotation.kind === "note" && entry.end === segment.end)
+            const endsNote = segment.covering.some((entry) => hasNote(entry.annotation) && entry.end === segment.end)
             const ids = segment.covering.map((entry) => entry.annotation.id)
             // Consecutive characters in the same text node become one wrap.
             const groups = []
@@ -835,7 +840,7 @@
             if (annotation) { panel.appendChild(annotationCard(annotation)) }
         }
         if (!view.draft && !(view.focus || []).length) {
-            const notes = state.annotations.filter((annotation) => annotation.kind === "note" && state.placed.has(annotation.id))
+            const notes = state.annotations.filter((annotation) => hasNote(annotation) && state.placed.has(annotation.id))
             panel.appendChild(element("p", {
                 class: "ab-hint",
                 text: notes.length > 0
