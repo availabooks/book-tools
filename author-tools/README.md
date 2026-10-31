@@ -100,6 +100,14 @@ when each paragraph gets its audio id. So stage or publish once more, then run
 **Generate Chapter Audio**. If you run it on a book without audio, the error has
 an **Enable Audio** button that turns it on and offers to restage.
 
+To fix individual clips, use **Manage Chapter Audio** (under Publish, or
+**Availabooks: Manage Chapter Audio…** in the Command Palette). Pick the site
+and chapter, and a panel lists every narrated paragraph with whether it has
+audio and a player for the ones that do. Check the rows you want, then click
+**Regenerate selected** to re-record them with the book's voices, or **Delete
+selected** to remove the clips. Clips are shared by id between the staged and
+published sites, so deleting one removes it from both.
+
 ### The wizard
 
 Open your book folder, then look for the **Availabooks book icon in the

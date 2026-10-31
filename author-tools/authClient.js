@@ -457,6 +457,16 @@ async function uploadAudioClip(slug, id, mp3, log) {
   return apiRequest(`/audio/${slug}/${id}.mp3`, { method: "PUT", body: mp3, contentType: "audio/mpeg" }, log);
 }
 
+/**
+ * Deletes one narration clip (a no-op server-side when it's already gone).
+ * @param {string} slug - See uploadAudioClip.
+ * @param {string} id - The element's data-audio-id.
+ * @param {(text: string) => void} [log]
+ */
+async function deleteAudioClip(slug, id, log) {
+  return apiRequest(`/audio/${slug}/${id}.mp3`, { method: "DELETE" }, log);
+}
+
 module.exports = {
   init,
   signIn,
@@ -473,4 +483,5 @@ module.exports = {
   createBook,
   removeBookOwner,
   uploadAudioClip,
+  deleteAudioClip,
 };

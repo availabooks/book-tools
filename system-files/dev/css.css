@@ -182,6 +182,48 @@ transform: translateY(-1px);
 background:#2e7d32;
 color:#fff;
 }
+/* Signed in with a profile avatar: the picture replaces the person icon. */
+.login-button.has-avatar{
+background:none;
+padding:0;
+}
+.login-button .login-avatar{
+display:block;
+width:2.1rem;
+height:2.1rem;
+border-radius:999px;
+object-fit:cover;
+box-shadow:0 0 0 2px var(--surface), 0 0 0 3px var(--border);
+}
+/* Account menu opened from the avatar (system.js handleLogin). */
+.account-menu{
+position:fixed;
+z-index:1000;
+min-width:11rem;
+padding:.35rem;
+background:var(--surface);
+border:1px solid var(--border);
+border-radius:var(--radius-md);
+box-shadow:var(--shadow-md);
+}
+.account-menu-item{
+display:flex;
+align-items:center;
+gap:.6rem;
+padding:.5rem .75rem;
+border-radius:.5rem;
+color:var(--text);
+text-decoration:none;
+font-size:.95rem;
+}
+.account-menu-item:hover,
+.account-menu-item:focus-visible{
+background:var(--accent-soft);
+color:var(--accent-strong);
+}
+.account-menu-item .material-symbols-outlined{
+font-size:1.2rem;
+}
 .menu-header{
 top:0;
 position:sticky;
@@ -1490,6 +1532,12 @@ cursor: pointer;
 .ab-swatch-on {
 border-color: var(--accent-strong) !important;
 }
+/* Solid swatch colors; two classes so they beat ".ab-toolbar button { background: none }". */
+.ab-swatch.ab-hl-yellow { background: #facc15; }
+.ab-swatch.ab-hl-green { background: #4ade80; }
+.ab-swatch.ab-hl-blue { background: #60a5fa; }
+.ab-swatch.ab-hl-pink { background: #f472b6; }
+.ab-swatch.ab-hl-purple { background: #a78bfa; }
 .ab-note-button {
 display: inline-flex;
 align-items: center;
@@ -1598,6 +1646,16 @@ cursor: pointer;
 .ab-actions button.ab-danger {
 color: #b91c1c;
 }
+.ab-actions button.ab-danger-confirm {
+background: #b91c1c;
+border-color: #b91c1c;
+color: #fff;
+}
+.ab-confirm-text {
+align-self: center;
+font-size: 0.85rem;
+font-weight: 600;
+}
 #ab-menu {
 margin: 0.75rem 0;
 }
@@ -1622,4 +1680,38 @@ display: block;
 .ab-search-quote {
 font-style: italic;
 color: var(--text-muted);
+}
+/* Someone else's highlight, from a note set shared with the reader. */
+mark.ab-hl-other {
+box-shadow: inset 0 -2px 0 rgba(15, 23, 42, 0.35);
+}
+.ab-author {
+display: flex;
+align-items: center;
+gap: 0.4rem;
+margin: 0 0 0.4rem;
+color: var(--text-muted);
+font-size: 0.8rem;
+}
+.ab-author img,
+.ab-set-owner img {
+width: 1.4rem;
+height: 1.4rem;
+border-radius: 999px;
+object-fit: cover;
+vertical-align: middle;
+}
+.ab-set-owner {
+display: block;
+color: var(--text-muted);
+font-size: 0.75rem;
+}
+.ab-invites {
+margin: 0.35rem 0;
+font-size: 0.85rem;
+}
+/* Last in this section: the toolbar and panel set display, which would
+   otherwise override the hidden attribute. */
+.ab-ui[hidden] {
+display: none !important;
 }

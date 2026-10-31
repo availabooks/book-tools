@@ -8,12 +8,18 @@
 // may change, and lists what could not be found as "Detached notes" with the
 // paragraph they were written against — nothing is ever deleted for them.
 //
-// Also adds to the menu: show/hide, which note sets are visible, which set new
-// notes go into, and a "My notes" search scope (system.js searchBook).
+// Also adds to the menu: show/hide, the notes panel, a link to the app's
+// /notes page (creating, sharing, and invitations), and a "My notes" search
+// scope (system.js searchBook). The notes panel lists which note sets are
+// visible (the reader's own and any shared with them) and which set new notes
+// go into. Notes other people wrote show their author and
+// are underlined so shared layers stay distinguishable.
 (function () {
     "use strict"
 
     const COLORS = ["yellow", "green", "blue", "pink", "purple"]
+    /** What a shared set's role lets the reader do, for the menu. */
+    const ROLE_WORDS = { editor: "can edit", contributor: "can add notes", reader: "view only" }
     /** Page furniture inside the chapter body that is not book text. */
     const NOT_TEXT = "script, style, .ab-ui, .lp-marker"
     const WRITEBACK_MAX = 50
@@ -26,6 +32,8 @@
         user: null,
         sets: [],
         annotations: [],
+        authors: {},            // user id -> { username, displayName, avatarSrc }
+        pendingInvites: 0,
         placed: new Map(),      // annotation id -> { start, end, status }
         model: null,
         prefs: null,
@@ -222,6 +230,7 @@
             }
             groups.reverse().forEach((group, index) => {
                 const classes = ["ab-hl", `ab-hl-${top.color}`]
+                if (!isMine(top)) { classes.push("ab-hl-other") }
                 if (endsNote && index === 0) { classes.push("ab-hl-note-end") }
                 if (segment.covering.some((entry) => entry.status === "reanchored")) { classes.push("ab-hl-changed") }
                 wrap(group.node, group.from, group.to, classes.join(" "), ids)
@@ -235,6 +244,10 @@
 
     function setOf(annotation) {
         return state.sets.find((set) => set.id === annotation.setId) || null
+    }
+
+    function isMine(annotation) {
+        return Boolean(state.user) && annotation.authorId === state.user.id
     }
 
     function canChange(annotation) {
@@ -355,9 +368,16 @@
         const { sets } = await api(`/notesets?book=${encodeURIComponent(state.slug)}`)
         state.sets = sets
         const ids = visibleSetIds()
-        state.annotations = ids.length === 0 ? [] : (await api(
+        const loaded = ids.length === 0 ? { annotations: [], authors: {} } : await api(
             `/annotations?book=${encodeURIComponent(state.slug)}&chapter=${encodeURIComponent(state.chapterId)}&sets=${ids.map(encodeURIComponent).join(",")}`,
-        )).annotations
+        )
+        state.annotations = loaded.annotations
+        state.authors = loaded.authors || {}
+        try {
+            state.pendingInvites = (await api("/notesets/invites/pending")).invites.length
+        } catch (error) {
+            state.pendingInvites = 0
+        }
         placeAll()
         paint()
         renderMenu()
@@ -511,6 +531,16 @@
         document.addEventListener("mousedown", (event) => {
             if (toolbar && !toolbar.contains(event.target)) { hideToolbar() }
         })
+        // A click inside the selected text only clears the selection after
+        // mouseup, so the mouseup above can re-show the bar; hide it whenever
+        // the selection actually goes away.
+        document.addEventListener("selectionchange", () => {
+            const selection = window.getSelection()
+            if (!selection || selection.isCollapsed) { hideToolbar() }
+        })
+        document.addEventListener("keydown", (event) => {
+            if (event.key === "Escape") { hideToolbar() }
+        })
         chapterBody().addEventListener("click", (event) => {
             const mark = event.target.closest && event.target.closest("mark.ab-hl")
             if (!mark || !window.getSelection().isCollapsed) { return }
@@ -561,6 +591,20 @@
         return set && state.sets.length > 1 ? element("p", { class: "ab-set-label", text: set.title }) : null
     }
 
+    /** A small avatar and name, from a profile ({ displayName, avatarSrc }) or a fallback. */
+    function identity(profile, fallback) {
+        return [
+            profile ? element("img", { src: globals.appUrl + profile.avatarSrc, alt: "" }) : null,
+            element("span", { text: profile ? profile.displayName : fallback }),
+        ]
+    }
+
+    /** Who wrote a note, when it wasn't the reader. */
+    function authorLine(annotation) {
+        if (isMine(annotation)) { return null }
+        return element("p", { class: "ab-author" }, identity(state.authors[annotation.authorId], "Another reader"))
+    }
+
     async function saveEdit(annotation, changes) {
         const { annotation: updated } = await send("PATCH", `/annotations/${annotation.id}`, changes)
         replaceAnnotation(updated)
@@ -568,12 +612,49 @@
         renderPanel()
     }
 
+    /**
+     * A Delete button that asks for confirmation in place: the card's action
+     * row turns into "Delete this note? [Delete] [Cancel]" instead of a browser dialog.
+     * @param {object} annotation - The annotation to delete.
+     */
+    function deleteButton(annotation) {
+        const button = element("button", { type: "button", class: "ab-danger", text: "Delete" })
+        button.addEventListener("click", () => {
+            const row = button.parentNode
+            const saved = Array.from(row.childNodes)
+            const cancel = element("button", { type: "button", text: "Cancel", onclick: () => row.replaceChildren(...saved) })
+            const confirm = element("button", {
+                type: "button",
+                class: "ab-danger ab-danger-confirm",
+                text: "Delete",
+                onclick: () => {
+                    confirm.disabled = true
+                    removeAnnotation(annotation).catch((error) => {
+                        row.replaceChildren(...saved)
+                        reportError(error)
+                    })
+                },
+            })
+            row.replaceChildren(element("span", { class: "ab-confirm-text", text: "Delete this note?" }), confirm, cancel)
+            cancel.focus()
+        })
+        return button
+    }
+
     async function removeAnnotation(annotation) {
-        if (!window.confirm("Delete this note?")) { return }
         await send("DELETE", `/annotations/${annotation.id}`)
         state.annotations = state.annotations.filter((entry) => entry.id !== annotation.id)
         state.placed.delete(annotation.id)
         paint()
+        if (panelView && panelView.focus) {
+            panelView.focus = panelView.focus.filter((id) => annotationById(id))
+        }
+        // Nothing left to show (no open notes, detached notes, or chapter notes): close instead of leaving it blank.
+        const view = panelView || {}
+        if (!view.draft && !(view.focus || []).length && detached().length === 0 && chapterNotes().length === 0) {
+            closePanel()
+            return
+        }
         renderPanel()
     }
 
@@ -602,7 +683,7 @@
     function annotationCard(annotation) {
         const editable = canChange(annotation)
         const at = state.placed.get(annotation.id)
-        const card = element("section", { class: "ab-card" }, [setLabel(annotation)])
+        const card = element("section", { class: "ab-card" }, [setLabel(annotation), authorLine(annotation)])
         if (at && at.status === "reanchored") {
             card.appendChild(element("div", { class: "ab-changed" }, [
                 element("p", { text: "The book's text changed here since this was written. Originally:" }),
@@ -629,19 +710,14 @@
                 text: "Save",
                 onclick: () => saveEdit(annotation, { body: textarea.value }).catch(reportError),
             }),
-            element("button", {
-                type: "button",
-                class: "ab-danger",
-                text: "Delete",
-                onclick: () => removeAnnotation(annotation).catch(reportError),
-            }),
+            deleteButton(annotation),
         ]))
         return card
     }
 
     function detachedCard(annotation) {
         const editable = canChange(annotation)
-        const card = element("section", { class: "ab-card ab-card-detached" }, [setLabel(annotation)])
+        const card = element("section", { class: "ab-card ab-card-detached" }, [setLabel(annotation), authorLine(annotation)])
         if (annotation.anchorStatus !== "chapter" && annotation.anchor.blockText) {
             card.appendChild(element("p", { class: "ab-was", text: "Written about this passage:" }))
             card.appendChild(element("blockquote", { class: "ab-quote ab-quote-block", text: annotation.anchor.blockText }))
@@ -668,12 +744,7 @@
                 text: "Keep as chapter note",
                 onclick: () => setStatus(annotation, "chapter").catch(reportError),
             }) : null,
-            element("button", {
-                type: "button",
-                class: "ab-danger",
-                text: "Delete",
-                onclick: () => removeAnnotation(annotation).catch(reportError),
-            }),
+            deleteButton(annotation),
         ]))
         return card
     }
@@ -732,6 +803,11 @@
                     : "Select text in the chapter to highlight it or add a note.",
             }))
         }
+        if (!view.draft && !(view.focus || []).length && state.sets.length > 0) {
+            panel.appendChild(element("h3", { text: "Note sets" }))
+            panel.appendChild(element("p", { class: "ab-hint", text: "Check the sets to show (● = where new notes go)" }))
+            panel.appendChild(setList())
+        }
         const lost = detached()
         if (lost.length > 0) {
             panel.appendChild(element("h3", { text: `Detached notes (${lost.length})` }))
@@ -748,23 +824,10 @@
         }
     }
 
-    // ---- menu: show/hide, sets, write target, search scope ----
+    // ---- note sets in the panel: which show, and where new notes go ----
 
-    function renderMenu() {
-        const searchDiv = document.getElementById("search-div")
-        if (!searchDiv) { return }
-        let section = document.getElementById("ab-menu")
-        if (!section) {
-            section = element("div", { id: "ab-menu", class: "ab-ui" })
-            searchDiv.parentNode.insertBefore(section, searchDiv)
-        }
+    function setList() {
         const prefs = state.prefs.get()
-        const showBox = element("input", { type: "checkbox", id: "ab-show" })
-        showBox.checked = prefs.show
-        showBox.addEventListener("change", () => {
-            state.prefs.set({ ...state.prefs.get(), show: showBox.checked })
-            paint()
-        })
         const list = element("div", { class: "ab-set-list" })
         for (const set of state.sets) {
             const visible = element("input", { type: "checkbox", "aria-label": `Show ${set.title}` })
@@ -786,35 +849,53 @@
                 target.checked = prefs.writeTo === set.id || (!prefs.writeTo && set.role === "owner" && set === state.sets.find((s) => s.role === "owner"))
                 target.addEventListener("change", () => state.prefs.set({ ...state.prefs.get(), writeTo: set.id }))
             }
+            const owner = set.role === "owner" ? null : element("span", { class: "ab-set-owner" }, [
+                ...identity(set.owner, "Shared with you"),
+                element("span", { text: ` · ${ROLE_WORDS[set.role] || set.role}` }),
+            ])
             list.appendChild(element("div", { class: "ab-set-row" }, [
                 visible,
-                element("span", { class: "ab-set-title", text: `${set.title} (${set.annotationCount})` }),
+                element("span", { class: "ab-set-title" }, [
+                    element("span", { text: `${set.title} (${set.annotationCount})` }),
+                    owner,
+                ]),
                 target,
             ]))
         }
-        section.replaceChildren(...[
+        return list
+    }
+
+    // ---- menu: show/hide, the notes panel, the app's notes page, search scope ----
+    // Managing note sets (new, share, invitations) lives on the app's /notes page.
+
+    function renderMenu() {
+        const searchDiv = document.getElementById("search-div")
+        if (!searchDiv) { return }
+        let section = document.getElementById("ab-menu")
+        if (!section) {
+            section = element("div", { id: "ab-menu", class: "ab-ui" })
+            searchDiv.parentNode.insertBefore(section, searchDiv)
+        }
+        const showBox = element("input", { type: "checkbox", id: "ab-show" })
+        showBox.checked = state.prefs.get().show
+        showBox.addEventListener("change", () => {
+            state.prefs.set({ ...state.prefs.get(), show: showBox.checked })
+            paint()
+        })
+        const invites = state.pendingInvites
+        section.replaceChildren(
             element("h6", { text: "Notes and highlights" }),
             element("label", { class: "ab-row" }, [showBox, element("span", { text: " Show notes and highlights" })]),
-            state.sets.length > 0 ? element("p", { class: "ab-hint", text: "Note sets for this book (● = where new notes go)" }) : null,
-            list,
             element("div", { class: "ab-actions" }, [
                 element("button", { type: "button", text: "Notes panel", onclick: () => { hideMenuIfOpen(); openPanel({}) } }),
                 element("button", {
                     type: "button",
-                    text: "New note set",
-                    onclick: () => {
-                        const title = window.prompt("Name the new note set")
-                        if (!title || !title.trim()) { return }
-                        send("POST", "/notesets", { bookSlug: state.slug, title: title.trim() })
-                            .then(({ set }) => {
-                                state.prefs.set({ ...state.prefs.get(), writeTo: set.id })
-                                return reload()
-                            })
-                            .catch(reportError)
-                    },
+                    text: invites > 0 ? `My notes (${invites} invitation${invites === 1 ? "" : "s"})` : "My notes",
+                    title: "Create, share, and manage note sets",
+                    onclick: () => { window.location.href = `${globals.appUrl}/notes` },
                 }),
             ]),
-        ].filter(Boolean))
+        )
         renderSearchScope(searchDiv)
     }
 
@@ -831,7 +912,7 @@
         }
         searchDiv.appendChild(element("div", { id: "ab-search-scope", class: "ab-ui ab-row" }, [
             option("book", "Book text", true),
-            option("notes", "My notes", false),
+            option("notes", "Notes", false),
         ]))
     }
 

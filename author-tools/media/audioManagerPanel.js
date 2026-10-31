@@ -1,0 +1,229 @@
+import van from "./van.js";
+import { Icon } from "./icons.js";
+
+const vscode = acquireVsCodeApi();
+const {
+  audio, button, div, h2, header, input, label, option, p, section, select, span, table, tbody, td, th, thead, tr,
+} = van.tags;
+
+/** Set once from the extension's "init" message. */
+let chapters = [];
+let siteLabel = "";
+
+const currentHref = van.state("");
+const loading = van.state(true);
+const busy = van.state(false);
+const errorText = van.state("");
+const noManifest = van.state(false);
+/** The chapter's clips as sent by the extension: { id, text, role, exists, url }. */
+const items = van.state([]);
+const audioSlug = van.state("");
+/** Cache-buster for the players — bumped on every re-list. */
+const stamp = van.state(0);
+/** Ids of checked rows; replaced (not mutated) so van re-renders. */
+const selected = van.state(new Set());
+
+const SNIPPET_LENGTH = 140;
+
+function selectOnly(predicate) {
+  selected.val = new Set(items.val.filter(predicate).map((item) => item.id));
+}
+
+function toggle(id, checked) {
+  const next = new Set(selected.val);
+  if (checked) {
+    next.add(id);
+  } else {
+    next.delete(id);
+  }
+  selected.val = next;
+}
+
+function loadChapter(href) {
+  currentHref.val = href;
+  vscode.postMessage({ type: "loadChapter", href });
+}
+
+function act(type) {
+  errorText.val = "";
+  vscode.postMessage({ type, href: currentHref.val, audioSlug: audioSlug.val, ids: [...selected.val] });
+}
+
+function snippet(text) {
+  if (!text) {
+    return "(no text on the page)";
+  }
+  return text.length > SNIPPET_LENGTH ? `${text.slice(0, SNIPPET_LENGTH)}…` : text;
+}
+
+function ClipRow(item) {
+  return tr(
+    { class: () => (selected.val.has(item.id) ? "selected" : "") },
+    td(
+      input({
+        type: "checkbox",
+        "aria-label": `Select ${item.id}`,
+        checked: () => selected.val.has(item.id),
+        onchange: (e) => toggle(item.id, e.target.checked),
+      }),
+    ),
+    td(
+      { class: "status" },
+      item.exists
+        ? span({ class: "badge has-audio", title: "Clip uploaded" }, "✓")
+        : span({ class: "badge missing", title: "No clip yet" }, "—"),
+    ),
+    td({ class: "role" }, item.role),
+    td({ class: "text", title: item.text }, snippet(item.text), div({ class: "clip-id" }, item.id)),
+    td(
+      { class: "player" },
+      item.exists ? audio({ controls: true, preload: "none", src: `${item.url}?v=${stamp.val}` }) : "",
+    ),
+  );
+}
+
+function ClipTable() {
+  return () => {
+    if (loading.val) {
+      return p({ class: "hint" }, "Loading clips…");
+    }
+    if (noManifest.val) {
+      return p(
+        { class: "hint" },
+        "This page has no audio ids. Stage or publish the book again with audio enabled, then refresh.",
+      );
+    }
+    if (items.val.length === 0) {
+      return p({ class: "hint" }, "No narratable elements on this page.");
+    }
+    return table(
+      { class: "clips" },
+      thead(tr(th(""), th("Audio"), th("Role"), th("Text"), th("Play"))),
+      tbody(items.val.map(ClipRow)),
+    );
+  };
+}
+
+function Summary() {
+  return () => {
+    const total = items.val.length;
+    const withAudio = items.val.filter((item) => item.exists).length;
+    return span({ class: "summary" }, loading.val ? "" : `${withAudio} of ${total} have audio · ${selected.val.size} selected`);
+  };
+}
+
+function App() {
+  return div(
+    { class: "app" },
+    header(
+      { class: "top" },
+      h2(Icon("list"), `Chapter Audio (${siteLabel})`),
+      div(
+        { class: "top-actions" },
+        select(
+          {
+            "aria-label": "Chapter",
+            value: currentHref,
+            disabled: busy,
+            onchange: (e) => loadChapter(e.target.value),
+          },
+          chapters.map((chapter) =>
+            option({ value: chapter.href, selected: chapter.href === currentHref.val }, `${chapter.label}: ${chapter.title}`),
+          ),
+        ),
+        button(
+          { type: "button", class: "secondary", disabled: () => busy.val || loading.val, onclick: () => loadChapter(currentHref.val) },
+          Icon("refresh-cw"),
+          "Refresh",
+        ),
+        button(
+          { type: "button", class: "secondary", onclick: () => vscode.postMessage({ type: "openInBrowser", href: currentHref.val }) },
+          Icon("external-link"),
+          "Open",
+        ),
+      ),
+    ),
+    p({ class: "error", hidden: () => !errorText.val }, errorText),
+    section(
+      { class: "card" },
+      div(
+        { class: "toolbar" },
+        div(
+          { class: "select-actions" },
+          span("Select:"),
+          button({ type: "button", class: "outline", onclick: () => selectOnly(() => true) }, "All"),
+          button({ type: "button", class: "outline", onclick: () => selectOnly(() => false) }, "None"),
+          button({ type: "button", class: "outline", onclick: () => selectOnly((item) => !item.exists && item.text) }, "Missing"),
+          Summary(),
+        ),
+        div(
+          { class: "clip-actions" },
+          button(
+            { type: "button", disabled: () => busy.val || loading.val || selected.val.size === 0, onclick: () => act("regenerate") },
+            Icon("refresh-cw"),
+            () => (busy.val ? "Working…" : "Regenerate selected"),
+          ),
+          button(
+            {
+              type: "button",
+              class: "secondary danger",
+              disabled: () => busy.val || loading.val || ![...selected.val].some((id) => items.val.some((item) => item.id === id && item.exists)),
+              onclick: () => act("delete"),
+            },
+            Icon("x"),
+            "Delete selected",
+          ),
+        ),
+      ),
+      ClipTable(),
+    ),
+  );
+}
+
+let mounted = false;
+
+window.addEventListener("message", (event) => {
+  const message = event.data;
+  switch (message.type) {
+    case "init":
+      chapters = message.chapters;
+      siteLabel = message.siteLabel;
+      currentHref.val = message.href;
+      if (!mounted) {
+        mounted = true;
+        van.add(document.body, App());
+      }
+      break;
+    case "selectChapter":
+      if (message.href !== currentHref.val) {
+        loadChapter(message.href);
+      }
+      break;
+    case "loading":
+      loading.val = true;
+      break;
+    case "clips":
+      if (message.href !== currentHref.val) {
+        break;
+      }
+      items.val = message.items;
+      audioSlug.val = message.audioSlug || "";
+      noManifest.val = message.noManifest;
+      stamp.val = message.stamp;
+      // Keep only selections that still exist after a re-list.
+      selected.val = new Set([...selected.val].filter((id) => message.items.some((item) => item.id === id)));
+      loading.val = false;
+      break;
+    case "busy":
+      busy.val = message.busy;
+      break;
+    case "error":
+      errorText.val = message.text;
+      loading.val = false;
+      break;
+    default:
+      break;
+  }
+});
+
+vscode.postMessage({ type: "ready" });

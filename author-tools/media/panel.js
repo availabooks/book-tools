@@ -917,8 +917,8 @@ function AudioProgress() {
 /**
  * The "Publish" task's body: "Publish Manuscript to Web", which always
  * builds and publishes the shared manuscript, whatever the Preview task's
- * branch picker is on, plus "Generate Chapter Audio" for the published
- * chapters.
+ * branch picker is on, plus "Generate Chapter Audio" and "Manage Chapter
+ * Audio" for the published chapters.
  */
 function PublishBody() {
   return div(
@@ -949,6 +949,20 @@ function PublishBody() {
     p(
       { class: "choice-hint" },
       "Narrates published chapters with two edge-tts voices (one for headings and callouts, one for body text) and uploads the clips.",
+    ),
+    button(
+      {
+        type: "button",
+        class: "secondary",
+        disabled: () => running.val || Boolean(audioProgress.val && audioProgress.val.active),
+        onclick: () => vscode.postMessage({ type: "manageChapterAudio" }),
+      },
+      Icon("list"),
+      "Manage Chapter Audio",
+    ),
+    p(
+      { class: "choice-hint" },
+      "Lists a chapter's clips so you can play them, and delete or regenerate the ones you pick.",
     ),
   );
 }

@@ -111,6 +111,10 @@
         "title": "Availabooks: Generate Chapter Audio (edge-tts)…"
       },
       {
+        "command": "authorTools.manageChapterAudio",
+        "title": "Availabooks: Manage Chapter Audio…"
+      },
+      {
         "command": "authorTools.adminNewBook",
         "title": "Availabooks Admin: New Availabook (GitHub repo + stub)…"
       },

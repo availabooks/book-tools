@@ -212,8 +212,45 @@ async function fetchChapterItems(baseUrl, href) {
  * @param {string} id
  */
 async function clipExists(audioSlug, id) {
-  const response = await fetch(`${APP_ORIGIN}/audio/${audioSlug}/${id}.mp3`, { method: "HEAD" });
+  const response = await fetch(clipUrl(audioSlug, id), { method: "HEAD" });
   return response.ok;
+}
+
+/**
+ * Public URL of one uploaded clip.
+ * @param {string} audioSlug
+ * @param {string} id
+ */
+function clipUrl(audioSlug, id) {
+  return `${APP_ORIGIN}/audio/${audioSlug}/${id}.mp3`;
+}
+
+// HEAD checks in flight at once when listing a chapter's clips.
+const CLIP_CHECK_CONCURRENCY = 8;
+
+/**
+ * A deployed chapter's narratable elements, each flagged with whether its
+ * clip is already uploaded.
+ * @param {string} baseUrl - See fetchSiteChapters.
+ * @param {string} href - Chapter href from book.json.
+ * @returns {Promise<{ audioSlug: string | null, items: { id: string, text: string, role: "heading" | "body", exists: boolean }[] }>}
+ */
+async function listChapterClips(baseUrl, href) {
+  const { audioSlug, items } = await fetchChapterItems(baseUrl, href);
+  if (!audioSlug) {
+    return { audioSlug, items: [] };
+  }
+  const flagged = items.map((item) => ({ ...item, exists: false }));
+  let next = 0;
+  async function worker() {
+    while (next < flagged.length) {
+      const item = flagged[next];
+      next += 1;
+      item.exists = await clipExists(audioSlug, item.id);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(CLIP_CHECK_CONCURRENCY, flagged.length) }, worker));
+  return { audioSlug, items: flagged };
 }
 
 // ---------------------------------------------------------------------------
@@ -376,9 +413,11 @@ async function synthesize(text, { voice, rate }, outFile, log) {
  *   baseUrl: string,
  *   chapters: { href: string, label: string, title: string }[],
  *   mode: "missing" | "all",
+ *   onlyIds?: Set<string>,
  *   voices: { heading: string, body: string },
  *   rate: string,
- * }} options
+ * }} options - onlyIds limits the run to those clips, which are always
+ *   re-recorded whatever the mode (Manage Chapter Audio's Regenerate).
  * @param {(text: string) => void} log
  * @param {{ report: (value: { message?: string, increment?: number }) => void }} progress
  * @param {{ isCancellationRequested: boolean }} token
@@ -386,7 +425,7 @@ async function synthesize(text, { voice, rate }, outFile, log) {
  *   noAudioIds lists the labels of chapters whose deployed page had no
  *   #audio-manifest (built before audioEnabled was turned on).
  */
-async function generateChapterAudio({ baseUrl, chapters, mode, voices, rate }, log, progress, token) {
+async function generateChapterAudio({ baseUrl, chapters, mode, onlyIds, voices, rate }, log, progress, token) {
   await resolveEdgeTts();
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "availabooks-narration-"));
   const summary = { generated: 0, skipped: 0, failed: [], noAudioIds: [], cancelled: false };
@@ -400,8 +439,10 @@ async function generateChapterAudio({ baseUrl, chapters, mode, voices, rate }, l
       }
       log(`\n${chapter.label}: ${chapter.title}`);
       progress.report({ message: `${chapter.label} · loading page` });
-      const { audioSlug, items } = await fetchChapterItems(baseUrl, chapter.href);
-      if (!audioSlug || items.length === 0) {
+      const page = await fetchChapterItems(baseUrl, chapter.href);
+      const { audioSlug } = page;
+      const items = onlyIds ? page.items.filter((item) => onlyIds.has(item.id)) : page.items;
+      if (!audioSlug || page.items.length === 0) {
         log("  No audio manifest on this page — is audioEnabled on, and was the site published/staged since?");
         summary.noAudioIds.push(chapter.label);
         progress.report({ increment: chapterShare });
@@ -423,7 +464,7 @@ async function generateChapterAudio({ baseUrl, chapters, mode, voices, rate }, l
           summary.skipped += 1;
           continue;
         }
-        if (mode === "missing" && (await clipExists(audioSlug, item.id))) {
+        if (mode === "missing" && !onlyIds && (await clipExists(audioSlug, item.id))) {
           summary.skipped += 1;
           continue;
         }
@@ -457,6 +498,9 @@ module.exports = {
   PUBLIC_SITE_ORIGIN,
   fetchSiteChapters,
   fetchChapterItems,
+  listChapterClips,
+  clipUrl,
+  APP_ORIGIN,
   listVoices,
   generateChapterAudio,
 };
