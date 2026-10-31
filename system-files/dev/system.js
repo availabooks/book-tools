@@ -448,6 +448,7 @@ async function initialize(bookInfo) {
     buildMenu()
     buildChapterNav()
     configureBook()
+    rememberBookPlace()
 
     // set up searching the full content of book
     tag("search").addEventListener("keydown", function (event) {
@@ -472,6 +473,7 @@ async function initialize(bookInfo) {
             showSection(1)
         }
         globals.lastScrollSectionKey = (window.location.hash || "").replace(/^#/, "")
+        rememberBookPlace()
         scheduleBookActivitySave()
         setTimeout(() => {
             globals.suppressSectionScrollSpy = false
@@ -1179,7 +1181,26 @@ function syncHashToSectionInView() {
     if (currentHash !== nextHash) {
         history.replaceState(null, "", window.location.pathname + window.location.search + nextHash)
     }
+    rememberBookPlace()
     scheduleBookActivitySave(savedId)
+}
+
+/**
+ * Saves this page's URL (including the section hash) in a cookie shared
+ * across *.availabooks.com, so app pages can offer "Return to book".
+ */
+function rememberBookPlace() {
+    const host = location.hostname
+    const shared = host === "availabooks.com" || host.endsWith(".availabooks.com")
+    const parts = [
+        `availabooks_last_book=${encodeURIComponent(location.href)}`,
+        "Path=/",
+        `Max-Age=${60 * 60 * 24 * 365}`,
+        "SameSite=Lax",
+    ]
+    if (shared) { parts.push("Domain=availabooks.com") }
+    if (location.protocol === "https:") { parts.push("Secure") }
+    document.cookie = parts.join("; ")
 }
 
 /**
