@@ -2019,6 +2019,7 @@ function makePrompt(evt, props) {
 /**
  * Opens or closes the account menu under the avatar in the page header.
  * Signed out it offers Log in; signed in it offers Profile, Notes, and Log out.
+ * Both include a link to availabooks.com.
  */
 function handleLogin() {
     if (closeAccountMenu()) {
@@ -2036,9 +2037,11 @@ function handleLogin() {
             { label: "Submissions", icon: "assignment_turned_in", href: courseScopedAppUrl("/submissions") },
             { label: "Notes", icon: "sticky_note_2", href: getUrl(globals.appUrl + "/notes") },
             { label: "Profile", icon: "account_circle", href: getUrl(globals.appUrl + "/profile?next=" + next) },
+            { label: "Availabooks.com", icon: "public", href: "https://availabooks.com" },
             { label: "Log out", icon: "logout", onclick: handleLogout },
         ].filter(Boolean)
         : [
+            { label: "Availabooks.com", icon: "public", href: "https://availabooks.com" },
             { label: "Log in", icon: "login", href: getUrl(globals.appUrl + "/login?next=" + next) },
         ]
 
