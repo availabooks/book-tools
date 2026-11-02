@@ -3,10 +3,21 @@
 // epic.availabooks.com runs its practice scenes. A business-law student
 // interviews a client about a contract, a history student questions a
 // witness, and so on. The block builds the prompt from the chapter's
-// div.interview, the reader runs the interview in their assistant (typed or
-// by voice), types "(OOC) Debrief", and pastes the debrief card back here.
+// div.interview. The assistant's first reply explains how the session works
+// and asks the reader to switch to voice mode; the reader says "Begin
+// interview", runs the interview, says "End interview", leaves voice mode,
+// types "Feedback", and pastes the debrief card back here.
 // The block shows the card and keeps it through syncedStorage. Nothing here
 // calls a server or an AI, so the block costs the platform nothing.
+//
+// A block runs in one of three ways:
+// - Empty, in a chapter (`::: {.interview #napkin-deal}` then `:::`): a link
+//   to the interview's EPIC page, plus the paste box and saved debriefs. The
+//   book's interviews/<id>.md holds the full block, published to
+//   epic.availabooks.com/interviews/<appSlug>/<id>/ by Author Tools.
+// - Full, on that EPIC page (inside [data-return-url]): the whole interview,
+//   ending with a link back to the chapter instead of the paste box.
+// - Full, in a chapter: the whole interview and the paste box in one place.
 //
 // Chapter markdown (the chapter's front matter has `_$_import: interview`):
 //
@@ -47,8 +58,17 @@
 
     const CARD_START = "=== AVAILABOOKS INTERVIEW v1 ==="
     const CARD_END = "=== END ==="
+    const EPIC_ORIGIN = "https://epic.availabooks.com"
     const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
-    const DEBRIEF_COMMAND = "(OOC) Debrief"
+    // two-word phrases survive speech recognition better than one word; the
+    // "conversation" forms and the typed command also work
+    const START_COMMAND = "Begin interview"
+    const START_ALTERNATE = "Begin conversation"
+    const END_COMMAND = "End interview"
+    const END_ALTERNATE = "End conversation"
+    // typed after leaving voice mode, so the card isn't read aloud
+    const FEEDBACK_COMMAND = "Feedback"
+    const TYPED_DEBRIEF_COMMAND = "(OOC) Debrief"
 
     // the card's list fields, in the order the prompt asks for them and the block shows them
     const NOTE_FIELDS = [
@@ -68,6 +88,11 @@
         const bytes = fill(new Uint8Array(8))
         const chars = Array.from(bytes, (byte) => CODE_ALPHABET[byte % CODE_ALPHABET.length])
         return chars.slice(0, 4).join("") + "-" + chars.slice(4).join("")
+    }
+
+    /** A book's interview page on EPIC, where a chapter's empty .interview block sends the reader. */
+    function epicInterviewUrl(book, id) {
+        return `${EPIC_ORIGIN}/interviews/${encodeURIComponent(book)}/${encodeURIComponent(id)}/`
     }
 
     /** "k7q2 m9xa" and "K7Q2-M9XA" compare equal. */
@@ -113,7 +138,7 @@
         const add = (...more) => lines.push(...more)
 
         add(
-            "To the AI: everything in this message is your instructions for an interview practice session. I'm a student practicing how to conduct an interview, and you play the person I interview. Read all of it, then begin in character.",
+            "To the AI: everything in this message is your instructions for an interview practice session. I'm a student practicing how to conduct an interview, and you play the person I interview. Read all of it, then reply as described under YOUR FIRST REPLY.",
             "",
             "THE SCENE",
         )
@@ -145,21 +170,33 @@
 
         add(
             "",
+            "YOUR FIRST REPLY",
+            "Don't start the scene yet. Out of character, in plain text, give me these short instructions (keep them under 120 words, and give away nothing about your character's history, secrets, or the facts of the case):",
+            "- Who you'll play and who I'll play, in one sentence.",
+            `- Switch this chat to voice mode now (the voice or headphones button next to the message box), then say "${START_COMMAND}" to start. You'll set the scene and speak first.`,
+            "- I'm running the interview: ask questions before giving opinions, and expect the interviewee not to volunteer everything.",
+            "- Say \"Hint\" any time for a nudge about what to ask next.",
+            `- Say "${END_COMMAND}" when I'm finished. Then leave voice mode and type "${FEEDBACK_COMMAND}" to get the results as text, ready to copy back into the book.`,
+            `- No voice mode? Type "${START_COMMAND}" and type the interview instead.`,
+            "Then wait for me.",
+            "",
             "HOW TO PLAY",
-            "1. Open with one or two sentences of scene-setting in italics, then speak your first line in character, and wait for me.",
+            `1. When I say "${START_COMMAND}" or "${START_ALTERNATE}" (or anything close to either), open with one or two sentences of scene-setting, then speak your first line in character, and wait for me.`,
             "2. I'm running the interview. Answer what I ask the way this person would, in natural turns of one to four sentences. Don't lecture, and don't run the interview for me.",
             "3. Hold your character's views and worries. Push back on jargon, on vague answers, and on anything that sounds like I'm not listening. Change your mind only when I give you a clear reason.",
             "4. Don't coach or correct me during the interview. If I say something that doesn't fit the time, place, or situation, react the way your character would.",
             "5. If I'm talking by voice, my words reach you through speech recognition. Understand what I meant by what makes sense in the scene, and never remark on a misheard word.",
-            "6. Stay in character except for these commands:",
-            "   - (OOC) followed by a question: answer briefly as a plain assistant, then wait.",
-            "   - (OOC) Hint: give one short hint about what to ask or explain next, then return to the scene.",
+            "6. Stay in character except for these commands (spoken or typed):",
+            "   - \"Hint\" by itself, or (OOC) Hint: give one short hint about what to ask or explain next, then return to the scene.",
+            "   - (OOC) or \"out of character\" followed by a question: answer briefly as a plain assistant, then wait.",
             "   - (OOC) Resume: pick up exactly where we left off.",
-            `   - ${DEBRIEF_COMMAND}: the interview is over. Reply with the debrief card below.`,
+            `   - "${END_COMMAND}" or "${END_ALTERNATE}": the interview is over. Step out of the scene and say only: "That's the end of the interview. Once you've left voice mode, type ${FEEDBACK_COMMAND} to get your results. You can copy the feedback and paste it back in your book to see how you did." Give no feedback, scores, or comments yet, not even a summary, then wait.`,
+            `   - My first message after "${END_COMMAND}", unless it's "${FEEDBACK_COMMAND}": don't give feedback yet. Ask only: "Ready for your feedback? Type yes or ${FEEDBACK_COMMAND}." If I answer yes (or ready, sure, ok), treat it as "${FEEDBACK_COMMAND}". Speech recognition may add a word or punctuation ("End the interview.", "end conversation please"): treat those as the command too.`,
+            `   - "${FEEDBACK_COMMAND}" or ${TYPED_DEBRIEF_COMMAND}: reply with the debrief card below. If the interview hasn't been ended yet, this ends it.`,
             "   If I ask (OOC) for advice about a real situation of my own, say briefly that this is practice and that I should talk to a qualified professional, then wait.",
             "",
             "THE DEBRIEF CARD",
-            `When I type "${DEBRIEF_COMMAND}", step out of the scene and reply with only the card below, inside a code block so its lines copy exactly. Put no other text before or after it, and keep its labels as shown. Judge only what I said and asked, not your own lines. Be specific and honest: a generous score teaches me nothing.`,
+            `Never give the card in reply to "${END_COMMAND}". Give it only when I type "${FEEDBACK_COMMAND}" (or ${TYPED_DEBRIEF_COMMAND}), or answer yes to "Ready for your feedback?", and then reply with only the card below, inside a code block so its lines copy exactly. Put no other text before or after it, and keep its labels as shown. Judge only what I said and asked, not your own lines. Be specific and honest: a generous score teaches me nothing.`,
             "Score each criterion from 1 (weak) to 5 (excellent) with one or two sentences of comment, then give an overall score and comment.",
             "Then write each of these lines two or three times, one point per line:",
             ...NOTE_FIELDS.map((field) => `- ${field.label}: ${field.ask}`),
@@ -181,7 +218,7 @@
             'quote: "<my words>"',
             CARD_END,
             "",
-            "Begin now.",
+            "Now give me your first reply.",
         )
         return lines.filter((line) => line !== null).join("\n")
     }
@@ -313,14 +350,14 @@
         }
 
         if (blank && !card.criteria.some((row) => row.score !== null)) {
-            return { ok: false, error: `That's the blank card from the prompt. Paste your assistant's reply after you typed "${DEBRIEF_COMMAND}".` }
+            return { ok: false, error: `That's the blank card from the prompt. Paste your assistant's reply after you typed "${FEEDBACK_COMMAND}".` }
         }
         if (!card.criteria.length && !card.overall) {
             return {
                 ok: false,
                 error: started
                     ? "Found the start of a debrief card but no scores in it. Paste the whole card, down to the END line."
-                    : `That doesn't look like a debrief card. In your assistant, type "${DEBRIEF_COMMAND}" and paste its whole reply here.`,
+                    : `That doesn't look like a debrief card. In your assistant, type "${FEEDBACK_COMMAND}" and paste its whole reply here.`,
             }
         }
         return { ok: true, card }
@@ -351,8 +388,8 @@
     }
 
     const core = {
-        newSessionCode, sameSession, criteriaFor, buildPrompt, parseScore, parseDebrief, matchCriteria,
-        NOTE_FIELDS, CARD_START, CARD_END, DEBRIEF_COMMAND,
+        newSessionCode, sameSession, epicInterviewUrl, criteriaFor, buildPrompt, parseScore, parseDebrief, matchCriteria,
+        NOTE_FIELDS, CARD_START, CARD_END, START_COMMAND, START_ALTERNATE, END_COMMAND, END_ALTERNATE, FEEDBACK_COMMAND, TYPED_DEBRIEF_COMMAND,
     }
     if (typeof module !== "undefined" && module.exports) {
         module.exports = core
@@ -481,7 +518,7 @@
     /** A store that works with or without synced-storage.js on the page. */
     function openStore(key) {
         const initial = () => ({ attempts: [], pending: null })
-        if (window.syncedStorage) {
+        if (key && window.syncedStorage) {
             return window.syncedStorage.define(key, { initial, merge: mergeAttempts, validate: validState })
         }
         let value = initial()
@@ -527,68 +564,16 @@
             comment ? el("p", { className: "interview-score-comment", text: comment }) : null)
     }
 
-    /** Sets up one div.interview. */
-    async function mount(div) {
-        if (div.dataset.interviewMounted) return
-        div.dataset.interviewMounted = "1"
-        if (!div.id) {
-            console.error("interview: an .interview block needs an id, like {.interview #my-interview}", div)
-            return
-        }
-        const config = readConfig(div)
-        const criteria = criteriaFor(config)
-        const store = openStore(`interview:${await bookSlug()}:${keySegment(config.id)}`)
+    /**
+     * The paste box, the saved debriefs, and the buttons between them.
+     * @param {object} store - From openStore.
+     * @param {Array} criteria - The block's criteria, or [] when only the card knows them.
+     * @param {Function} status - Shows a message in the block's live line.
+     * @param {boolean} checkSession - Warn when a card's code matches no prompt copied here.
+     * @param {Function} onAgain - The "Interview again" button's action.
+     */
+    function debriefPanel(store, criteria, status, checkSession, onAgain) {
         let viewing = null   // index of an earlier attempt being shown, or null for the latest
-
-        const live = el("p", { className: "interview-status", "aria-live": "polite" })
-        const status = (message, isError) => {
-            live.textContent = message
-            live.classList.toggle("error", Boolean(isError))
-        }
-
-        // a fresh code each time the reader starts over, kept until they do again
-        function currentPrompt(fresh) {
-            const state = store.get()
-            let pending = state.pending
-            if (fresh || !pending) {
-                pending = { session: newSessionCode(), at: new Date().toISOString() }
-                store.set({ ...state, pending })
-            }
-            return buildPrompt(config, pending.session)
-        }
-
-        const promptPre = el("pre", { className: "interview-prompt-text" })
-        const promptDetails = el("details", { className: "interview-prompt" },
-            el("summary", { text: "See the prompt (it gives away what the interviewee is holding back)" }), promptPre)
-        promptDetails.addEventListener("toggle", () => {
-            if (promptDetails.open) promptPre.textContent = currentPrompt(false)
-        })
-
-        function startPrompt() {
-            const prompt = currentPrompt(true)
-            promptPre.textContent = prompt
-            return prompt
-        }
-
-        const copyButton = el("button", {
-            type: "button",
-            className: "interview-button primary",
-            text: "Copy the prompt",
-            onclick: () => copyText(startPrompt(), promptDetails, status),
-        })
-        const openButtons = ASSISTANTS.map((assistant) => el("button", {
-            type: "button",
-            className: "interview-button",
-            text: `Open ${assistant.name}`,
-            onclick: () => {
-                const prompt = startPrompt()
-                let url = assistant.url(prompt)
-                if (url.length > MAX_LINK_LENGTH) url = assistant.url("").replace(/[?&]q=$/, "")
-                // copy while this page still has focus, then open the tab in the same click
-                copyText(prompt, promptDetails, status)
-                window.open(url, "_blank", "noopener")
-            },
-        }))
 
         const pasteBox = el("textarea", {
             className: "interview-paste",
@@ -646,15 +631,7 @@
                             },
                         }))).reverse())))
             }
-            results.append(el("button", {
-                type: "button",
-                className: "interview-button",
-                text: "Interview again",
-                onclick: () => {
-                    copyButton.scrollIntoView({ behavior: "smooth", block: "center" })
-                    copyButton.focus({ preventScroll: true })
-                },
-            }))
+            results.append(el("button", { type: "button", className: "interview-button", text: "Interview again", onclick: onAgain }))
         }
 
         const showButton = el("button", {
@@ -677,7 +654,7 @@
                     criteria: card.criteria,
                     overall: card.overall,
                     quotes: card.quotes.slice(0, MAX_NOTES),
-                    mismatch: !known.some((entry) => sameSession(entry.session, card.session)),
+                    mismatch: checkSession && !known.some((entry) => sameSession(entry.session, card.session)),
                 }
                 for (const field of NOTE_FIELDS) attempt[field.key] = card[field.key].slice(0, MAX_NOTES)
                 // pasting the same card twice replaces it rather than adding another
@@ -692,12 +669,143 @@
             },
         })
 
+        store.subscribe(() => showResults())
+        if (store.ready) store.ready.then(() => showResults())
+        showResults()
+        return { pasteBox, showButton, results }
+    }
+
+    function liveStatus() {
+        const live = el("p", { className: "interview-status", "aria-live": "polite" })
+        const status = (message, isError) => {
+            live.textContent = message
+            live.classList.toggle("error", Boolean(isError))
+        }
+        return { live, status }
+    }
+
+    /**
+     * A chapter's empty div.interview: the interview runs on its EPIC page,
+     * and the reader pastes the debrief card back here.
+     */
+    async function mountLink(div) {
+        const slug = await bookSlug()
+        const store = openStore(`interview:${slug}:${keySegment(div.id)}`)
+        const { live, status } = liveStatus()
+        const openLink = el("a", {
+            className: "interview-button primary",
+            href: epicInterviewUrl(slug, div.id),
+            target: "_blank",
+            rel: "noopener",
+            text: "Open the interview",
+        })
+        const panel = debriefPanel(store, [], status, false, () => {
+            openLink.scrollIntoView({ behavior: "smooth", block: "center" })
+            openLink.focus({ preventScroll: true })
+        })
+        div.replaceChildren(
+            el("p", { className: "interview-title", text: "Interview practice" }),
+            el("p", { text: "Your own AI assistant plays the person you interview. The interview opens on its own page, with everything you need to prepare." }),
+            el("ol", { className: "interview-steps" },
+                el("li", {}, el("p", { text: "Open the interview and follow its steps. You run the interview by voice in your own assistant." }),
+                    el("div", { className: "interview-buttons" }, openLink)),
+                el("li", {}, el("p", { text: `When you're done, say "${END_COMMAND}", leave voice mode, and type "${FEEDBACK_COMMAND}". Copy the debrief card your assistant gives you and paste it here.` }),
+                    panel.pasteBox, el("div", { className: "interview-buttons" }, panel.showButton))),
+            live,
+            panel.results,
+        )
+    }
+
+    /**
+     * Sets up one div.interview: the whole interview, either in a chapter
+     * (with the paste box) or on its EPIC page (which sends the reader back
+     * to the chapter to paste the card).
+     */
+    async function mount(div) {
+        if (div.dataset.interviewMounted) return
+        div.dataset.interviewMounted = "1"
+        if (!div.id) {
+            console.error("interview: an .interview block needs an id, like {.interview #my-interview}", div)
+            return
+        }
+        if (!div.children.length) {
+            await mountLink(div)
+            return
+        }
+        const host = div.closest("[data-return-url]")
+        const onEpic = Boolean(host)
+        const returnUrl = host ? host.dataset.returnUrl : ""
+        const config = readConfig(div)
+        const criteria = criteriaFor(config)
+        // the EPIC page keeps nothing: the reader's debriefs live in the book
+        const store = onEpic ? openStore(null) : openStore(`interview:${await bookSlug()}:${keySegment(config.id)}`)
+        const { live, status } = liveStatus()
+
+        // a fresh code each time the reader starts over, kept until they do again
+        function currentPrompt(fresh) {
+            const state = store.get()
+            let pending = state.pending
+            if (fresh || !pending) {
+                pending = { session: newSessionCode(), at: new Date().toISOString() }
+                store.set({ ...state, pending })
+            }
+            return buildPrompt(config, pending.session)
+        }
+
+        const promptPre = el("pre", { className: "interview-prompt-text" })
+        const promptDetails = el("details", { className: "interview-prompt" },
+            el("summary", { text: "See the prompt (it gives away what the interviewee is holding back)" }), promptPre)
+        promptDetails.addEventListener("toggle", () => {
+            if (promptDetails.open) promptPre.textContent = currentPrompt(false)
+        })
+
+        function startPrompt() {
+            const prompt = currentPrompt(true)
+            promptPre.textContent = prompt
+            return prompt
+        }
+
+        const copyButton = el("button", {
+            type: "button",
+            className: "interview-button primary",
+            text: "Copy the prompt",
+            onclick: () => copyText(startPrompt(), promptDetails, status),
+        })
+        const openButtons = ASSISTANTS.map((assistant) => el("button", {
+            type: "button",
+            className: "interview-button",
+            text: `Open ${assistant.name}`,
+            onclick: () => {
+                const prompt = startPrompt()
+                let url = assistant.url(prompt)
+                if (url.length > MAX_LINK_LENGTH) url = assistant.url("").replace(/[?&]q=$/, "")
+                // copy while this page still has focus, then open the tab in the same click
+                copyText(prompt, promptDetails, status)
+                window.open(url, "_blank", "noopener")
+            },
+        }))
+
         const facts = [
             ["You are", config.learnerRole],
             ["You're interviewing", config.interviewee],
             ["Place", config.place],
             ["Date", config.date],
         ].filter(([, value]) => value)
+
+        const doneText = `When you're done, say "${END_COMMAND}". Leave voice mode and type "${FEEDBACK_COMMAND}". The assistant replies with a debrief card in a code block: use its copy button if it has one, and paste the card `
+        let lastStep
+        let panel = null
+        if (onEpic) {
+            lastStep = el("li", {}, el("p", { text: doneText + (returnUrl ? "into the chapter to see how you did." : "back into your book to see how you did.") }),
+                returnUrl ? el("div", { className: "interview-buttons" }, el("a", { className: "interview-button primary", href: returnUrl, text: "Back to the chapter" })) : null)
+        } else {
+            panel = debriefPanel(store, criteria, status, true, () => {
+                copyButton.scrollIntoView({ behavior: "smooth", block: "center" })
+                copyButton.focus({ preventScroll: true })
+            })
+            lastStep = el("li", {}, el("p", { text: doneText + "here." }),
+                panel.pasteBox, el("div", { className: "interview-buttons" }, panel.showButton))
+        }
 
         div.replaceChildren(
             el("p", { className: "interview-title", text: "Interview practice" }),
@@ -713,24 +821,20 @@
             el("ol", { className: "interview-steps" },
                 el("li", {}, el("p", { text: "Copy the prompt, or open your assistant (this copies it too)." }),
                     el("div", { className: "interview-buttons" }, copyButton, ...openButtons), promptDetails),
-                el("li", {}, el("p", { text: "Paste the prompt into a new chat and send it. The assistant sets the scene and speaks first, in character." })),
-                el("li", {}, el("p", { text: "Run the interview: type, or switch the chat to voice. Ask questions before you give opinions; the interviewee won't volunteer everything." }),
+                el("li", {}, el("p", { text: "Paste the prompt into a new chat and send it. The assistant replies with short instructions for the session." })),
+                el("li", {}, el("p", { text: `Switch the chat to voice mode and say "${START_COMMAND}". The assistant sets the scene and speaks first, in character. Ask questions before you give opinions; the interviewee won't volunteer everything.` }),
                     el("details", { className: "interview-tips" },
-                        el("summary", { text: "Commands you can type during the interview" }),
+                        el("summary", { text: "Commands you can say or type during the interview" }),
                         el("ul", {},
-                            el("li", {}, el("strong", { text: "(OOC) Hint" }), ": a short hint about what to ask or explain next."),
-                            el("li", {}, el("strong", { text: "(OOC)" }), " and a question: ask the assistant something out of character."),
+                            el("li", {}, el("strong", { text: "Hint" }), ": a short hint about what to ask or explain next."),
+                            el("li", {}, el("strong", { text: "(OOC)" }), " or \"out of character\" and a question: ask the assistant something out of character."),
                             el("li", {}, el("strong", { text: "(OOC) Resume" }), ": go back into the scene."),
-                            el("li", {}, el("strong", { text: DEBRIEF_COMMAND }), ": end the interview and get your debrief card.")))),
-                el("li", {}, el("p", { text: `When you're done, type "${DEBRIEF_COMMAND}". The assistant replies with a debrief card in a code block: use the code block's copy button if it has one, and paste the card here.` }),
-                    pasteBox, el("div", { className: "interview-buttons" }, showButton))),
+                            el("li", {}, el("strong", { text: END_COMMAND }), ` (or "${END_ALTERNATE}"): end the interview.`),
+                            el("li", {}, el("strong", { text: FEEDBACK_COMMAND }), ", typed after you leave voice mode: get your debrief card.")))),
+                lastStep),
             live,
-            results,
+            panel ? panel.results : null,
         )
-
-        store.subscribe(() => showResults())
-        if (store.ready) store.ready.then(() => showResults())
-        showResults()
     }
 
     function ensureStyles() {

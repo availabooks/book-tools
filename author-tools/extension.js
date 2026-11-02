@@ -8,7 +8,7 @@ const { openAssessmentEditor } = require("./assessmentEditor");
 const { ChapterEditorProvider, CHAPTER_EDITOR_VIEW_TYPE } = require("./chapterEditor");
 const { openBookInfoEditor } = require("./bookInfoEditor");
 const { openAudioManager } = require("./audioManager");
-const { deployPreview, stagePreview } = require("./staticDeploy");
+const { deployPreview, deployInterviews, stagePreview } = require("./staticDeploy");
 const {
   PUBLIC_SITE_ORIGIN: NARRATION_SITE_ORIGIN,
   fetchSiteChapters,
@@ -2594,6 +2594,16 @@ function activate(context) {
         runWithProgress("Publishing the manuscript to production…", async () => {
           log(`$ publish manuscript to production (in ${bookDir})\n`);
           await deployPreview(bookDir, config, log);
+          log("\nDone.");
+        }),
+      ),
+    ),
+
+    vscode.commands.registerCommand("authorTools.publishInterviews", () =>
+      withBookAndConfig((bookDir, config) =>
+        runWithProgress("Publishing interviews to EPIC…", async () => {
+          log(`$ publish interviews to EPIC (in ${bookDir})\n`);
+          await deployInterviews(bookDir, config, log);
           log("\nDone.");
         }),
       ),

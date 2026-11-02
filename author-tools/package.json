@@ -59,6 +59,10 @@
         "title": "Availabooks: Publish Manuscript to Web…"
       },
       {
+        "command": "authorTools.publishInterviews",
+        "title": "Availabooks: Publish Interviews to EPIC"
+      },
+      {
         "command": "authorTools.previewSelected",
         "title": "Availabooks: Build Preview…"
       },

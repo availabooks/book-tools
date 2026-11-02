@@ -182,12 +182,35 @@ a grade. Readers can edit or invent them.
 An `.interview` div sets up an interview that the reader *conducts*: their own AI assistant
 plays the person being interviewed (a client, a witness, a historical figure), the way
 [epic.availabooks.com](https://epic.availabooks.com) practice scenes work. Add
-`_$_import: interview` to the chapter's front matter. The reader copies the prompt, runs the
-interview in their assistant (typed or by voice), types `(OOC) Debrief`, and pastes the
+`_$_import: interview` to the chapter's front matter. The reader copies the prompt into their
+assistant, which replies with short instructions; they switch to voice mode, say "Begin interview",
+run the interview, say "End interview", leave voice mode, type "Feedback", and paste the
 debrief card back. The block shows a score per criterion plus what they did well, what to
 work on, the facts they never drew out, claims to check, and questions to be ready for, and
 keeps past attempts in synced storage. Like `.conversation`, it makes no server or AI calls.
-The Business Law book's chapter 6 (*Lucy v. Zehmer* napkin deal) is a full example.
+The Business Law book's chapter 6 (*Lucy v. Zehmer* napkin deal) and its
+`interviews/napkin-deal.md` are a full example.
+
+The interview itself runs on its own page on EPIC, not in the chapter. It takes two files:
+
+- **In the chapter**, an empty block with the interview's id. It shows an *Open the
+  interview* button and the box where the reader pastes the debrief card:
+
+  ```markdown
+  ::: {.interview #napkin-deal}
+  :::
+  ```
+
+- **In `interviews/napkin-deal.md`** (the file is named for the id), the whole block below,
+  with the page's title in front matter (`title: "Apply Lucy v. Zehmer to a Client's Napkin
+  Deal"`). The build never ships `interviews/`, so the persona, the facts the interviewee
+  holds back, and the record stay off the chapter page. **Publish Manuscript to Web**
+  publishes these files to `https://epic.availabooks.com/interviews/<appSlug>/<id>/`, and
+  **Availabooks: Publish Interviews to EPIC** publishes them on their own. The pages are
+  unlisted: only the book links to them.
+
+A full block written straight into a chapter still works, and runs the whole interview in
+the chapter.
 
 ```markdown
 ::: {.interview #napkin-deal interviewee="Dale Pruitt, a small-business owner" learner-role="A business student interning at a law office" place="A law office conference room" date="October 28, 2026"}

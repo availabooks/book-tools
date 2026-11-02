@@ -36,10 +36,24 @@ describe("buildPrompt", () => {
       "Debrief focus for this interview",
       "criterion: Fact-gathering | <score>/5 | <comment>",
       "session: K7Q2-M9XA",
-      interview.DEBRIEF_COMMAND,
+      interview.END_COMMAND,
+      interview.FEEDBACK_COMMAND,
     ]) {
       assert.ok(prompt.includes(text), `prompt should include ${JSON.stringify(text)}`);
     }
+  });
+
+  it("opens with voice-mode instructions instead of starting the scene", () => {
+    assert.ok(prompt.includes("YOUR FIRST REPLY\nDon't start the scene yet."));
+    assert.ok(prompt.includes(`voice mode now`));
+    assert.ok(prompt.includes(`say "${interview.START_COMMAND}" to start`));
+    assert.ok(prompt.includes(`Say "${interview.END_COMMAND}" when I'm finished`));
+    assert.ok(prompt.includes(`Once you've left voice mode, type ${interview.FEEDBACK_COMMAND} to get your results. You can copy the feedback and paste it back in your book to see how you did.`));
+    assert.ok(prompt.includes(`"Ready for your feedback? Type yes or ${interview.FEEDBACK_COMMAND}."`), "fallback for any other message");
+    assert.ok(prompt.includes(`Never give the card in reply to "${interview.END_COMMAND}"`));
+    assert.ok(prompt.includes(interview.START_ALTERNATE) && prompt.includes(interview.END_ALTERNATE));
+    assert.ok(prompt.includes(interview.TYPED_DEBRIEF_COMMAND), "the typed command still works");
+    assert.ok(prompt.endsWith("Now give me your first reply."));
   });
 
   it("leaves out empty sections and falls back to general criteria", () => {
@@ -48,6 +62,12 @@ describe("buildPrompt", () => {
     assert.ok(!bare.includes("WHAT YOU SHARE ONLY WHEN ASKED"));
     assert.ok(!bare.includes("null"));
     assert.ok(bare.includes("criterion: Questioning |"));
+  });
+});
+
+describe("epicInterviewUrl", () => {
+  it("points at the book's interview page on EPIC", () => {
+    assert.equal(interview.epicInterviewUrl("blaw", "napkin-deal"), "https://epic.availabooks.com/interviews/blaw/napkin-deal/");
   });
 });
 
