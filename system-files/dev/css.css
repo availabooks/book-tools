@@ -1010,6 +1010,11 @@ div.interview:not([data-interview-mounted]) > div:is(.interviewee, .reveal, .rec
   display:none;
 }
 
+/* knowledge-check.js: the author's notes for the tutor are never shown to readers */
+div.knowledge-check > div.focus{
+  display:none;
+}
+
 div.ai-prompt{
   background:white;
   border:1px solid grey;
@@ -1407,6 +1412,40 @@ width: 3.5rem;
 accent-color: var(--accent);
 cursor: pointer;
 }
+/* page-volume.js: the volume-only bar for pages with sound but no narration bar */
+#audio-volume-bar {
+position: fixed;
+bottom: 1rem;
+left: 50%;
+transform: translateX(-50%);
+display: flex;
+align-items: center;
+gap: .35rem;
+padding: .3rem .6rem;
+background: var(--surface);
+border: 1px solid var(--border);
+border-radius: 999px;
+box-shadow: var(--shadow-md);
+z-index: 10;
+}
+#audio-volume-bar .audio-volume-mute {
+flex-shrink: 0;
+width: 2rem;
+height: 2rem;
+border: 0;
+background: transparent;
+color: var(--text-muted);
+cursor: pointer;
+display: flex;
+align-items: center;
+justify-content: center;
+}
+#audio-volume-bar .audio-volume-slider {
+flex-shrink: 0;
+width: 5rem;
+accent-color: var(--accent);
+cursor: pointer;
+}
 #audio-player-reopen {
 position: fixed;
 bottom: 1rem;
@@ -1433,6 +1472,7 @@ box-shadow: var(--shadow-lg);
 }
 @media (max-width: 700px) {
 #audio-player,
+#audio-volume-bar,
 #audio-player-reopen {
 bottom: .75rem;
 }
