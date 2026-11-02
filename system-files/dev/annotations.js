@@ -189,6 +189,11 @@
         mark.appendChild(target)
     }
 
+    /** Whether the annotation carries note text. Highlights given text before the app set kind on edit are still stored as "highlight". */
+    function hasNote(annotation) {
+        return annotation.kind === "note" || Boolean(annotation.body && annotation.body.trim())
+    }
+
     function annotationById(id) {
         return state.annotations.find((annotation) => annotation.id === id) || null
     }
@@ -214,7 +219,7 @@
         }
         for (const segment of segments.reverse()) {
             const top = segment.covering[segment.covering.length - 1].annotation
-            const endsNote = segment.covering.some((entry) => entry.annotation.kind === "note" && entry.end === segment.end)
+            const endsNote = segment.covering.some((entry) => hasNote(entry.annotation) && entry.end === segment.end)
             const ids = segment.covering.map((entry) => entry.annotation.id)
             // Consecutive characters in the same text node become one wrap.
             const groups = []
@@ -438,12 +443,51 @@
         return annotation
     }
 
-    function reportError(error) {
-        console.warn("annotations:", error)
-        const text = error && error.status === 402
+    function errorText(error) {
+        return error && error.status === 402
             ? "Notes need an Availabooks account."
             : "Could not save that. Check your connection and try again."
-        if (typeof showToast === "function") { showToast(text, "error") }
+    }
+
+    function reportError(error) {
+        console.warn("annotations:", error)
+        if (typeof showToast === "function") { showToast(errorText(error), "error") }
+    }
+
+    /**
+     * Runs a save from a button in a note card: the button reads "Saving…"
+     * meanwhile, and a failure is shown in the card (not only as a toast) with
+     * the reader's text left in place to try again.
+     * @param {HTMLButtonElement} button - The Save button.
+     * @param {() => Promise<unknown>} run - The save.
+     */
+    async function saveFromCard(button, run) {
+        const card = button.closest(".ab-card")
+        const old = card && card.querySelector(".ab-error")
+        if (old) { old.remove() }
+        const label = button.textContent
+        button.disabled = true
+        button.textContent = "Saving…"
+        try {
+            await run()
+            // The card may have been redrawn by the save; confirm on whichever Save button is showing now.
+            const shown = button.isConnected ? button : null
+            if (shown) {
+                shown.disabled = false
+                shown.textContent = "Saved"
+                setTimeout(() => { if (shown.textContent === "Saved") { shown.textContent = label } }, 1500)
+            }
+            if (typeof showToast === "function") { showToast("Saved", "success") }
+        } catch (error) {
+            console.warn("annotations:", error)
+            button.disabled = false
+            button.textContent = label
+            if (card) {
+                card.appendChild(element("p", { class: "ab-error", role: "alert", text: errorText(error) }))
+            } else {
+                reportError(error)
+            }
+        }
     }
 
     // ---- selection toolbar ----
@@ -514,6 +558,18 @@
                     openPanel({ draft: offsets })
                 },
             }, [element("span", { class: "material-symbols-outlined", text: "edit_note" }), element("span", { text: "Note" })]))
+        }
+        // Book feedback (feedback.js) needs no sign-in, so it's offered either way.
+        if (typeof window.openSelectionFeedback === "function") {
+            toolbar.appendChild(element("button", {
+                type: "button",
+                class: "ab-note-button",
+                title: "Send feedback about this text to the author",
+                onclick: () => {
+                    hideToolbar()
+                    window.openSelectionFeedback()
+                },
+            }, [element("span", { class: "material-symbols-outlined", text: "rate_review" }), element("span", { text: "Feedback" })]))
         }
         const rect = range.getBoundingClientRect()
         toolbar.hidden = false
@@ -708,7 +764,7 @@
             element("button", {
                 type: "button",
                 text: "Save",
-                onclick: () => saveEdit(annotation, { body: textarea.value }).catch(reportError),
+                onclick: (event) => saveFromCard(event.currentTarget, () => saveEdit(annotation, { body: textarea.value })),
             }),
             deleteButton(annotation),
         ]))
@@ -768,11 +824,12 @@
             element("button", {
                 type: "button",
                 text: "Save note",
-                onclick: () => {
+                onclick: (event) => {
                     if (!textarea.value.trim()) { textarea.focus(); return }
-                    createAnnotation(offsets, "note", color, textarea.value)
-                        .then((annotation) => openPanel({ focus: [annotation.id] }))
-                        .catch(reportError)
+                    saveFromCard(event.currentTarget, async () => {
+                        const annotation = await createAnnotation(offsets, "note", color, textarea.value)
+                        openPanel({ focus: [annotation.id] })
+                    })
                 },
             }),
             element("button", { type: "button", text: "Cancel", onclick: () => openPanel({}) }),
@@ -795,7 +852,7 @@
             if (annotation) { panel.appendChild(annotationCard(annotation)) }
         }
         if (!view.draft && !(view.focus || []).length) {
-            const notes = state.annotations.filter((annotation) => annotation.kind === "note" && state.placed.has(annotation.id))
+            const notes = state.annotations.filter((annotation) => hasNote(annotation) && state.placed.has(annotation.id))
             panel.appendChild(element("p", {
                 class: "ab-hint",
                 text: notes.length > 0

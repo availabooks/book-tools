@@ -380,6 +380,20 @@ async function requestPublishToken(slug, log) {
 }
 
 /**
+ * Asks for a short-lived grant to publish `slug`'s interview pages to EPIC
+ * (see epicInterviews.js), gated the same way as requestPublishToken.
+ * Resolves to { book, exp, sig }.
+ * @param {string} slug - The book's app-catalog slug (config.json's appSlug).
+ * @param {(text: string) => void} [log]
+ */
+async function requestEpicGrant(slug, log) {
+  if (log) {
+    log(`Requesting an EPIC publishing grant for '${slug}'...`);
+  }
+  return apiRequest(`/api/books/${slug}/epic-grant`, { method: "POST" }, log);
+}
+
+/**
  * Lists a just-published book on availabooks.com — the router's allowlist
  * and landing-page catalog (see app/src/routes/api/books.ts's
  * updateCatalog). Resolves to { slug, status }, where status is "added",
@@ -477,6 +491,7 @@ module.exports = {
   getProfile,
   refreshProfileQuietly,
   requestPublishToken,
+  requestEpicGrant,
   updateBookCatalog,
   getBookAccess,
   addBookOwner,
