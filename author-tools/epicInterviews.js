@@ -3,7 +3,6 @@ const path = require("path");
 
 const { convertMarkdownToHtml } = require("./pandoc");
 const { listChapters, sourceBaseForChapterId } = require("./book");
-const { systemVersionFor } = require("./staticSite");
 
 // Interview practice pages live on EPIC, not in the book. Each interview is
 // one file, interviews/<id>.md, holding the whole `::: {.interview #<id> …}`
@@ -150,7 +149,8 @@ async function publishInterviews(bookDir, config, log) {
           title: interviewTitle(markdown) || "Interview practice",
           book_title: config.title || "",
           chapter_url: chapterUrl,
-          system: systemVersionFor(config),
+          // the same rule as staticSite.js's systemVersionFor
+          system: config.system === "stable" ? "stable" : "dev",
           html,
         }),
       });
