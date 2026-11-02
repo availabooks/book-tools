@@ -1,6 +1,7 @@
 const path = require("path");
 const crypto = require("crypto");
 const cheerio = require("cheerio");
+const yaml = require("js-yaml");
 const { decodeHTML } = require("entities");
 
 // Keyspace for paragraphHashId's 6-character base36 ids (36^6 = 2,176,782,336).
@@ -293,6 +294,20 @@ function injectChapterAudio(html, bookSlug, usedIds) {
   const audioClips = [];
 
   for (const el of chapterBlocks($)) {
+    // A spoken act contributes its own clip, in this position, without
+    // putting the line into the chapter.
+    if ($(el).hasClass("availatutor-act")) {
+      let data = null;
+      try {
+        data = JSON.parse($(el).attr("data-act") || "");
+      } catch (error) {
+        data = null;
+      }
+      if (data && data.clip && data.clip.id && data.clip.src) {
+        audioClips.push({ id: data.clip.id, src: data.clip.src });
+      }
+      continue;
+    }
     const text = blockText($, el);
     if (!text) {
       continue;
@@ -308,7 +323,9 @@ function injectChapterAudio(html, bookSlug, usedIds) {
 /**
  * A chapter fragment's top-level blocks in document order: each direct child
  * of the body, except that a top-level <ul>/<ol> contributes its own <li>s
- * instead, and the footnotes section is left out. The narration units of
+ * instead, and the footnotes section is left out. A knowledge check is left
+ * out too: what it holds is the author's notes to the tutor, not chapter
+ * text, so it is neither narrated nor annotatable. The narration units of
  * injectChapterAudio and the annotation anchors of injectBlockIds.
  * @param {import("cheerio").CheerioAPI} $ - Loaded chapter fragment.
  */
@@ -316,7 +333,7 @@ function chapterBlocks($) {
   const blocks = [];
   $.root()
     .children()
-    .filter((_, el) => !$(el).hasClass("footnotes"))
+    .filter((_, el) => !$(el).hasClass("footnotes") && !$(el).hasClass("knowledge-check"))
     .each((_, el) => {
       const tagName = el.tagName ? el.tagName.toLowerCase() : "";
       if (tagName === "ul" || tagName === "ol") {
@@ -356,6 +373,9 @@ function blockText($, el) {
  */
 function injectBlockIds(html, usedIds) {
   const $ = loadFragment(html);
+  // The author's notes inside a knowledge check are hidden from readers by CSS, but Pagefind reads
+  // the HTML, so without this they would turn up in search results.
+  $(".knowledge-check").attr("data-pagefind-ignore", "");
   const texts = [];
   for (const el of chapterBlocks($)) {
     const text = blockText($, el);
@@ -367,6 +387,190 @@ function injectBlockIds(html, usedIds) {
   }
   const contentHash = crypto.createHash("sha1").update(texts.join("\n")).digest("hex").slice(0, 12);
   return { html: $.html(), contentHash };
+}
+
+/**
+ * Turns each `pre.tutor` (from a `::: {.tutor}` fenced div, see markdown.js)
+ * into an empty `<div class="availatutor-lesson" data-lesson='{json}'>` that
+ * system-files/dev/tutor.js mounts. The div has no text, so chapterBlocks
+ * never narrates it or gives it a block id.
+ *
+ * The lesson is a YAML list of steps, or `{ target, steps }`. A step is one
+ * optional action key (`type`, `run`, `wait`, ...) plus a required `say`
+ * (its narration). Each `say` gets a content-hash clip id from
+ * paragraphHashId, so unchanged lines keep their audio across rebuilds.
+ * The lesson's tool is the element just before the div, unless the div has
+ * `target="<css selector>"`. A tool may have only one lesson.
+ * @param {string} html - Chapter body HTML fragment.
+ * @param {string} bookSlug - The book's folder name (clips live at /audio/<slug>/<id>.mp3).
+ * @param {Set<string>} usedIds - Book-wide clip ids, shared with injectChapterAudio.
+ * @param {string} [chapterName] - For error messages.
+ * @returns {{ html: string, tutorClips: { id: string, src: string, text: string }[] }}
+ */
+function injectTutorLessons(html, bookSlug, usedIds, chapterName = "chapter") {
+  const $ = loadFragment(html);
+  const tutorClips = [];
+  const targetsSeen = new Set();
+
+  $("pre.tutor").each((index, el) => {
+    const where = `${chapterName}, tutor lesson ${index + 1}`;
+    let parsed;
+    try {
+      parsed = yaml.load($(el).text());
+    } catch (error) {
+      throw new Error(`${where}: the YAML is invalid — ${error.message}`);
+    }
+    const steps = Array.isArray(parsed) ? parsed : parsed && parsed.steps;
+    const target = (parsed && !Array.isArray(parsed) && parsed.target) || $(el).attr("data-target") || null;
+    if (!Array.isArray(steps) || steps.length === 0) {
+      throw new Error(`${where}: expected a list of steps.`);
+    }
+
+    let targetKey;
+    if (target) {
+      targetKey = `selector:${target}`;
+    } else {
+      const previous = $(el).prev();
+      if (previous.length === 0 || previous.is("pre.tutor, .availatutor-lesson")) {
+        throw new Error(`${where}: there is no tool before it. Put the lesson right after the block it teaches, or add target="#id".`);
+      }
+      targetKey = `previous:${$(el).prevAll().length}`;
+    }
+    if (targetsSeen.has(targetKey)) {
+      throw new Error(`${where}: this tool already has a lesson (a tool may have only one).`);
+    }
+    targetsSeen.add(targetKey);
+
+    const lessonSteps = steps.map((step, stepIndex) => {
+      const stepWhere = `${where}, step ${stepIndex + 1}`;
+      if (!step || typeof step !== "object" || Array.isArray(step)) {
+        throw new Error(`${stepWhere}: a step must be a mapping like "type: {...}" plus "say: ...".`);
+      }
+      const { say, ...rest } = step;
+      if (typeof say !== "string" || !say.trim()) {
+        throw new Error(`${stepWhere}: every step needs a "say" line (its narration).`);
+      }
+      const actionKeys = Object.keys(rest);
+      if (actionKeys.length > 1) {
+        throw new Error(`${stepWhere}: a step may have only one action, found ${actionKeys.join(", ")}.`);
+      }
+      const text = say.replace(/\s+/g, " ").trim();
+      const id = paragraphHashId(`tutor:${text}`, usedIds);
+      const src = `/audio/${bookSlug}/${id}.mp3`;
+      tutorClips.push({ id, src, text });
+      const out = { say: text, clip: { id, src } };
+      if (actionKeys.length === 1) {
+        out.action = actionKeys[0];
+        out.args = rest[actionKeys[0]] ?? null;
+      }
+      return out;
+    });
+
+    const lesson = { version: 1, target, steps: lessonSteps };
+    $(el).replaceWith(
+      $("<div></div>").addClass("availatutor-lesson").attr("data-lesson", JSON.stringify(lesson)),
+    );
+  });
+
+  return { html: $.html(), tutorClips };
+}
+
+/**
+ * Turns each `pre.act` (from a `::: {.act}` fenced div) into an empty
+ * `<div class="availatutor-act" data-act='{json}'>`. The div has no text, so
+ * chapter narration never voices its steps. A bare list of steps is bound at
+ * runtime to the closest preceding narrated block. A mapping with `say` and
+ * `steps` is the tutor's own line — not chapter text — and gets its own clip
+ * (`act:` plus the line, so it never shares an id with a paragraph). The walk
+ * runs those steps while that clip plays.
+ * A step is exactly one action (`type`, `run`, `scroll`, `start`, ...). Tool
+ * steps put `on` inside the action value; page steps use `selector` and no `on`.
+ * @param {string} html - Chapter body HTML fragment.
+ * @param {string} [chapterName] - For error messages.
+ * @param {string} [bookSlug] - The book's folder name, for a `say` clip's src.
+ * @param {Set<string>} [usedIds] - Book-wide clip ids, shared with injectChapterAudio.
+ */
+function injectTutorActs(html, chapterName = "chapter", bookSlug = "", usedIds = new Set()) {
+  const $ = loadFragment(html);
+  const clips = [];
+  let count = 0;
+
+  $("pre.act").each((index, el) => {
+    const where = `${chapterName}, act ${index + 1}`;
+    // Narration and the manifest work on the chapter's own top-level blocks, so an act inside a
+    // callout, list or quote would have its clip made and uploaded but never played.
+    if (!el.parent || el.parent.type !== "root") {
+      throw new Error(`${where}: an act has to sit directly in the chapter, not inside a callout, list or other block. Move it out, after the paragraph it goes with.`);
+    }
+    let parsed;
+    try {
+      parsed = yaml.load($(el).text());
+    } catch (error) {
+      throw new Error(`${where}: the YAML is invalid — ${error.message}`);
+    }
+    let say = "";
+    let rawSteps = parsed;
+    if (parsed && !Array.isArray(parsed) && typeof parsed === "object") {
+      say = typeof parsed.say === "string" ? parsed.say.replace(/\s+/g, " ").trim() : "";
+      rawSteps = parsed.steps;
+      if (!say) {
+        throw new Error(`${where}: a spoken act needs a "say" line.`);
+      }
+    }
+    if (!Array.isArray(rawSteps) || rawSteps.length === 0) {
+      throw new Error(`${where}: expected a list of steps.`);
+    }
+    const steps = rawSteps.map((step, stepIndex) => {
+      const stepWhere = `${where}, step ${stepIndex + 1}`;
+      if (!step || typeof step !== "object" || Array.isArray(step)) {
+        throw new Error(`${stepWhere}: a step must be a mapping like "type: {...}".`);
+      }
+      const actionKeys = Object.keys(step);
+      if (actionKeys.length !== 1) {
+        throw new Error(`${stepWhere}: a step must have exactly one action, found ${actionKeys.join(", ") || "none"}.`);
+      }
+      const action = actionKeys[0];
+      return { action, args: step[action] ?? null };
+    });
+    const act = { version: 1, steps };
+    if (say) {
+      const id = paragraphHashId(`act:${say}`, usedIds);
+      const src = `/audio/${bookSlug}/${id}.mp3`;
+      clips.push({ id, src, text: say });
+      act.clip = { id, src };
+    }
+    $(el).replaceWith(
+      $("<div></div>").addClass("availatutor-act").attr("data-act", JSON.stringify(act)),
+    );
+    count += 1;
+  });
+
+  return { html: $.html(), count, clips };
+}
+
+/**
+ * Records, in every lesson div, how long each step's clip is (`ms`). A step
+ * whose clip couldn't be made loses its `clip`, so the player runs it silently
+ * on its estimated time instead of requesting a missing file.
+ * @param {string} html - Chapter HTML containing .availatutor-lesson divs.
+ * @param {Map<string, number | null>} durations - Clip id -> duration in ms,
+ *   or null when no clip exists.
+ */
+function applyTutorClipDurations(html, durations) {
+  const $ = loadFragment(html);
+  $(".availatutor-lesson").each((_, el) => {
+    const lesson = JSON.parse($(el).attr("data-lesson"));
+    for (const step of lesson.steps) {
+      const ms = step.clip ? durations.get(step.clip.id) : null;
+      if (ms) {
+        step.ms = Math.round(ms);
+      } else {
+        delete step.clip;
+      }
+    }
+    $(el).attr("data-lesson", JSON.stringify(lesson));
+  });
+  return $.html();
 }
 
 /**
@@ -698,6 +902,9 @@ module.exports = {
   runPreProcess,
   injectChapterAudio,
   injectBlockIds,
+  injectTutorLessons,
+  injectTutorActs,
+  applyTutorClipDurations,
   buildAudioManifestScript,
   removeDivsWithAnyClass,
   chapterNumberFromFilename,

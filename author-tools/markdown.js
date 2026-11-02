@@ -5,27 +5,35 @@ const yaml = require("js-yaml");
 const { convertMarkdownToHtml } = require("./pandoc");
 const { runPreProcess, prefixFigureNumbers } = require("./html");
 
-const CIRCUIT_LAB_CLASS = /(?:^|\s)\.circuit-lab(?=\s|$)/;
+// Fenced-div classes whose body is YAML, not markdown: each is rewritten to a
+// code fence of the same name before pandoc runs (see protectCircuitLabDivs).
+const YAML_DIV_CLASSES = ["circuit-lab", "tutor", "act"];
 const CODE_FENCE_OPEN = /^(```+|~~~+)/;
 const DIV_OPEN = /^(:+)\s*\{\s*([^}]*)\}\s*$/;
 const DIV_CLOSE = /^(:+)\s*$/;
 
 /**
- * Attribute list leftover after stripping `.circuit-lab`, or null when the
- * fenced div is not a circuit lab.
+ * Which YAML-bodied class a fenced div carries, and its attribute list
+ * leftover after stripping that class — or null when the div is not one of
+ * YAML_DIV_CLASSES.
  * @param {string} inner - Content between `{` and `}`.
+ * @returns {{ name: string, leftover: string } | null}
  */
-function leftoverCircuitLabAttrs(inner) {
-  if (!CIRCUIT_LAB_CLASS.test(inner)) {
-    return null;
+function yamlDivAttrs(inner) {
+  for (const name of YAML_DIV_CLASSES) {
+    const pattern = new RegExp(`(?:^|\\s)\\.${name}(?=\\s|$)`);
+    if (pattern.test(inner)) {
+      return { name, leftover: inner.replace(pattern, " ").replace(/\s+/g, " ").trim() };
+    }
   }
-  return inner.replace(CIRCUIT_LAB_CLASS, " ").replace(/\s+/g, " ").trim();
+  return null;
 }
 
 /**
- * Rewrites `::: {.circuit-lab ...}` YAML divs into fenced `circuit-lab` code
- * blocks so pandoc keeps the YAML as a `pre.circuit-lab`. Divs collapse to one
- * `<p>`, which the circuit-lab client cannot parse. Existing ` ```circuit-lab `
+ * Rewrites `::: {.circuit-lab ...}`, `::: {.tutor ...}`, and `::: {.act ...}`
+ * YAML divs into fenced code blocks of the same name so pandoc keeps the YAML
+ * as a `pre.circuit-lab` / `pre.tutor` / `pre.act`. Divs collapse to one
+ * `<p>`, which neither client can parse. Existing ` ```circuit-lab `
  * fences, and any `:::` nested inside a code fence, are left unchanged.
  * @param {string} markdown - Chapter markdown.
  */
@@ -59,8 +67,8 @@ function protectCircuitLabDivs(markdown) {
     }
 
     const divOpen = DIV_OPEN.exec(line);
-    const leftover = divOpen ? leftoverCircuitLabAttrs(divOpen[2]) : null;
-    if (!divOpen || leftover === null) {
+    const yamlDiv = divOpen ? yamlDivAttrs(divOpen[2]) : null;
+    if (!divOpen || yamlDiv === null) {
       out.push(line);
       i += 1;
       continue;
@@ -78,7 +86,7 @@ function protectCircuitLabDivs(markdown) {
       body.push(lines[i]);
       i += 1;
     }
-    const info = leftover ? `circuit-lab {${leftover}}` : "circuit-lab";
+    const info = yamlDiv.leftover ? `${yamlDiv.name} {${yamlDiv.leftover}}` : yamlDiv.name;
     out.push("```" + info);
     out.push(...body);
     out.push("```");
