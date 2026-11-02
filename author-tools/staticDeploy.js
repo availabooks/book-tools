@@ -6,6 +6,7 @@ const { manuscriptOutDirFor } = require("./book");
 const { isGitRepo, checkoutForBuild, returnToOwnDraft, MANUSCRIPT_BRANCH } = require("./git");
 const { ensurePagesProject, deployToPages } = require("./wrangler");
 const authClient = require("./authClient");
+const { publishInterviews } = require("./epicInterviews");
 
 // Cloudflare Pages project names: lowercase letters, digits, hyphens; can't
 // start/end with a hyphen. Validating here also keeps this value safe to
@@ -183,6 +184,14 @@ async function deployPreview(bookDir, config, log) {
     const liveUrl = await updatePublicListing(slug, projectName, config, log);
     log(`\nPublished: ${liveUrl}`);
 
+    // The chapters link to these pages, so they go out with the manuscript.
+    // A failure here leaves the book published and says how to retry.
+    try {
+      await publishInterviews(bookDir, config, log);
+    } catch (error) {
+      log(`\nWarning: ${error.message || error} Run "Availabooks: Publish Interviews to EPIC" to try again.`);
+    }
+
     // Not awaited: the toast stays up until the author dismisses or clicks
     // it, and this function's caller (the webview's run-action flow) is
     // waiting on this promise to flip the status line back to Idle —
@@ -195,6 +204,38 @@ async function deployPreview(bookDir, config, log) {
     });
 
     return liveUrl;
+  } finally {
+    if (gitBacked) {
+      await returnToOwnDraft(bookDir, authorName.firstName, authorName.lastName, log, stashInfo);
+    }
+  }
+}
+
+/**
+ * Publishes the book's interviews/ files to EPIC on their own, from the shared
+ * manuscript (as deployPreview does), without rebuilding the book.
+ * @param {string} bookDir - Absolute path to the book folder.
+ * @param {object} config - Parsed config.json.
+ * @param {(text: string) => void} log - Output sink for progress lines.
+ */
+async function deployInterviews(bookDir, config, log) {
+  const gitBacked = isGitRepo(bookDir);
+  let authorName = null;
+  let stashInfo;
+  if (gitBacked) {
+    authorName = authClient.signedInName();
+    if (!authorName || !authorName.firstName || !authorName.lastName) {
+      throw new Error("Sign in to Availabooks before publishing.");
+    }
+    log(`\nSwitching to the shared '${MANUSCRIPT_BRANCH}' branch...`);
+    stashInfo = await checkoutForBuild(bookDir, MANUSCRIPT_BRANCH, log);
+  }
+  try {
+    const urls = await publishInterviews(bookDir, config, log);
+    if (!urls.length) {
+      log("\nThis book has no interviews/ folder, so there was nothing to publish.");
+    }
+    return urls;
   } finally {
     if (gitBacked) {
       await returnToOwnDraft(bookDir, authorName.firstName, authorName.lastName, log, stashInfo);
@@ -250,5 +291,6 @@ module.exports = {
   pagesProjectNameFor,
   appSlugFor,
   deployPreview,
+  deployInterviews,
   stagePreview,
 };
