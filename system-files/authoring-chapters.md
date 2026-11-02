@@ -237,6 +237,72 @@ What the debrief should pay most attention to.
 - Don't put `#` headings inside the block: they would land in the chapter's table of
   contents. Use bold leads instead.
 
+## Tutor lessons
+
+A `.tutor` div turns a tool on the page into a narrated lesson. A cursor moves around
+the tool, types and clicks for real, and a voice explains each step, while a movie bar
+underneath lets the reader play, pause, scrub, change speed, and take over at any
+point to try it themselves. The first tool that supports it is the code editor
+(`_$_import: monaco`).
+
+Put the div right after the block it teaches. The lesson is a YAML list of steps:
+
+````markdown
+```{.code environment="browser"}
+// Write a function called add
+```
+
+::: {.tutor}
+- say: "Let's write a function that adds two numbers."
+- type: { text: "function add(a, b) {\n  return a + b;\n}" }
+  say: "We start with the function keyword, then name it add."
+- point: { line: 2 }
+  say: "This line hands the sum back to whoever called add."
+- type: { text: "console.log(add(2, 3))" }
+  say: "Now call it."
+- run: {}
+  say: "Press Run and watch the console."
+:::
+````
+
+- Every step needs a `say`: the line that is spoken and shown as a caption. A step
+  has at most one action besides it, and that action is optional.
+- `wait: 1500` pauses for that many milliseconds. Every other action belongs to the
+  tool, so what is available depends on the tool.
+- The lesson belongs to the block just before it. To attach it elsewhere, write
+  `::: {.tutor target="#some-id"}`. A tool can have only one lesson.
+- Several tools on a page can each have a lesson. Each gets its own movie bar, and
+  starting one pauses any other.
+- The reader can pause at any time and edit the tool. **Undo my work** puts it back
+  the way the lesson has it at that point, so the lesson can carry on cleanly.
+
+**Code editor actions**
+
+| Action | What it does |
+| --- | --- |
+| `type: {at, text}` | Types `text` where `at` says. Left out (or `newline`), it starts a fresh line at the end of the code. Other places: `end` (the very end, continuing the last line), `start`, `{line: 3, col: 5}`, or `{after: "some text"}`. |
+| `point: {line, col}` | Moves the pointer to a spot in the code without changing it. |
+| `select: {lines: [2, 4]}` | Selects lines (or `{from, to}` positions). |
+| `replace: {find, text}` | Selects `find`, then types `text` over it. |
+| `run: {}` | Presses the block's real Run button and waits for the output. |
+| `pickFunction: name` | Chooses the function the Run button calls. |
+| `reset: {}` | Presses Reset, which puts the starting code back. |
+
+**Narration.** Each `say` is voiced when you build the book, using the
+`en-US-AndrewMultilingualNeural` voice, and uploaded to the book's audio. Set
+`narration.tutorVoice` in `config.json` to use another edge-tts voice (`narration.rate`
+sets the speed). This needs edge-tts installed (`pip install edge-tts`) and you signed
+in to publish. A line is only voiced again when its wording changes. Without audio the
+lesson still plays, silently, with the same timeline, and the movie bar shows a "no
+narration" badge.
+
+**Adding a new tool** takes an adapter: the tool's module calls
+`window.availaTutor.registerAdapter(name, { match, attach })` (see the comment at the
+top of `tutor.js`, and the end of `monaco.js` for a worked example). The adapter says
+how to point at things, what its actions do, and how to save and restore the tool's
+state. If the page loads the tool before `tutor.js`, push `[name, adapter]` onto
+`window.availaTutorQueue` instead.
+
 ## Cross-chapter references
 
 ```markdown

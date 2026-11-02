@@ -459,6 +459,297 @@
             });
         }
 
+        // ---- availaTutor adapter ----------------------------------------------------
+        // Lets a ::: {.tutor} lesson placed after a code block drive its editor: the
+        // tutor's cursor points at code, types it, and presses the real Run button.
+        // See tutor.js for the adapter contract.
+
+        function registerTutorAdapter(name, adapter) {
+            if (window.availaTutor) window.availaTutor.registerAdapter(name, adapter)
+            else (window.availaTutorQueue = window.availaTutorQueue || []).push([name, adapter])
+        }
+
+        // The editor is created asynchronously (after Monaco loads), and the block's
+        // original <pre> only gets its "original-code<N>" id then.
+        function waitForTutorEditor(pre) {
+            return new Promise((resolve, reject) => {
+                const started = Date.now()
+                const check = () => {
+                    const found = /^original-code(\d+)$/.exec(pre.id)
+                    const editor = found && codeEditors["code" + found[1]]
+                    const container = found && document.getElementById("code" + found[1])
+                    if (editor && container) return resolve({ editor, container })
+                    if (Date.now() - started > 60000) return reject(new Error("the code editor never appeared"))
+                    setTimeout(check, 100)
+                }
+                check()
+            })
+        }
+
+        async function attachMonacoTutor(pre) {
+            const { editor, container } = await waitForTutorEditor(pre)
+            const model = editor.getModel()
+            let userChanged = null
+            let tutorEditing = 0
+
+            // Edits the tutor makes must not count as the student's work.
+            const quietly = (fn) => {
+                tutorEditing += 1
+                try { return fn() } finally { tutorEditing -= 1 }
+            }
+            model.onDidChangeContent(() => {
+                if (!tutorEditing && userChanged) userChanged()
+            })
+
+            const consoleEl = () => container.querySelector(".console")
+            const consoleLines = () => Array.from(container.querySelectorAll(".console-line"))
+            const runButton = () => container.querySelector('[data-action="run"]')
+
+            // Edits go through the model, not editor.executeEdits, because executeEdits
+            // is refused while the editor is read-only (which it is during playback).
+            function insertAt(position, text) {
+                const at = model.getOffsetAt(position)
+                const range = new monaco.Range(position.lineNumber, position.column, position.lineNumber, position.column)
+                quietly(() => model.applyEdits([{ range, text, forceMoveMarkers: true }]))
+                return model.getPositionAt(at + text.length)
+            }
+
+            function findText(text) {
+                const match = model.findMatches(text, false, false, true, null, false)[0]
+                return match ? match.range : null
+            }
+
+            function resolvePosition(spec) {
+                if (!spec || spec === "end" || spec === "newline") return model.getFullModelRange().getEndPosition()
+                if (spec === "start") return new monaco.Position(1, 1)
+                if (typeof spec === "object" && spec.after) {
+                    const range = findText(spec.after)
+                    if (range) return range.getEndPosition()
+                    console.warn('availaTutor: could not find "' + spec.after + '" in the code; typing at the end.')
+                    return model.getFullModelRange().getEndPosition()
+                }
+                const line = Math.min(Math.max(1, Number(spec.line) || 1), model.getLineCount())
+                const column = spec.col ? Number(spec.col) : model.getLineMaxColumn(line)
+                return model.validatePosition(new monaco.Position(line, column))
+            }
+
+            // A viewport point for the mouse to aim at, scrolling the editor if needed.
+            function pointAt(position) {
+                editor.revealPositionInCenterIfOutsideViewport(position, monaco.editor.ScrollType.Immediate)
+                const visible = editor.getScrolledVisiblePosition(position)
+                if (!visible) return null
+                const box = editor.getDomNode().getBoundingClientRect()
+                return { x: box.left + visible.left + 3, y: box.top + visible.top + visible.height / 2 }
+            }
+
+            async function typeText(text, ctx) {
+                const eol = model.getEOL()
+                const typed = String(text).replace(/\r?\n/g, eol)
+                if (ctx.turbo) {
+                    editor.setPosition(insertAt(editor.getPosition(), typed))
+                    return
+                }
+                editor.focus()
+                // The tutor's own insertion point is tracked by the model, not read from the
+                // caret: a student who pauses mid-sentence, clicks elsewhere or edits, and then
+                // chooses "keep my changes" still gets the rest of the sentence typed right
+                // after what the tutor had already typed.
+                const start = editor.getPosition()
+                const marker = model.deltaDecorations([], [{
+                    range: new monaco.Range(start.lineNumber, start.column, start.lineNumber, start.column),
+                    options: { stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges },
+                }])
+                try {
+                    for (const char of typed) {
+                        ctx.check()
+                        const here = model.getDecorationRange(marker[0]).getStartPosition()
+                        const next = insertAt(here, char)
+                        editor.setPosition(next)
+                        editor.revealPositionInCenterIfOutsideViewport(next, monaco.editor.ScrollType.Immediate)
+                        await ctx.sleep(char === "\n" ? 150 : 28 + Math.random() * 22)
+                    }
+                } finally {
+                    model.deltaDecorations(marker, [])
+                }
+            }
+
+            async function goTo(position, ctx) {
+                if (!ctx.turbo) {
+                    const point = pointAt(position)
+                    if (point) await ctx.moveTo(point)
+                }
+                editor.setPosition(position)
+            }
+
+            const actions = {
+                async type(args, ctx) {
+                    const options = typeof args === "string" ? { text: args } : args || {}
+                    let text = options.text || ""
+                    // No "at" (or "newline") means a fresh line at the end, so code doesn't
+                    // get glued onto a last line like "// your code here". "end" is literal.
+                    const freshLine = !options.at || options.at === "newline"
+                    if (freshLine && model.getLineMaxColumn(model.getLineCount()) > 1) text = "\n" + text
+                    await goTo(resolvePosition(options.at), ctx)
+                    await typeText(text, ctx)
+                },
+
+                async point(args, ctx) {
+                    const line = Number((args && args.line) || 1)
+                    const column = (args && args.col) || model.getLineFirstNonWhitespaceColumn(line) || 1
+                    const point = pointAt(model.validatePosition(new monaco.Position(line, column)))
+                    if (point) await ctx.moveTo(point)
+                },
+
+                async select(args, ctx) {
+                    let from, to
+                    if (args && args.lines) {
+                        const [first, last] = [].concat(args.lines)
+                        from = new monaco.Position(first, 1)
+                        to = new monaco.Position(last == null ? first : last, model.getLineMaxColumn(last == null ? first : last))
+                    } else {
+                        from = resolvePosition(args && args.from)
+                        to = resolvePosition(args && args.to)
+                    }
+                    if (!ctx.turbo) {
+                        const start = pointAt(from)
+                        if (start) await ctx.moveTo(start)
+                        const end = pointAt(to)
+                        if (end) await ctx.moveTo(end)
+                    }
+                    editor.setSelection(new monaco.Selection(from.lineNumber, from.column, to.lineNumber, to.column))
+                },
+
+                async replace(args, ctx) {
+                    const range = findText(args.find)
+                    if (!range) {
+                        console.warn('availaTutor: could not find "' + args.find + '" to replace.')
+                        return
+                    }
+                    await goTo(range.getStartPosition(), ctx)
+                    editor.setSelection(range)
+                    await ctx.sleep(450)
+                    quietly(() => model.applyEdits([{ range, text: "" }]))
+                    editor.setPosition(range.getStartPosition())
+                    await typeText(args.text || "", ctx)
+                },
+
+                async pickFunction(name, ctx) {
+                    const select = container.querySelector(".monaco-func-select")
+                    if (!select) return
+                    if (!ctx.turbo) {
+                        const box = select.getBoundingClientRect()
+                        await ctx.moveTo({ x: box.left + box.width / 2, y: box.top + box.height / 2 })
+                        await ctx.press()
+                    }
+                    select.value = String(name)
+                    select.dispatchEvent(new Event("change", { bubbles: true }))
+                },
+
+                // Presses the real Run button, then waits for the output to show up.
+                async run(args, ctx) {
+                    const button = runButton()
+                    if (!button) {
+                        console.warn("availaTutor: this code block has no Run button.")
+                        return
+                    }
+                    const before = consoleLines().length
+                    const hadPreview = container.querySelectorAll(".html-preview").length
+                    await ctx.click(button)
+                    for (let i = 0; i < 20; i += 1) {
+                        if (consoleLines().length > before || container.querySelectorAll(".html-preview").length > hadPreview) break
+                        await ctx.sleep(100)
+                    }
+                    if (!ctx.turbo) {
+                        const output = consoleEl()
+                        if (output && output.style.display !== "none") {
+                            const box = output.getBoundingClientRect()
+                            await ctx.moveTo({ x: box.left + Math.min(box.width / 2, 120), y: box.top + Math.min(box.height / 2, 30) })
+                        }
+                    }
+                },
+
+                async reset(args, ctx) {
+                    const button = container.querySelector('.monaco-tool[title="Reset"]')
+                    if (button) await ctx.click(button)
+                },
+            }
+
+            return {
+                root: container,
+                actions,
+
+                nominalMs(action, args) {
+                    if (action === "type" || action === "replace") {
+                        const text = String((args && args.text) || (typeof args === "string" ? args : ""))
+                        return 700 + text.length * 40 + (text.split("\n").length - 1) * 110
+                    }
+                    if (action === "run") return 2200
+                    return 1000
+                },
+
+                snapshot() {
+                    const selection = editor.getSelection()
+                    const select = container.querySelector(".monaco-func-select")
+                    const output = consoleEl()
+                    return {
+                        value: model.getValue(),
+                        selection: selection && {
+                            startLineNumber: selection.selectionStartLineNumber,
+                            startColumn: selection.selectionStartColumn,
+                            endLineNumber: selection.positionLineNumber,
+                            endColumn: selection.positionColumn,
+                        },
+                        scrollTop: editor.getScrollTop(),
+                        func: select ? select.value : "",
+                        console: consoleLines().map((line) => ({ className: line.className, text: line.textContent })),
+                        consoleShown: Boolean(output) && output.style.display !== "none",
+                    }
+                },
+
+                restore(state) {
+                    quietly(() => {
+                        if (model.getValue() !== state.value) model.setValue(state.value)
+                    })
+                    if (state.selection) {
+                        const s = state.selection
+                        editor.setSelection(new monaco.Selection(s.startLineNumber, s.startColumn, s.endLineNumber, s.endColumn))
+                    }
+                    editor.setScrollTop(state.scrollTop)
+                    const select = container.querySelector(".monaco-func-select")
+                    if (select && state.func) select.value = state.func
+                    const output = consoleEl()
+                    if (output) {
+                        output.querySelectorAll(".console-line, .html-preview").forEach((node) => node.remove())
+                        state.console.forEach((line) => {
+                            const div = document.createElement("div")
+                            div.className = line.className
+                            div.appendChild(document.createTextNode(line.text))
+                            output.appendChild(div)
+                        })
+                        output.style.display = state.consoleShown ? "block" : "none"
+                    }
+                },
+
+                setLocked(locked) {
+                    editor.updateOptions({ readOnly: locked, domReadOnly: locked })
+                },
+
+                onUserChange(callback) {
+                    userChanged = callback
+                },
+            }
+        }
+
+        registerTutorAdapter("monaco", {
+            // The lesson's tool is the block's original <pre>, which monaco.js hides
+            // once it has built the editor.
+            match(el) {
+                if (el.tagName !== "PRE" || el.getAttribute("data-environment") === "message") return false
+                return el.classList.contains("code") || (el.classList.length === 1 && el.classList[0].includes("-"))
+            },
+            attach: attachMonacoTutor,
+        })
+
 // Do not paste away this bottom part ---------------------------------------------             
               
               

@@ -22,13 +22,10 @@
     }
     if (!Array.isArray(clips) || clips.length === 0) { return }
 
-    // The manifest's srcs are root-relative ("/audio/<slug>/<id>.mp3"),
-    // which only resolve on availabooks.com, where the router proxies
-    // /audio/* to the app. A staged *.pages.dev preview can't proxy them
-    // (Pages ignores _redirects rewrites to another origin and serves its
-    // HTML fallback with a 200 instead), so everywhere else clips load
-    // straight from the app. <audio> needs no CORS, so that's safe.
-    const CLIP_ORIGIN = /(^|\.)availabooks\.com$/.test(location.hostname) ? "" : "https://app.availabooks.com"
+    // Clips live only on the app. Preview hosts (including local.availabooks.com)
+    // do not proxy /audio, and a plain <audio> element needs no CORS, so every
+    // page loads them from production.
+    const CLIP_ORIGIN = "https://app.availabooks.com"
     clips = clips.map((clip) => ({ ...clip, src: clip.src.startsWith("/") ? CLIP_ORIGIN + clip.src : clip.src }))
 
     /**
@@ -158,6 +155,8 @@
 
     function play() {
         setPlaying(true)
+        // Only one voice at a time: a playing tutor lesson (tutor.js) stops talking.
+        document.dispatchEvent(new CustomEvent("availatutor:pause-request"))
         audio.play().catch((err) => {
             console.warn("audio-player: could not play", err)
             setPlaying(false)
@@ -195,6 +194,9 @@
         loadClip(index + 1)
         play()
     }
+
+    // ...and the other way round: a tutor lesson starting stops chapter narration.
+    document.addEventListener("availatutor:play", () => { if (playing) { pause() } })
 
     audio.addEventListener("ended", () => {
         consecutiveErrors = 0

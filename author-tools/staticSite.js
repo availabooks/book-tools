@@ -20,8 +20,11 @@ const {
   rewriteFigureLinks,
   injectChapterAudio,
   injectBlockIds,
+  injectTutorLessons,
+  applyTutorClipDurations,
   buildAudioManifestScript,
 } = require("./html");
+const { tutorVoiceSettings, ensureTutorClips } = require("./tutorAudio");
 const { buildTocHtml, buildBookJson } = require("./toc");
 const { buildAssessmentFiles } = require("./staticAssessments");
 const { buildPagefindIndex } = require("./pagefindIndex");
@@ -359,7 +362,17 @@ async function buildOneVersion(
   for (const entry of built) {
     const { chapter } = entry;
     const heading = `${chapterLabel} ${chapterNumberFromFilename(chapter.filename)}: ${chapter.title}`;
-    const { html: headed, contentHash } = injectBlockIds(prependChapterHeading(entry.html, heading), usedBlockIds);
+    // Tutor lessons first: it swaps each ::: {.tutor} YAML block for an empty
+    // div, so the block-id and narration passes below never see its text.
+    const tutor = injectTutorLessons(entry.html, bookSlug, usedAudioIds, chapter.title);
+    entry.hasTutor = tutor.tutorClips.length > 0;
+    if (entry.hasTutor && (!chapterBases || chapterBases.includes(entry.base))) {
+      const durations = await ensureTutorClips(
+        bookSlug, tutor.tutorClips, tutorVoiceSettings(config), (text) => log(`${logPrefix}${text}`),
+      );
+      tutor.html = applyTutorClipDurations(tutor.html, durations);
+    }
+    const { html: headed, contentHash } = injectBlockIds(prependChapterHeading(tutor.html, heading), usedBlockIds);
     entry.contentHash = contentHash;
     if (!config.audioEnabled) {
       entry.html = headed;
@@ -387,13 +400,17 @@ async function buildOneVersion(
   }
 
   let writtenCount = 0;
-  for (const { chapter, base, html, audioClips } of built) {
+  for (const { chapter, base, html, audioClips, hasTutor } of built) {
     if (chapterBases && !chapterBases.includes(base)) {
       continue;
     }
     const modules = chapterModules(bookDir, base);
     if (audioClips.length > 0) {
       modules.push("audio-player");
+    }
+    // Chapters with an availaTutor lesson need its player.
+    if (hasTutor) {
+      modules.push("tutor");
     }
     // Highlight-and-comment feedback works from the chapter's own blocks, not
     // audio ids, so it's on for every book unless config opts out.

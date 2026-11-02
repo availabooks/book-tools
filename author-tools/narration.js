@@ -23,8 +23,9 @@ const AUDIO_SRC_PATTERN = /^\/audio\/([^/]+)\/[^/]+\.mp3$/;
 
 // Waits before each retry of a failed clip. The free edge-tts endpoint
 // intermittently answers with no audio (NoAudioReceived) or drops the
-// connection, and usually recovers within seconds.
-const RETRY_DELAYS_MS = [3000, 10000];
+// connection. A short clip can fail three times in a row and then succeed,
+// so a two-retry budget drops lines out of a long lesson.
+const RETRY_DELAYS_MS = [3000, 8000, 20000, 40000];
 
 // ---------------------------------------------------------------------------
 // Narration text — a cheerio port of tools/narration-extension/content/
@@ -362,7 +363,26 @@ async function listVoices() {
  */
 function edgeTtsErrorSummary(error) {
   const lines = String(error.message || error).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  return (lines[lines.length - 1] || "unknown error").replace(/\)$/, "");
+  const summary = (lines[lines.length - 1] || "unknown error").replace(/\)$/, "");
+  // edge-tts says "verify that your parameters are correct" for an empty
+  // reply. The voice and the text are fine; the service just sent nothing.
+  if (summary.includes("NoAudioReceived")) {
+    return "speech service returned no audio";
+  }
+  return summary;
+}
+
+/**
+ * The error reported once a clip has used every retry.
+ * @param {Error} error - The last failure.
+ * @param {number} tries - How many times edge-tts was run.
+ */
+function edgeTtsGiveUpMessage(error, tries) {
+  const summary = edgeTtsErrorSummary(error);
+  if (/no audio|empty file|ECONNRESET|ETIMEDOUT|socket hang up|timed out/i.test(summary)) {
+    return `the speech service returned no audio after ${tries} tries. Build again to record this line.`;
+  }
+  return `edge-tts failed ${tries} times: ${summary}`;
 }
 
 /**
@@ -380,11 +400,17 @@ async function synthesize(text, { voice, rate }, outFile, log) {
   try {
     for (let attempt = 0; ; attempt += 1) {
       try {
+        // A failed attempt can leave a partial file. The next one must start clean.
+        fs.rmSync(outFile, { force: true });
         await runEdgeTts(args);
-        break;
+        const audio = fs.readFileSync(outFile);
+        if (audio.length === 0) {
+          throw new Error("edge-tts produced an empty file.");
+        }
+        return audio;
       } catch (error) {
         if (attempt >= RETRY_DELAYS_MS.length) {
-          throw new Error(`edge-tts failed ${attempt + 1} times: ${edgeTtsErrorSummary(error)}`);
+          throw new Error(edgeTtsGiveUpMessage(error, attempt + 1));
         }
         const delay = RETRY_DELAYS_MS[attempt];
         log(`  edge-tts failed (${edgeTtsErrorSummary(error)}); retrying in ${delay / 1000}s…`);
@@ -394,11 +420,6 @@ async function synthesize(text, { voice, rate }, outFile, log) {
   } finally {
     fs.rmSync(textFile, { force: true });
   }
-  const audio = fs.readFileSync(outFile);
-  if (audio.length === 0) {
-    throw new Error("edge-tts produced an empty file.");
-  }
-  return audio;
 }
 
 // ---------------------------------------------------------------------------
@@ -503,4 +524,6 @@ module.exports = {
   APP_ORIGIN,
   listVoices,
   generateChapterAudio,
+  resolveEdgeTts,
+  synthesize,
 };
