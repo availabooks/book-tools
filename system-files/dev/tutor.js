@@ -114,19 +114,54 @@
     return CLIP_ORIGIN + src
   }
 
+  // How far ahead of the voice the highlight reads, so the word is lit as it arrives.
+  var TRANSCRIPT_LEAD_MS = 250
+
   /**
-   * Index of the transcript line to show for a playback position.
-   * Lines share the step's time evenly. The last line stays up through the end.
-   * @param {number} lineCount - How many wrapped lines the caption has.
-   * @param {number} elapsed - Milliseconds already played in this step.
-   * @param {number} duration - The step's length in milliseconds.
+   * How many letters and digits a word has. Punctuation does not make it longer.
+   * @param {string} word
    */
-  function transcriptLine(lineCount, elapsed, duration) {
-    var lines = Math.max(1, Math.floor(lineCount) || 1)
-    if (!(duration > 0)) return 0
-    var progress = clamp(elapsed / duration, 0, 1)
-    if (progress >= 1) return lines - 1
-    return Math.min(lines - 1, Math.floor(progress * lines))
+  function wordWeight(word) {
+    var n = 0
+    for (var i = 0; i < word.length; i += 1) {
+      var c = word.charCodeAt(i)
+      var letter = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+      if (letter) n += 1
+    }
+    return n || 1
+  }
+
+  /**
+   * Which word the caption should highlight.
+   * Longer words take longer. The clock is read a little early so the highlight leads the voice.
+   * @param {string} text - The whole spoken line.
+   * @param {number} elapsed - Milliseconds already heard.
+   * @param {number} duration - How long the line lasts, in milliseconds.
+   * @param {number} [leadMs] - How far ahead to read. Defaults to a quarter of a second.
+   */
+  function spokenWordIndex(text, elapsed, duration, leadMs) {
+    var weights = []
+    var total = 0
+    var match
+    var re = /\S+/g
+    while ((match = re.exec(text || ""))) {
+      var weight = wordWeight(match[0])
+      weights.push(weight)
+      total += weight
+    }
+    if (!weights.length) return -1
+    var lead = leadMs === undefined ? TRANSCRIPT_LEAD_MS : leadMs
+    var span = duration > 0 ? duration : 0
+    var t = clamp((Number(elapsed) || 0) + lead, 0, span)
+    if (!span) return 0
+    if (t >= span) return weights.length - 1
+    var target = (t / span) * total
+    var acc = 0
+    for (var i = 0; i < weights.length; i += 1) {
+      acc += weights[i]
+      if (target < acc) return i
+    }
+    return weights.length - 1
   }
 
   // ---------------------------------------------------------------------------
@@ -168,6 +203,7 @@
     this.onChange = options.onChange || function () {}
     this.rate = options.rate || 1
     this.muted = Boolean(options.muted)
+    this.volume = options.volume === undefined ? 1 : clamp(Number(options.volume) || 0, 0, 1)
 
     var adapter = this.adapter
     this.durations = this.steps.map(function (step) { return stepDuration(step, adapter) })
@@ -311,6 +347,16 @@
       this._notify()
     },
 
+    setVolume: function (volume) {
+      this.volume = clamp(Number(volume) || 0, 0, 1)
+      this.env.audio.setVolume(this.volume)
+      if (this.volume > 0 && this.muted) {
+        this.muted = false
+        this.env.audio.setMuted(false)
+      }
+      this._notify()
+    },
+
     // -- internals --------------------------------------------------------
 
     _notify: function () {
@@ -425,7 +471,7 @@
 
       if (!turbo && hasClip(step)) {
         this._clipActive = true
-        this.env.audio.play(step.clip.src, { rate: this.rate, muted: this.muted })
+        this.env.audio.play(step.clip.src, { rate: this.rate, muted: this.muted, volume: this.volume })
       }
       // Stretch or squeeze the action so it fits the narration.
       var nominal = nominalActionMs(step, this.adapter) + 300
@@ -513,7 +559,8 @@
     estimateSayMs: estimateSayMs,
     formatTime: formatTime,
     clipUrl: clipUrl,
-    transcriptLine: transcriptLine,
+    spokenWordIndex: spokenWordIndex,
+    TRANSCRIPT_LEAD_MS: TRANSCRIPT_LEAD_MS,
     CANCELLED: CANCELLED,
     MIN_SCALE: MIN_SCALE,
     MAX_SCALE: MAX_SCALE,
@@ -544,8 +591,10 @@
     "  border-top:1px solid rgba(255,255,255,.08);font:13px/1.4 system-ui,sans-serif}",
     ".availatutor-bar *{box-sizing:border-box}",
     ".availatutor-bar .at-caption{height:1.4em;margin:6px 0 0;overflow:hidden;font-size:14px;line-height:1.4}",
-    ".availatutor-bar .at-track{display:block}",
+    ".availatutor-bar .at-track{display:block;position:relative}",
+    ".availatutor-bar .at-w.is-spoken{background:rgba(79,156,249,.55);color:#fff;border-radius:2px}",
     ".availatutor-bar .at-caption:not(.is-transcript) .at-track{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".availatutor-bar .at-volume{width:4.5rem;min-width:4.5rem;accent-color:#4f9cf9;cursor:pointer}",
     ".availatutor-bar .at-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}",
     ".availatutor-bar button,.availatutor-bar select{font:inherit;color:inherit;background:#3c3c3c;",
     "  border:1px solid rgba(255,255,255,.14);border-radius:4px;padding:3px 9px;min-height:30px;cursor:pointer}",
@@ -579,9 +628,10 @@
   function loadPrefs() {
     try {
       var saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}")
-      return { rate: SPEEDS.indexOf(saved.rate) >= 0 ? saved.rate : 1, muted: Boolean(saved.muted) }
+      var volume = typeof saved.volume === "number" ? clamp(saved.volume, 0, 1) : 1
+      return { rate: SPEEDS.indexOf(saved.rate) >= 0 ? saved.rate : 1, muted: Boolean(saved.muted), volume: volume }
     } catch (error) {
-      return { rate: 1, muted: false }
+      return { rate: 1, muted: false, volume: 1 }
     }
   }
 
@@ -674,6 +724,7 @@
       play: function (src, opts) {
         audio.src = clipUrl(src)
         audio.playbackRate = opts.rate
+        audio.volume = opts.volume === undefined ? 1 : opts.volume
         audio.muted = opts.muted
         var started = audio.play()
         if (started && started.catch) started.catch(swallow)
@@ -691,6 +742,13 @@
       },
       setRate: function (rate) { audio.playbackRate = rate },
       setMuted: function (muted) { audio.muted = muted },
+      setVolume: function (volume) { audio.volume = volume },
+      /** Milliseconds into the clip, or null when nothing is loaded. */
+      position: function () {
+        if (!audio.src) return null
+        var ms = audio.currentTime * 1000
+        return isFinite(ms) ? ms : null
+      },
     }
   }
 
@@ -727,6 +785,10 @@
     })
     var time = el("span", { class: "at-time" })
     var muteBtn = el("button", { type: "button", "aria-label": "Mute narration", title: "Mute narration" })
+    var volume = el("input", {
+      type: "range", class: "at-volume", min: "0", max: "1", step: "0.05", value: String(engine.volume),
+      "aria-label": "Narration volume", title: "Narration volume",
+    })
     var speed = el("select", { "aria-label": "Playback speed", title: "Playback speed" })
     SPEEDS.forEach(function (s) { speed.appendChild(el("option", { value: String(s) }, s + "×")) })
     speed.value = String(engine.rate)
@@ -741,7 +803,7 @@
       : null
 
     var bar = el("div", { class: "availatutor-bar", role: "group", "aria-label": "Tutor lesson controls" },
-      el("div", { class: "at-row" }, restartBtn, prevBtn, playBtn, nextBtn, scrub, time, muteBtn, speed, undoBtn, badge),
+      el("div", { class: "at-row" }, restartBtn, prevBtn, playBtn, nextBtn, scrub, time, muteBtn, volume, speed, undoBtn, badge),
       caption,
       promptBox)
 
@@ -793,6 +855,10 @@
       engine.play()
     }
 
+    function persist() {
+      savePrefs({ rate: engine.rate, muted: engine.muted, volume: engine.volume })
+    }
+
     playBtn.addEventListener("click", pressPlay)
     restartBtn.addEventListener("click", function () { hidePrompt(); message = ""; engine.restart() })
     prevBtn.addEventListener("click", function () { hidePrompt(); engine.prevStep() })
@@ -806,11 +872,15 @@
     })
     muteBtn.addEventListener("click", function () {
       engine.setMuted(!engine.muted)
-      savePrefs({ rate: engine.rate, muted: engine.muted })
+      persist()
+    })
+    volume.addEventListener("input", function () {
+      engine.setVolume(Number(volume.value))
+      persist()
     })
     speed.addEventListener("change", function () {
       engine.setRate(Number(speed.value))
-      savePrefs({ rate: engine.rate, muted: engine.muted })
+      persist()
     })
     scrub.addEventListener("input", function () {
       scrubbing = true
@@ -833,15 +903,19 @@
         time.textContent = formatTime(engine.position) + " / " + formatTime(engine.total)
       }
       scrub.setAttribute("aria-valuetext", time.textContent)
-      muteBtn.textContent = engine.muted ? "🔇" : "🔊"
+      var quiet = engine.muted || engine.volume === 0
+      muteBtn.textContent = quiet ? "🔇" : engine.volume < 0.5 ? "🔉" : "🔊"
       muteBtn.setAttribute("aria-label", engine.muted ? "Unmute narration" : "Mute narration")
+      if (document.activeElement !== volume) volume.value = String(engine.volume)
       undoBtn.disabled = !engine.dirty
       var transcript = engine.playing ? (step && step.say) || "" : ""
       var text = transcript || statusText()
       caption.classList.toggle("is-transcript", Boolean(transcript))
       if (text !== shown) {
         shown = text
-        track.textContent = text
+        activeWord = -1
+        if (transcript) fillTranscript(text)
+        else track.textContent = text
         if (text) caption.setAttribute("title", text)
         else caption.removeAttribute("title")
       }
@@ -850,6 +924,7 @@
     }
 
     var shown = ""
+    var activeWord = -1
 
     /** The one line under the controls when narration is not playing. */
     function statusText() {
@@ -859,13 +934,45 @@
       return ""
     }
 
-    /** Slides the spoken line into the one-line caption as the step plays. */
+    /**
+     * Lays the spoken line out as one span per word so the current word can be marked.
+     * @param {string} text
+     */
+    function fillTranscript(text) {
+      track.textContent = ""
+      var re = /\S+/g
+      var last = 0
+      var match
+      while ((match = re.exec(text))) {
+        if (match.index > last) track.appendChild(document.createTextNode(text.slice(last, match.index)))
+        track.appendChild(el("span", { class: "at-w" }, match[0]))
+        last = match.index + match[0].length
+      }
+      if (last < text.length) track.appendChild(document.createTextNode(text.slice(last)))
+    }
+
+    /** Where the voice is. Follows the clip once it is ahead of the lesson clock. */
+    function heardMs() {
+      var heard = engine.stepElapsed
+      var media = typeof engine.env.audio.position === "function" ? engine.env.audio.position() : null
+      if (typeof media === "number" && media > heard) heard = media
+      return heard
+    }
+
+    /** Highlights the current word and keeps its line in the one-line caption. */
     function placeTranscript() {
-      var style = getComputedStyle(track)
-      var lineHeight = parseFloat(style.lineHeight) || 0
+      var nodes = track.querySelectorAll(".at-w")
+      var index = spokenWordIndex(shown, heardMs(), engine.durations[engine.index] || 0)
+      if (index !== activeWord) {
+        if (nodes[activeWord]) nodes[activeWord].classList.remove("is-spoken")
+        activeWord = index
+        if (nodes[activeWord]) nodes[activeWord].classList.add("is-spoken")
+      }
+      var node = nodes[activeWord]
+      if (!node) return
+      var lineHeight = caption.clientHeight
       if (!lineHeight) return
-      var lines = Math.max(1, Math.round(track.scrollHeight / lineHeight))
-      var line = transcriptLine(lines, engine.stepElapsed, engine.durations[engine.index] || 0)
+      var line = Math.round(node.offsetTop / lineHeight)
       track.style.transform = line ? "translateY(-" + (line * lineHeight) + "px)" : ""
     }
 
@@ -961,7 +1068,7 @@
     }
     var engine = new TutorEngine({
       steps: lesson.steps, adapter: instance, env: env, coordinator: coordinator,
-      rate: prefs.rate, muted: prefs.muted,
+      rate: prefs.rate, muted: prefs.muted, volume: prefs.volume,
     })
     await engine.init()
     var built = buildBar(engine, lesson)

@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 
 const require = createRequire(import.meta.url);
 const {
-  TutorEngine, makeCoordinator, locateTime, startOf, stepDuration, formatTime, clipUrl, transcriptLine,
+  TutorEngine, makeCoordinator, locateTime, startOf, stepDuration, formatTime, clipUrl, spokenWordIndex,
   MIN_SCALE, MAX_SCALE,
 } = require("../../system-files/dev/tutor.js");
 
@@ -77,13 +77,18 @@ describe("timeline helpers", () => {
     assert.equal(clipUrl("https://app.availabooks.com/audio/js/0vrhwc.mp3"), "https://app.availabooks.com/audio/js/0vrhwc.mp3");
   });
 
-  it("shows one transcript line at a time and keeps the last line through the end", () => {
-    assert.equal(transcriptLine(4, 0, 1000), 0);
-    assert.equal(transcriptLine(4, 249, 1000), 0);
-    assert.equal(transcriptLine(4, 250, 1000), 1);
-    assert.equal(transcriptLine(4, 999, 1000), 3);
-    assert.equal(transcriptLine(4, 1000, 1000), 3);
-    assert.equal(transcriptLine(1, 500, 1000), 0);
+  it("highlights words by length, and reads a little ahead of the clock", () => {
+    assert.equal(spokenWordIndex("", 0, 1000, 0), -1);
+    assert.equal(spokenWordIndex("one two three", 0, 3000, 0), 0);
+    assert.equal(spokenWordIndex("one two three", 800, 3000, 0), 0);
+    assert.equal(spokenWordIndex("one two three", 900, 3000, 0), 1);
+    assert.equal(spokenWordIndex("one two three", 3000, 3000, 0), 2);
+    // "a" is one letter; the long word takes the rest of the time.
+    assert.equal(spokenWordIndex("a extraordinary", 0, 1400, 0), 0);
+    assert.equal(spokenWordIndex("a extraordinary", 100, 1400, 0), 1);
+    // The default lead moves the highlight onto the next word early.
+    assert.equal(spokenWordIndex("one two three", 800, 3000), 1);
+    assert.equal(spokenWordIndex("one two three", 800, 3000, 0), 0);
   });
 
   it("gives every step a length with no audio at all, so the timeline always exists", async () => {
