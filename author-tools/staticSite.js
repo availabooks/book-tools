@@ -21,10 +21,11 @@ const {
   injectChapterAudio,
   injectBlockIds,
   injectTutorLessons,
+  injectTutorActs,
   applyTutorClipDurations,
   buildAudioManifestScript,
 } = require("./html");
-const { tutorVoiceSettings, ensureTutorClips } = require("./tutorAudio");
+const { tutorVoiceSettings, actVoiceSettings, ensureTutorClips } = require("./tutorAudio");
 const { buildTocHtml, buildBookJson } = require("./toc");
 const { buildAssessmentFiles } = require("./staticAssessments");
 const { buildPagefindIndex } = require("./pagefindIndex");
@@ -261,6 +262,17 @@ async function copyImages(bookDir, versionOutDir, log) {
 }
 
 /**
+ * Whether a build should make and upload spoken clips for a chapter's acts. An act runs from the
+ * narration bar's manifest, which a book only has with "audioEnabled": true, so with narration off
+ * the clips would be generated and uploaded for acts that never play.
+ * @param {{ audioEnabled?: boolean }} config - The book's config.json.
+ * @param {{ clips: object[] }} acts - The result of injectTutorActs.
+ */
+function actAudioNeeded(config, acts) {
+  return Boolean(config.audioEnabled) && acts.clips.length > 0;
+}
+
+/**
  * Builds one version's static site into versionOutDir: its chapter pages (at
  * the filenames config.json declares for this version, not the source
  * chapter's own base name), index.html, book.json,
@@ -365,12 +377,24 @@ async function buildOneVersion(
     // Tutor lessons first: it swaps each ::: {.tutor} YAML block for an empty
     // div, so the block-id and narration passes below never see its text.
     const tutor = injectTutorLessons(entry.html, bookSlug, usedAudioIds, chapter.title);
+    // Acts are empty divs, so the narration pass below does not voice them.
+    const acts = injectTutorActs(tutor.html, chapter.title, bookSlug, usedAudioIds);
+    tutor.html = acts.html;
     entry.hasTutor = tutor.tutorClips.length > 0;
-    if (entry.hasTutor && (!chapterBases || chapterBases.includes(entry.base))) {
-      const durations = await ensureTutorClips(
-        bookSlug, tutor.tutorClips, tutorVoiceSettings(config), (text) => log(`${logPrefix}${text}`),
-      );
-      tutor.html = applyTutorClipDurations(tutor.html, durations);
+    entry.hasActs = acts.count > 0;
+    if (!chapterBases || chapterBases.includes(entry.base)) {
+      const logLine = (text) => log(`${logPrefix}${text}`);
+      if (entry.hasTutor) {
+        const durations = await ensureTutorClips(
+          bookSlug, tutor.tutorClips, tutorVoiceSettings(config), logLine,
+        );
+        tutor.html = applyTutorClipDurations(tutor.html, durations);
+      }
+      if (actAudioNeeded(config, acts)) {
+        await ensureTutorClips(bookSlug, acts.clips, actVoiceSettings(config), logLine);
+      } else if (acts.count > 0 && !config.audioEnabled) {
+        logLine(`  Warning: ${chapter.title} has acts, but this book has narration off ("audioEnabled" in config.json), so they will not play.`);
+      }
     }
     const { html: headed, contentHash } = injectBlockIds(prependChapterHeading(tutor.html, heading), usedBlockIds);
     entry.contentHash = contentHash;
@@ -400,7 +424,7 @@ async function buildOneVersion(
   }
 
   let writtenCount = 0;
-  for (const { chapter, base, html, audioClips, hasTutor } of built) {
+  for (const { chapter, base, html, audioClips, hasTutor, hasActs } of built) {
     if (chapterBases && !chapterBases.includes(base)) {
       continue;
     }
@@ -408,8 +432,8 @@ async function buildOneVersion(
     if (audioClips.length > 0) {
       modules.push("audio-player");
     }
-    // Chapters with an availaTutor lesson need its player.
-    if (hasTutor) {
+    // A one-tool lesson or a chapter act both run from tutor.js.
+    if (hasTutor || hasActs) {
       modules.push("tutor");
     }
     // Highlight-and-comment feedback works from the chapter's own blocks, not
@@ -543,4 +567,5 @@ module.exports = {
   chapterPageHtml,
   tocPageHtml,
   buildStaticSite,
+  actAudioNeeded,
 };

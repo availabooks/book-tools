@@ -294,6 +294,20 @@ function injectChapterAudio(html, bookSlug, usedIds) {
   const audioClips = [];
 
   for (const el of chapterBlocks($)) {
+    // A spoken act contributes its own clip, in this position, without
+    // putting the line into the chapter.
+    if ($(el).hasClass("availatutor-act")) {
+      let data = null;
+      try {
+        data = JSON.parse($(el).attr("data-act") || "");
+      } catch (error) {
+        data = null;
+      }
+      if (data && data.clip && data.clip.id && data.clip.src) {
+        audioClips.push({ id: data.clip.id, src: data.clip.src });
+      }
+      continue;
+    }
     const text = blockText($, el);
     if (!text) {
       continue;
@@ -309,7 +323,9 @@ function injectChapterAudio(html, bookSlug, usedIds) {
 /**
  * A chapter fragment's top-level blocks in document order: each direct child
  * of the body, except that a top-level <ul>/<ol> contributes its own <li>s
- * instead, and the footnotes section is left out. The narration units of
+ * instead, and the footnotes section is left out. A knowledge check is left
+ * out too: what it holds is the author's notes to the tutor, not chapter
+ * text, so it is neither narrated nor annotatable. The narration units of
  * injectChapterAudio and the annotation anchors of injectBlockIds.
  * @param {import("cheerio").CheerioAPI} $ - Loaded chapter fragment.
  */
@@ -317,7 +333,7 @@ function chapterBlocks($) {
   const blocks = [];
   $.root()
     .children()
-    .filter((_, el) => !$(el).hasClass("footnotes"))
+    .filter((_, el) => !$(el).hasClass("footnotes") && !$(el).hasClass("knowledge-check"))
     .each((_, el) => {
       const tagName = el.tagName ? el.tagName.toLowerCase() : "";
       if (tagName === "ul" || tagName === "ol") {
@@ -357,6 +373,9 @@ function blockText($, el) {
  */
 function injectBlockIds(html, usedIds) {
   const $ = loadFragment(html);
+  // The author's notes inside a knowledge check are hidden from readers by CSS, but Pagefind reads
+  // the HTML, so without this they would turn up in search results.
+  $(".knowledge-check").attr("data-pagefind-ignore", "");
   const texts = [];
   for (const el of chapterBlocks($)) {
     const text = blockText($, el);
@@ -454,6 +473,79 @@ function injectTutorLessons(html, bookSlug, usedIds, chapterName = "chapter") {
   });
 
   return { html: $.html(), tutorClips };
+}
+
+/**
+ * Turns each `pre.act` (from a `::: {.act}` fenced div) into an empty
+ * `<div class="availatutor-act" data-act='{json}'>`. The div has no text, so
+ * chapter narration never voices its steps. A bare list of steps is bound at
+ * runtime to the closest preceding narrated block. A mapping with `say` and
+ * `steps` is the tutor's own line — not chapter text — and gets its own clip
+ * (`act:` plus the line, so it never shares an id with a paragraph). The walk
+ * runs those steps while that clip plays.
+ * A step is exactly one action (`type`, `run`, `scroll`, `start`, ...). Tool
+ * steps put `on` inside the action value; page steps use `selector` and no `on`.
+ * @param {string} html - Chapter body HTML fragment.
+ * @param {string} [chapterName] - For error messages.
+ * @param {string} [bookSlug] - The book's folder name, for a `say` clip's src.
+ * @param {Set<string>} [usedIds] - Book-wide clip ids, shared with injectChapterAudio.
+ */
+function injectTutorActs(html, chapterName = "chapter", bookSlug = "", usedIds = new Set()) {
+  const $ = loadFragment(html);
+  const clips = [];
+  let count = 0;
+
+  $("pre.act").each((index, el) => {
+    const where = `${chapterName}, act ${index + 1}`;
+    // Narration and the manifest work on the chapter's own top-level blocks, so an act inside a
+    // callout, list or quote would have its clip made and uploaded but never played.
+    if (!el.parent || el.parent.type !== "root") {
+      throw new Error(`${where}: an act has to sit directly in the chapter, not inside a callout, list or other block. Move it out, after the paragraph it goes with.`);
+    }
+    let parsed;
+    try {
+      parsed = yaml.load($(el).text());
+    } catch (error) {
+      throw new Error(`${where}: the YAML is invalid — ${error.message}`);
+    }
+    let say = "";
+    let rawSteps = parsed;
+    if (parsed && !Array.isArray(parsed) && typeof parsed === "object") {
+      say = typeof parsed.say === "string" ? parsed.say.replace(/\s+/g, " ").trim() : "";
+      rawSteps = parsed.steps;
+      if (!say) {
+        throw new Error(`${where}: a spoken act needs a "say" line.`);
+      }
+    }
+    if (!Array.isArray(rawSteps) || rawSteps.length === 0) {
+      throw new Error(`${where}: expected a list of steps.`);
+    }
+    const steps = rawSteps.map((step, stepIndex) => {
+      const stepWhere = `${where}, step ${stepIndex + 1}`;
+      if (!step || typeof step !== "object" || Array.isArray(step)) {
+        throw new Error(`${stepWhere}: a step must be a mapping like "type: {...}".`);
+      }
+      const actionKeys = Object.keys(step);
+      if (actionKeys.length !== 1) {
+        throw new Error(`${stepWhere}: a step must have exactly one action, found ${actionKeys.join(", ") || "none"}.`);
+      }
+      const action = actionKeys[0];
+      return { action, args: step[action] ?? null };
+    });
+    const act = { version: 1, steps };
+    if (say) {
+      const id = paragraphHashId(`act:${say}`, usedIds);
+      const src = `/audio/${bookSlug}/${id}.mp3`;
+      clips.push({ id, src, text: say });
+      act.clip = { id, src };
+    }
+    $(el).replaceWith(
+      $("<div></div>").addClass("availatutor-act").attr("data-act", JSON.stringify(act)),
+    );
+    count += 1;
+  });
+
+  return { html: $.html(), count, clips };
 }
 
 /**
@@ -811,6 +903,7 @@ module.exports = {
   injectChapterAudio,
   injectBlockIds,
   injectTutorLessons,
+  injectTutorActs,
   applyTutorClipDurations,
   buildAudioManifestScript,
   removeDivsWithAnyClass,

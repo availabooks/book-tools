@@ -22,11 +22,23 @@
     }
     if (!Array.isArray(clips) || clips.length === 0) { return }
 
-    // Clips live only on the app. Preview hosts (including local.availabooks.com)
+    // Clips live on the app. Preview hosts (including local.availabooks.com)
     // do not proxy /audio, and a plain <audio> element needs no CORS, so every
-    // page loads them from production.
+    // page loads them from production. A clip that is not there yet can still
+    // play from the same path on this page, which is how a local preview
+    // hears a line before it has been uploaded.
     const CLIP_ORIGIN = "https://app.availabooks.com"
     clips = clips.map((clip) => ({ ...clip, src: clip.src.startsWith("/") ? CLIP_ORIGIN + clip.src : clip.src }))
+
+    /**
+     * The same clip path on this page, when the production file is missing.
+     * @param {string} src - The production clip URL.
+     */
+    function previewClipSrc(src) {
+        if (!src.startsWith(`${CLIP_ORIGIN}/`)) return ""
+        if (window.location.origin === CLIP_ORIGIN) return ""
+        return new URL(src.slice(CLIP_ORIGIN.length), window.location.origin).href
+    }
 
     /**
      * Whether src loads as playable audio. Uses a throwaway <audio> element
@@ -81,6 +93,11 @@
     const MAX_CONSECUTIVE_ERRORS = 3
     const audio = new Audio()
 
+    // This bar replaces the small volume-only bar (page-volume.js) a tutor lesson or knowledge
+    // check may have put up while the clips were being checked.
+    const volumeOnlyBar = document.getElementById("audio-volume-bar")
+    if (volumeOnlyBar) { volumeOnlyBar.remove() }
+
     const bar = document.createElement("div")
     bar.id = "audio-player"
     bar.innerHTML = `
@@ -112,6 +129,44 @@
     const volumeButton = bar.querySelector(".audio-player-volume")
     const volumeSlider = bar.querySelector(".audio-player-volume-slider")
     const closeButton = bar.querySelector(".audio-player-close")
+
+    // Bumped when a skip or a failed start should ignore an in-flight play or
+    // a clip that already ended and is waiting on a chapter act.
+    let playEpoch = 0
+    let navEpoch = 0
+    // The chapter was playing when a tool asked it to stop, and which tool asked ("tool" when it
+    // did not say). Only that tool finishing lets narration continue at the next paragraph, so a
+    // request left over from one tool can't be answered by another.
+    let resumeBy = null
+    // The clip ended and a chapter act is still running, so the advance is on hold.
+    let heldAtEnd = false
+
+    /**
+     * The clip the player is on, plus whether audio is running.
+     * Duration is 0 until the browser has read the file.
+     */
+    function playbackDetail() {
+        const clip = clips[index]
+        const duration = Number.isFinite(audio.duration) && audio.duration > 0
+            ? Math.round(audio.duration * 1000)
+            : 0
+        return {
+            id: clip.id,
+            index,
+            duration,
+            playing,
+            rate: audio.playbackRate || 1,
+        }
+    }
+
+    /**
+     * Tells the chapter walk (tutor.js) what the narration bar is doing.
+     * @param {string} name - Event name, such as "availaaudio:clip".
+     * @param {object} [extra] - Fields merged into the event detail.
+     */
+    function emitAudio(name, extra) {
+        document.dispatchEvent(new CustomEvent(name, { detail: Object.assign(playbackDetail(), extra || {}) }))
+    }
 
     /**
      * Loads clip i: moves the "now-reading" highlight, updates the status
@@ -154,19 +209,56 @@
     }
 
     function play() {
+        resumeBy = null
         setPlaying(true)
         // Only one voice at a time: a playing tutor lesson (tutor.js) stops talking.
         document.dispatchEvent(new CustomEvent("availatutor:pause-request"))
-        audio.play().catch((err) => {
+        // loadClip points at production. If that file already failed while paused, use the
+        // preview copy from now on, rather than waiting on a load that will not come.
+        const clip = clips[index]
+        const preview = clip && previewClipSrc(clip.src)
+        if (audio.error && preview) {
+            clip.src = preview
+            audio.src = preview
+        }
+        if (audio.ended) {
+            if (heldAtEnd) {
+                // The clip finished and a chapter act is holding the advance.
+                // Resume that act instead of replaying the sentence.
+                emitAudio("availaaudio:clip")
+                return
+            }
+            // Finished with nothing holding it: carry on to the next paragraph, or replay the
+            // last one when the chapter has run out.
+            if (index + 1 < clips.length) { loadClip(index + 1) } else { audio.currentTime = 0 }
+        }
+        const epoch = ++playEpoch
+        // Asked for straight away, inside the reader's click: some browsers only allow play() from
+        // a gesture, and some (iOS Safari) don't load a clip until play() is called, so waiting for
+        // it to load first would wait forever.
+        const started = audio.play()
+        const failed = (err) => {
+            if (epoch !== playEpoch) return
             console.warn("audio-player: could not play", err)
             setPlaying(false)
             statusEl.textContent = `${index + 1} of ${clips.length} · couldn't play this clip`
-        })
+        }
+        // Tell the chapter walk only once the voice has actually started.
+        if (started && typeof started.then === "function") {
+            started.then(() => {
+                if (epoch !== playEpoch || !playing) return
+                emitAudio("availaaudio:clip")
+            }).catch(failed)
+        } else {
+            emitAudio("availaaudio:clip")
+        }
     }
 
     function pause() {
+        playEpoch += 1
         setPlaying(false)
         audio.pause()
+        emitAudio("availaaudio:paused")
     }
 
     /**
@@ -177,8 +269,12 @@
      */
     function skipTo(i) {
         if (i < 0 || i >= clips.length) { return }
+        resumeBy = null
+        playEpoch += 1
+        navEpoch += 1
         consecutiveErrors = 0
         loadClip(i)
+        emitAudio("availaaudio:skip")
         if (playing) { play() }
     }
 
@@ -197,17 +293,78 @@
 
     // ...and the other way round: a tutor lesson starting stops chapter narration.
     document.addEventListener("availatutor:play", () => { if (playing) { pause() } })
-
-    audio.addEventListener("ended", () => {
-        consecutiveErrors = 0
+    /**
+     * Who sent a pause-request or resume. Tools that name themselves ({ detail: { by } }) are
+     * paired with themselves; the rest share one name.
+     * @param {CustomEvent} event - availaaudio:pause-request or availaaudio:resume.
+     */
+    function requester(event) {
+        return (event.detail && event.detail.by) || "tool"
+    }
+    // A tool wants the narrator quiet (a chapter act's tool was touched, a knowledge check
+    // started): stop the voice the same way a pause does, and remember who asked.
+    document.addEventListener("availaaudio:pause-request", (event) => {
+        if (!playing) return
+        resumeBy = requester(event)
+        pause()
+    })
+    document.addEventListener("availaaudio:resume", (event) => {
+        if (resumeBy === null || requester(event) !== resumeBy) return
+        resumeBy = null
         advance()
     })
 
-    // A clip that hasn't been uploaded yet (or was removed) 404s here —
-    // skip it rather than getting stuck, but give up after a run of
+    // Undo in a chapter act puts the tools back to the start of the paragraph; the voice goes back
+    // to the start of it too, so pressing play begins both together.
+    document.addEventListener("availaaudio:rewind", () => {
+        try { audio.currentTime = 0 } catch (error) { /* nothing loaded yet: it starts at the beginning anyway */ }
+    })
+
+    audio.addEventListener("ended", async () => {
+        const navAtEnd = navEpoch
+        const endedIndex = index
+        consecutiveErrors = 0
+        const waits = []
+        document.dispatchEvent(new CustomEvent("availaaudio:before-advance", {
+            detail: {
+                ...playbackDetail(),
+                /**
+                 * Keeps the next paragraph from starting until promise settles.
+                 * @param {Promise<void>} promise - The chapter act still running.
+                 */
+                waitUntil(promise) {
+                    if (promise && typeof promise.then === "function") waits.push(promise)
+                },
+            },
+        }))
+        heldAtEnd = waits.length > 0
+        try {
+            await Promise.all(waits)
+        } catch (error) {
+            // A cancelled act should not trap the reader on this paragraph.
+        }
+        if (navEpoch === navAtEnd) { heldAtEnd = false }
+        if (navEpoch !== navAtEnd || !playing || index !== endedIndex) return
+        advance()
+    })
+
+    // A clip that hasn't been uploaded yet (or was removed) 404s here.
+    // Try the same file on this page first, so a preview does not jump
+    // past a knowledge check whose spoken line is only local so far.
+    // Then skip rather than getting stuck, but give up after a run of
     // failures instead of racing silently through the rest of the chapter.
     audio.addEventListener("error", () => {
         if (!playing) { return }
+        const clip = clips[index]
+        const preview = clip && previewClipSrc(clip.src)
+        if (preview) {
+            // Keep using this copy for the clip, so coming back to it doesn't hit the 404 again.
+            clip.src = preview
+            audio.src = preview
+            play()
+            return
+        }
+        playEpoch += 1
         consecutiveErrors += 1
         if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
             pause()
@@ -230,6 +387,7 @@
         audio.playbackRate = speed
         speedButton.textContent = `${speed}×`
         speedButton.setAttribute("aria-label", `Playback speed: ${speed} times. Tap to change.`)
+        document.dispatchEvent(new CustomEvent("availaaudio:rate", { detail: { rate: speed } }))
     })
 
     /** Reflects audio.muted / audio.volume onto the volume button's icon and label. */
@@ -240,16 +398,38 @@
         volumeButton.setAttribute("aria-label", audio.muted ? "Unmute" : "Mute")
     }
 
+    // These two controls are the page's master volume (page-volume.js): they also set the
+    // level of tutor lessons and the knowledge check. Without it they only touch this bar's clips.
+    const pageVolume = window.availaVolume
+
     volumeSlider.addEventListener("input", () => {
+        if (pageVolume) {
+            pageVolume.set({ volume: Number(volumeSlider.value), muted: false })
+            return
+        }
         audio.volume = Number(volumeSlider.value)
         audio.muted = false
         updateVolumeIcon()
     })
 
     volumeButton.addEventListener("click", () => {
+        if (pageVolume) {
+            pageVolume.set({ muted: !pageVolume.get().muted })
+            return
+        }
         audio.muted = !audio.muted
         updateVolumeIcon()
     })
+
+    // Follow the page volume, including changes made elsewhere (another tab, a signed-in device).
+    if (pageVolume) {
+        pageVolume.subscribe((state) => {
+            audio.volume = state.volume
+            audio.muted = state.muted
+            volumeSlider.value = String(state.volume)
+            updateVolumeIcon()
+        })
+    }
 
     closeButton.addEventListener("click", () => {
         bar.hidden = true
@@ -323,4 +503,5 @@
 
     updateVolumeIcon()
     loadClip(startIndex)
+    emitAudio("availaaudio:clip")
 })()

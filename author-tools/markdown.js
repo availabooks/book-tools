@@ -7,7 +7,7 @@ const { runPreProcess, prefixFigureNumbers } = require("./html");
 
 // Fenced-div classes whose body is YAML, not markdown: each is rewritten to a
 // code fence of the same name before pandoc runs (see protectCircuitLabDivs).
-const YAML_DIV_CLASSES = ["circuit-lab", "tutor"];
+const YAML_DIV_CLASSES = ["circuit-lab", "tutor", "act"];
 const CODE_FENCE_OPEN = /^(```+|~~~+)/;
 const DIV_OPEN = /^(:+)\s*\{\s*([^}]*)\}\s*$/;
 const DIV_CLOSE = /^(:+)\s*$/;
@@ -30,10 +30,10 @@ function yamlDivAttrs(inner) {
 }
 
 /**
- * Rewrites `::: {.circuit-lab ...}` and `::: {.tutor ...}` YAML divs into
- * fenced code blocks of the same name so pandoc keeps the YAML as a
- * `pre.circuit-lab` / `pre.tutor`. Divs collapse to one `<p>`, which neither
- * client can parse. Existing ` ```circuit-lab `
+ * Rewrites `::: {.circuit-lab ...}`, `::: {.tutor ...}`, and `::: {.act ...}`
+ * YAML divs into fenced code blocks of the same name so pandoc keeps the YAML
+ * as a `pre.circuit-lab` / `pre.tutor` / `pre.act`. Divs collapse to one
+ * `<p>`, which neither client can parse. Existing ` ```circuit-lab `
  * fences, and any `:::` nested inside a code fence, are left unchanged.
  * @param {string} markdown - Chapter markdown.
  */

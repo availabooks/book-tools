@@ -4,8 +4,9 @@ import { describe, it } from "node:test";
 
 const require = createRequire(import.meta.url);
 const { protectCircuitLabDivs } = require("../../author-tools/markdown.js");
-const { injectTutorLessons, applyTutorClipDurations, injectBlockIds } = require("../../author-tools/html.js");
+const { injectTutorLessons, injectTutorActs, applyTutorClipDurations, injectBlockIds, injectChapterAudio } = require("../../author-tools/html.js");
 const { ensureTutorClips, mp3DurationMs } = require("../../author-tools/tutorAudio.js");
+const { actAudioNeeded } = require("../../author-tools/staticSite.js");
 
 const lessonPre = (yaml, attrs = "") => `<pre class="tutor"${attrs}><code>${yaml}</code></pre>`;
 const tool = '<pre class="code" data-environment="browser"><code>// start</code></pre>';
@@ -17,7 +18,17 @@ const YAML = [
 
 const lessonOf = (html) => JSON.parse(/data-lesson="([^"]*)"/.exec(html)[1].replace(/&quot;/g, '"'));
 
+const actOf = (html) => JSON.parse(/data-act="([^"]*)"/.exec(html)[1].replace(/&quot;/g, '"'));
+
 describe("tutor fenced divs", () => {
+  it("rewrites an act div into an act code fence", () => {
+    const md = ["Read this.", "::: {.act}", '- type: { on: "#greet", text: "hi" }', ":::", "After"].join("\n");
+    assert.equal(
+      protectCircuitLabDivs(md),
+      ["Read this.", "```act", '- type: { on: "#greet", text: "hi" }', "```", "After"].join("\n"),
+    );
+  });
+
   it("are rewritten to a tutor code fence, keeping the YAML and target", () => {
     const md = ["Intro", '::: {.tutor target="#c1"}', "- say: hi", ":::", "Outro"].join("\n");
     assert.equal(
@@ -72,6 +83,114 @@ describe("injectTutorLessons", () => {
     assert.throws(() => injectTutorLessons(html, "b", new Set(), "c"), /no tool before it|already has a lesson/);
     const targeted = tool + lessonPre(YAML, ' data-target="#t"') + lessonPre(YAML, ' data-target="#t"');
     assert.throws(() => injectTutorLessons(targeted, "b", new Set(), "c"), /already has a lesson/);
+  });
+});
+
+describe("injectTutorActs", () => {
+  const actPre = (yaml) => `<pre class="act"><code>${yaml}</code></pre>`;
+  const yaml = [
+    '- type: { on: "#greet", text: "hi" }',
+    '- scroll: { selector: "#intro" }',
+  ].join("\n");
+
+  it("replaces the YAML with an empty act div and leaves narration on the paragraph", () => {
+    const { html, count } = injectTutorActs(`<p>Read this.</p>${actPre(yaml)}`, "Ch 1");
+    assert.equal(count, 1);
+    assert.ok(!html.includes("pre class=\"act\""));
+    const act = actOf(html);
+    assert.equal(act.steps[0].action, "type");
+    assert.deepEqual(act.steps[0].args, { on: "#greet", text: "hi" });
+    assert.equal(act.steps[1].action, "scroll");
+    const { html: withIds } = injectBlockIds(html, new Set());
+    const { html: withAudio } = injectChapterAudio(withIds, "blaw", new Set());
+    const div = /<div class="availatutor-act"[^>]*>/.exec(withAudio)[0];
+    assert.ok(!div.includes("data-audio-id"));
+    assert.ok(!div.includes("data-block-id"));
+    assert.match(withAudio, /<p[^>]*data-audio-id=/);
+    assert.ok(withAudio.indexOf("data-audio-id") < withAudio.indexOf("availatutor-act"));
+  });
+
+  it("rejects a step with two actions", () => {
+    const bad = actPre('- type: { text: "x" }\n  run: {}');
+    assert.throws(() => injectTutorActs(bad, "Ch 3"), /Ch 3.*step 1.*exactly one action/s);
+  });
+
+  it("rejects an empty act", () => {
+    assert.throws(() => injectTutorActs(actPre("[]"), "Ch 2"), /Ch 2.*list of steps/);
+  });
+
+  it("gives a say line its own clip and does not narrate it as chapter text", () => {
+    const spoken = [
+      'say: "It is now time to check your understanding of offers."',
+      "steps:",
+      '  - scroll: { selector: "#check" }',
+      '  - start: { on: "#check" }',
+    ].join("\n");
+    const html = `<p>Read this.</p>${actPre(spoken)}<div class="knowledge-check" id="check"><p>secret notes</p></div>`;
+    const used = new Set();
+    const { html: acted, clips } = injectTutorActs(html, "Ch 1", "blaw", used);
+    assert.equal(clips.length, 1);
+    assert.equal(clips[0].text, "It is now time to check your understanding of offers.");
+    assert.ok(!acted.includes("It is now time"));
+    const act = actOf(acted);
+    assert.equal(act.clip.id, clips[0].id);
+    assert.equal(act.steps[1].action, "start");
+    assert.deepEqual(act.steps[1].args, { on: "#check" });
+    const { html: withAudio, audioClips } = injectChapterAudio(acted, "blaw", used);
+    assert.equal(audioClips.filter((clip) => clip.id === clips[0].id).length, 1);
+    assert.ok(audioClips[0].id !== clips[0].id);
+    assert.ok(!/class="knowledge-check"[^>]*data-audio-id/.test(withAudio));
+    assert.match(withAudio, /<p[^>]*data-audio-id=/);
+  });
+});
+
+describe("injectTutorActs where an act sits", () => {
+  const steps = '- type: { on: "#greet", text: "hi" }';
+  const bare = `<pre class="act"><code>${steps}</code></pre>`;
+  const spoken = `<pre class="act"><code>say: "Watch this."\nsteps:\n  ${steps}</code></pre>`;
+
+  it("takes an act directly in the chapter", () => {
+    const { count } = injectTutorActs(`<p>Read this.</p>${bare}<p>More.</p>`, "ch");
+    assert.equal(count, 1);
+  });
+
+  for (const [name, wrap] of [
+    ["a callout", (inner) => `<div class="note">${inner}</div>`],
+    ["a list item", (inner) => `<ul><li>Item${inner}</li></ul>`],
+    ["a block quote", (inner) => `<blockquote>${inner}</blockquote>`],
+  ]) {
+    it(`refuses an act inside ${name}, instead of building audio that never plays`, () => {
+      for (const act of [bare, spoken]) {
+        assert.throws(
+          () => injectTutorActs(`<p>Read this.</p>${wrap(act)}`, "ch 6"),
+          /ch 6, act 1: an act has to sit directly in the chapter/,
+        );
+      }
+    });
+  }
+
+  it("names which act is misplaced", () => {
+    assert.throws(
+      () => injectTutorActs(`${bare}<div class="note">${bare}</div>`, "ch"),
+      /ch, act 2:/,
+    );
+  });
+});
+
+describe("actAudioNeeded", () => {
+  const acts = { clips: [{ id: "a", src: "/audio/b/a.mp3", text: "Watch this." }] };
+
+  it("is needed when narration is on and an act speaks", () => {
+    assert.equal(actAudioNeeded({ audioEnabled: true }, acts), true);
+  });
+
+  it("is not needed when narration is off, since the acts then never run and the clips would be made and uploaded for nothing", () => {
+    assert.equal(actAudioNeeded({ audioEnabled: false }, acts), false);
+    assert.equal(actAudioNeeded({}, acts), false);
+  });
+
+  it("is not needed when no act speaks", () => {
+    assert.equal(actAudioNeeded({ audioEnabled: true }, { clips: [] }), false);
   });
 });
 

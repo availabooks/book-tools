@@ -37,6 +37,17 @@ function tutorVoiceSettings(config) {
 }
 
 /**
+ * The voice for an act's own `say` line. It is the chapter's body voice, so
+ * the extra line sounds like the narration already playing.
+ * @param {object} config - Parsed config.json.
+ */
+function actVoiceSettings(config) {
+  const narration = (config && config.narration) || {};
+  const voice = narration.bodyVoice || narration.tutorVoice || DEFAULT_TUTOR_VOICE;
+  return { voice, rate: narration.rate || DEFAULT_RATE };
+}
+
+/**
  * The real edge-tts, HEAD and upload steps. Required lazily because
  * narration.js pulls in authClient, which needs the `vscode` module — tests
  * pass their own deps instead.
@@ -142,4 +153,4 @@ async function ensureTutorClips(audioSlug, clips, settings, log, deps = defaultD
   return durations;
 }
 
-module.exports = { DEFAULT_TUTOR_VOICE, mp3DurationMs, tutorVoiceSettings, ensureTutorClips };
+module.exports = { DEFAULT_TUTOR_VOICE, mp3DurationMs, tutorVoiceSettings, actVoiceSettings, ensureTutorClips };

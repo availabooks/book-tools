@@ -16,6 +16,37 @@ function blockIds(html) {
   return [...html.matchAll(/data-block-id="([^"]+)"/g)].map((m) => m[1]);
 }
 
+const WITH_CHECK = `${CHAPTER}<div class="knowledge-check" id="check-one"><div class="focus">Probe the loop bug with var.</div></div>`;
+
+describe("a knowledge check in the chapter", () => {
+  it("gets no block id: its notes are for the tutor, not chapter text a reader can highlight", () => {
+    const { html } = injectBlockIds(WITH_CHECK, new Set());
+    assert.equal(blockIds(html).length, 4, "only the chapter's own blocks are ided");
+    assert.doesNotMatch(html, /class="knowledge-check"[^>]*data-block-id/);
+    assert.doesNotMatch(html, /data-block-id="[^"]*"[^>]*class="knowledge-check"/);
+  });
+
+  it("is left out of search, so the author's notes never show in results", () => {
+    const { html } = injectBlockIds(WITH_CHECK, new Set());
+    assert.match(html, /<div class="knowledge-check"[^>]*data-pagefind-ignore/);
+  });
+
+  it("does not change the chapter's content hash when its notes change", () => {
+    const before = injectBlockIds(WITH_CHECK, new Set()).contentHash;
+    const edited = injectBlockIds(WITH_CHECK.replace("Probe the loop bug with var.", "Something else entirely."), new Set()).contentHash;
+    const without = injectBlockIds(CHAPTER, new Set()).contentHash;
+    assert.equal(edited, before);
+    assert.equal(before, without, "the check adds nothing a reader could have annotated");
+  });
+
+  it("is not narrated, and does not move the ids of the blocks around it", () => {
+    const { audioClips } = injectChapterAudio(WITH_CHECK, "sql", new Set());
+    assert.equal(audioClips.length, 4);
+    const withIds = blockIds(injectBlockIds(WITH_CHECK, new Set()).html);
+    assert.deepEqual(withIds, blockIds(injectBlockIds(CHAPTER, new Set()).html));
+  });
+});
+
 describe("injectBlockIds", () => {
   it("ids every top-level block and list item, skipping footnotes", () => {
     const { html } = injectBlockIds(CHAPTER, new Set());

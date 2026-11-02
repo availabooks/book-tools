@@ -30,6 +30,11 @@
 // silently) and the scrubber works.
 //
 // Rewind uses a snapshot of the tool's state taken before every step.
+//
+// A chapter walk is separate from those lessons. Books that read the chapter
+// aloud can put an `::: {.act}` after a paragraph. While that paragraph's clip
+// plays, the walk scrolls, draws attention, and drives any tool on the page
+// whose adapter matches. It has no voice and no movie bar of its own.
 (function () {
   "use strict"
 
@@ -182,6 +187,134 @@
         if (this.active === tutor) this.active = null
       },
     }
+  }
+
+  /**
+   * Builds the object an adapter action uses to sleep, move the cursor, and click.
+   * @param {{
+   *   turbo: boolean, scale: number, cursor?: object,
+   *   rate: function(): number, check: function(), sleep: function(number): Promise,
+   * }} deps
+   */
+  function makeActionCtx(deps) {
+    var cursor = deps.cursor
+    var ctx = {
+      turbo: deps.turbo,
+      scale: deps.scale,
+      /** Sleeps `ms` of action time (stretched to fit the narration). */
+      sleep: function (ms) { return deps.sleep(ms * deps.scale) },
+      check: function () { deps.check() },
+      /** Glides the cursor to a viewport point {x, y}. */
+      moveTo: async function (point) {
+        if (!cursor) return
+        var ms = deps.turbo ? 0 : clamp(260 + cursor.distanceTo(point) * 1.05, 320, 1100) * deps.scale
+        cursor.moveTo(point, deps.turbo ? 0 : ms / deps.rate())
+        await deps.sleep(ms)
+      },
+      /**
+       * Glides the cursor through viewport points, evenly, without scrolling.
+       * @param {{ x: number, y: number }[]} points
+       * @param {number} ms - How long the whole path takes before speed scaling.
+       */
+      trace: async function (points, ms) {
+        if (!cursor || !points || !points.length) return
+        if (deps.turbo) {
+          cursor.moveTo(points[points.length - 1], 0, false)
+          return
+        }
+        var slice = (ms / points.length) * deps.scale
+        if (cursor.linear) cursor.linear(true)
+        try {
+          for (var i = 0; i < points.length; i += 1) {
+            deps.check()
+            cursor.moveTo(points[i], slice / deps.rate(), false)
+            await deps.sleep(slice)
+          }
+        } finally {
+          if (cursor.linear) cursor.linear(false)
+        }
+      },
+      press: async function () {
+        if (cursor && !deps.turbo) cursor.press()
+        await ctx.sleep(deps.turbo ? 0 : 110)
+      },
+      /** Moves to an element, presses, and fires the real events a click does. */
+      click: async function (el) {
+        var rect = el.getBoundingClientRect()
+        var x = rect.left + rect.width / 2
+        var y = rect.top + rect.height / 2
+        await ctx.moveTo({ x: x, y: y })
+        await ctx.press()
+        ctx.check()
+        if (typeof PointerEvent === "function") {
+          var init = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, pointerType: "mouse", isPrimary: true }
+          el.dispatchEvent(new PointerEvent("pointerdown", init))
+          el.dispatchEvent(new MouseEvent("mousedown", init))
+          el.dispatchEvent(new PointerEvent("pointerup", init))
+          el.dispatchEvent(new MouseEvent("mouseup", init))
+        }
+        el.click()
+        await ctx.sleep(deps.turbo ? 0 : 180)
+      },
+    }
+    return ctx
+  }
+
+  /**
+   * Pulls a tool selector out of an act step's args. `on` is routing, not an
+   * argument the tool's action should see.
+   * @param {*} args - The step's action value.
+   */
+  function splitActArgs(args) {
+    if (!args || typeof args !== "object" || Array.isArray(args)) return { on: null, args: args }
+    if (!Object.prototype.hasOwnProperty.call(args, "on")) return { on: null, args: args }
+    var on = args.on
+    var rest = {}
+    for (var key in args) {
+      if (key !== "on") rest[key] = args[key]
+    }
+    return { on: on, args: rest }
+  }
+
+  /**
+   * One clockwise lap around a box, just outside its edges, kept on screen.
+   * The lap starts at the top. The last point repeats the first.
+   * @param {{ left: number, top: number, width: number, height: number }} box
+   * @param {{ width: number, height: number }} view - Viewport size.
+   * @param {number} [steps] - How many segments the lap is split into.
+   */
+  function orbitPoints(box, view, steps) {
+    var count = steps > 0 ? steps : 48
+    var pad = 18
+    var margin = 36
+    var cx = box.left + box.width / 2
+    var cy = box.top + box.height / 2
+    var rx = Math.max(24, box.width / 2 + pad)
+    var ry = Math.max(24, box.height / 2 + pad)
+    var maxRx = Math.min(cx - margin, view.width - margin - cx)
+    var maxRy = Math.min(cy - margin, view.height - margin - cy)
+    if (maxRx > 0) rx = Math.min(rx, maxRx)
+    if (maxRy > 0) ry = Math.min(ry, maxRy)
+    var points = []
+    for (var i = 0; i <= count; i += 1) {
+      var angle = -Math.PI / 2 + (i / count) * Math.PI * 2
+      points.push({ x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) })
+    }
+    return points
+  }
+
+  /**
+   * The narrated block an act belongs to: the nearest earlier element that
+   * carries a chapter-audio id.
+   * @param {Element} el - An `.availatutor-act` element.
+   */
+  function precedingAudioId(el) {
+    var prev = el.previousElementSibling
+    while (prev) {
+      if (prev.getAttribute && prev.getAttribute("data-audio-id")) return prev.getAttribute("data-audio-id")
+      prev = prev.previousElementSibling
+    }
+    return null
   }
 
   // ---------------------------------------------------------------------------
@@ -509,44 +642,432 @@
     /** What an adapter's action gets to move the cursor, click and wait with. */
     _makeCtx: function (token, turbo, scale) {
       var self = this
-      var cursor = this.env.cursor
-      var ctx = {
+      return makeActionCtx({
         turbo: turbo,
         scale: scale,
-        /** Sleeps `ms` of action time (stretched to fit the narration). */
-        sleep: function (ms) { return self._sleep(token, ms * scale, turbo) },
+        cursor: this.env.cursor,
+        rate: function () { return self.rate },
         check: function () { self._check(token) },
-        /** Glides the cursor to a viewport point {x, y}. */
-        moveTo: async function (point) {
-          if (!cursor) return
-          var ms = turbo ? 0 : clamp(260 + cursor.distanceTo(point) * 1.05, 320, 1100) * scale
-          cursor.moveTo(point, turbo ? 0 : ms / self.rate)
-          await self._sleep(token, ms, turbo)
-        },
-        press: async function () {
-          if (cursor && !turbo) cursor.press()
-          await ctx.sleep(turbo ? 0 : 110)
-        },
-        /** Moves to an element, presses, and fires the real events a click does. */
-        click: async function (el) {
-          var rect = el.getBoundingClientRect()
-          var x = rect.left + rect.width / 2
-          var y = rect.top + rect.height / 2
-          await ctx.moveTo({ x: x, y: y })
-          await ctx.press()
-          ctx.check()
-          if (typeof PointerEvent === "function") {
-            var init = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, pointerType: "mouse", isPrimary: true }
-            el.dispatchEvent(new PointerEvent("pointerdown", init))
-            el.dispatchEvent(new MouseEvent("mousedown", init))
-            el.dispatchEvent(new PointerEvent("pointerup", init))
-            el.dispatchEvent(new MouseEvent("mouseup", init))
-          }
-          el.click()
-          await ctx.sleep(turbo ? 0 : 180)
-        },
+        sleep: function (ms) { return self._sleep(token, ms, turbo) },
+      })
+    },
+  }
+
+  // ---------------------------------------------------------------------------
+  // Chapter walk: one narration clip can drive every adapted tool on the page.
+  // The audio player is the clock. No movie bar and no second voice.
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Runs act steps in time with chapter narration.
+   * @param {{
+   *   clips: { id: string }[],
+   *   actsById: Object<string, { action: string, args: * }[]>,
+   *   openTool: function(string): Promise,
+   *   page: object,
+   *   env: { wait: function(number): Promise },
+   *   cursor?: object,
+   *   rate?: number,
+   *   onDirty?: function(),
+   *   rewind?: function(),
+   * }} options
+   */
+  function ChapterWalk(options) {
+    this.clips = options.clips || []
+    this.actsById = options.actsById || {}
+    this.openTool = options.openTool
+    this.page = options.page || null
+    this.env = options.env
+    this.cursor = options.cursor || null
+    this.rate = options.rate || 1
+    this.onDirty = options.onDirty || function () {}
+    // Asks the narration to go back to the start of the current paragraph (see undo).
+    this.rewind = options.rewind || function () {}
+    this.snapshots = Object.create(null)
+    this.instances = []
+    this.hooked = []
+    this.pristine = new Map()
+    this.dirty = false
+    this.playing = false
+    this.clipId = this.clips.length ? this.clips[0].id : null
+    this._token = 0
+    this._waiters = []
+    this._runPromise = null
+    // True from the moment a paragraph's steps start until they finish or are cancelled.
+    this._running = false
+    this._startedFor = null
+    this._gen = 0
+    this._pendingGen = 0
+    this._queuedLive = null
+    this._awaitingClip = false
+    this._warned = {}
+  }
+
+  ChapterWalk.prototype = {
+    /**
+     * A clip became current, or playback started on the clip already current.
+     * @param {{ id: string, index?: number, duration?: number, playing?: boolean, rate?: number }} detail
+     */
+    onClip: function (detail) {
+      if (!detail || !detail.id) return
+      if (detail.rate) this.rate = detail.rate
+      if (this._pendingGen) {
+        this.clipId = detail.id
+        this.playing = Boolean(detail.playing)
+        if (detail.playing) this._queuedLive = detail
+        return
       }
-      return ctx
+      // A skip while playing waits for the clip event so the step timing uses
+      // the new paragraph's real duration, not the previous file's.
+      if (this._awaitingClip && detail.id === this.clipId) {
+        this._awaitingClip = false
+        this.playing = Boolean(detail.playing)
+        if (this.playing) {
+          this._setPlaying(true)
+          this._startLive(detail)
+        }
+        return
+      }
+      // Narration is on a different paragraph while the last one's steps never finished (it was
+      // paused, say for a knowledge check, and then moved on). Those steps can't finish in time
+      // with the voice any more, and waking them would run them alongside this paragraph's. Treat
+      // it as a skip: put the tools where this paragraph begins, then perform it.
+      if (this._running && this._startedFor && this._startedFor !== detail.id && typeof detail.index === "number") {
+        this.onSkip(detail).catch(function (error) { console.error("availaTutor:", error) })
+        if (detail.playing) this._queuedLive = detail
+        return
+      }
+      this._awaitingClip = false
+      var same = detail.id === this.clipId && this._startedFor === detail.id
+      this.clipId = detail.id
+      this.playing = Boolean(detail.playing)
+      if (same) {
+        this._setPlaying(this.playing)
+        return
+      }
+      if (this.playing) {
+        this._setPlaying(true)
+        this._startLive(detail)
+      } else {
+        this._setPlaying(false)
+      }
+    },
+
+    /**
+     * The reader jumped to another paragraph. Tools catch up to that paragraph's start.
+     * @param {{ id: string, index: number, duration?: number, playing?: boolean, rate?: number }} detail
+     */
+    onSkip: async function (detail) {
+      if (!detail || !detail.id) return
+      if (detail.rate) this.rate = detail.rate
+      var gen = ++this._gen
+      this._pendingGen = gen
+      this._queuedLive = null
+      this._awaitingClip = false
+      this._cancel()
+      this._startedFor = null
+      this.clipId = detail.id
+      this.playing = Boolean(detail.playing)
+      try {
+        await this._resync(detail.index)
+      } catch (error) {
+        if (gen === this._gen) this._pendingGen = 0
+        if (error !== CANCELLED) throw error
+        return
+      }
+      if (gen !== this._gen) return
+      this._pendingGen = 0
+      var live = this._queuedLive
+      this._queuedLive = null
+      if (live && live.playing) {
+        this.playing = true
+        if (live.rate) this.rate = live.rate
+        this._setPlaying(true)
+        this._startLive(live)
+      } else if (this.playing) {
+        this._awaitingClip = true
+      } else {
+        this._setPlaying(false)
+      }
+    },
+
+    /** The narration bar paused. In-flight steps wait. */
+    onPause: function () {
+      this.playing = false
+      this._setPlaying(false)
+    },
+
+    /**
+     * Narration speed changed. Later waits follow it.
+     * @param {number} rate - Playback rate, 1 is normal.
+     */
+    onRate: function (rate) {
+      if (rate > 0) this.rate = rate
+    },
+
+    /** Promise that settles when the current clip's steps finish. */
+    hold: function () {
+      return this._runPromise || Promise.resolve()
+    },
+
+    /**
+     * Puts every tool back to how this paragraph started, and stays paused. The narration goes
+     * back to the start of the paragraph too: pressing play would otherwise resume the voice
+     * mid-sentence while every step ran again from the top.
+     */
+    undo: async function () {
+      this._cancel()
+      this._pendingGen = 0
+      this._queuedLive = null
+      this._awaitingClip = false
+      this._startedFor = null
+      this.playing = false
+      this._setPlaying(false)
+      this.rewind()
+      if (this.snapshots[this.clipId]) await this._restore(this.snapshots[this.clipId])
+      this.dirty = false
+      this.onDirty()
+    },
+
+    _setPlaying: function (playing) {
+      this.playing = playing
+      this._lock(playing)
+      if (this.cursor) {
+        if (playing && this.cursor.resume) this.cursor.resume()
+        else if (!playing && this.cursor.freeze) this.cursor.freeze()
+      }
+      if (playing) this._wake()
+    },
+
+    _lock: function (locked) {
+      for (var i = 0; i < this.instances.length; i += 1) {
+        var inst = this.instances[i]
+        if (typeof inst.setLocked === "function") inst.setLocked(locked)
+      }
+    },
+
+    _cancel: function () {
+      this._token += 1
+      this._lock(false)
+      this._wake()
+    },
+
+    _check: function (token) {
+      if (token !== this._token) throw CANCELLED
+    },
+
+    _wake: function () {
+      var waiters = this._waiters
+      this._waiters = []
+      for (var i = 0; i < waiters.length; i += 1) waiters[i]()
+    },
+
+    _gate: async function (token) {
+      while (!this.playing) {
+        var self = this
+        await new Promise(function (resolve) { self._waiters.push(resolve) })
+        this._check(token)
+      }
+    },
+
+    /**
+     * Sleeps `ms` timeline milliseconds. Turbo skips the wait. Pause holds it.
+     * @param {number} token - Run id from `_cancel`.
+     * @param {number} ms - Timeline milliseconds.
+     * @param {boolean} turbo - Skip the wait when catching up after a skip.
+     */
+    _sleep: async function (token, ms, turbo) {
+      if (turbo) {
+        await this.env.wait(0)
+        this._check(token)
+        return
+      }
+      var left = Math.max(0, ms)
+      while (left > 0) {
+        this._check(token)
+        if (!this.playing) {
+          await this._gate(token)
+          continue
+        }
+        var slice = Math.min(left, SLICE_MS)
+        await this.env.wait(slice / (this.rate || 1))
+        this._check(token)
+        if (!this.playing) continue
+        left -= slice
+      }
+    },
+
+    /**
+     * Remembers a tool and its untouched state the first time an act uses it.
+     * @param {object} inst - An adapter instance.
+     */
+    _adopt: async function (inst) {
+      if (!inst || this.hooked.indexOf(inst) >= 0) return
+      this.hooked.push(inst)
+      this.instances.push(inst)
+      var self = this
+      if (typeof inst.onUserChange === "function") {
+        inst.onUserChange(function () {
+          self.dirty = true
+          self.onDirty()
+        })
+      }
+      if (typeof inst.snapshot === "function") this.pristine.set(inst, await inst.snapshot())
+    },
+
+    /**
+     * Opens every tool this clip names, then records the before-state once.
+     * @param {string} id - Narration clip id.
+     */
+    _prepare: async function (id) {
+      var steps = this.actsById[id] || []
+      for (var i = 0; i < steps.length; i += 1) {
+        var split = splitActArgs(steps[i].args)
+        if (!split.on) continue
+        var inst = await Promise.resolve(this.openTool(split.on))
+        await this._adopt(inst)
+      }
+      if (!this.snapshots[id]) this.snapshots[id] = await this._capture()
+    },
+
+    _capture: async function () {
+      var entries = []
+      for (var i = 0; i < this.instances.length; i += 1) {
+        var inst = this.instances[i]
+        if (typeof inst.snapshot === "function") entries.push({ inst: inst, data: await inst.snapshot() })
+      }
+      return entries
+    },
+
+    /**
+     * Puts tools back. A tool this snapshot never saw returns to its untouched state.
+     * @param {{ inst: object, data: * }[]} entries
+     */
+    _restore: async function (entries) {
+      var seen = []
+      for (var i = 0; i < entries.length; i += 1) {
+        seen.push(entries[i].inst)
+        if (typeof entries[i].inst.restore === "function") await entries[i].inst.restore(entries[i].data)
+      }
+      for (var j = 0; j < this.instances.length; j += 1) {
+        var inst = this.instances[j]
+        if (seen.indexOf(inst) < 0 && this.pristine.has(inst) && typeof inst.restore === "function") {
+          await inst.restore(this.pristine.get(inst))
+        }
+      }
+    },
+
+    /**
+     * Fast-forwards so the tools match the start of clip `index`.
+     * @param {number} index - Clip index in the chapter manifest.
+     */
+    _resync: async function (index) {
+      if (!this.clips.length) return
+      var token = this._token
+      if (this.page && typeof this.page.clear === "function") this.page.clear()
+      var last = this.clips.length - 1
+      var target = clamp(Number(index) || 0, 0, last)
+      var from = -1
+      for (var i = target; i >= 0; i -= 1) {
+        if (this.snapshots[this.clips[i].id]) { from = i; break }
+      }
+      if (from >= 0) await this._restore(this.snapshots[this.clips[from].id])
+      this._check(token)
+      var start = from >= 0 ? from : 0
+      for (var k = start; k < target; k += 1) {
+        this._check(token)
+        await this._runClip(this.clips[k].id, true, 0)
+      }
+      this._check(token)
+      if (!this.snapshots[this.clips[target].id]) await this._prepare(this.clips[target].id)
+      this.dirty = false
+      this.onDirty()
+    },
+
+    /**
+     * Runs one clip's steps. Turbo performs them with no cursor delay.
+     * @param {string} id - Narration clip id.
+     * @param {boolean} turbo - Catch-up after a skip, rather than a live performance.
+     * @param {number} duration - Clip length in milliseconds. 0 means don't squeeze the steps.
+     */
+    _runClip: async function (id, turbo, duration) {
+      var token = this._token
+      if (this.page && typeof this.page.clear === "function") this.page.clear()
+      await this._prepare(id)
+      this._check(token)
+      var steps = this.actsById[id] || []
+      var resolved = []
+      var nominal = 0
+      for (var i = 0; i < steps.length; i += 1) {
+        var split = splitActArgs(steps[i].args)
+        var inst = this.page
+        if (split.on) inst = await Promise.resolve(this.openTool(split.on))
+        if (inst) await this._adopt(inst)
+        resolved.push({ step: steps[i], split: split, inst: inst })
+        nominal += nominalActionMs({ action: steps[i].action, args: split.args }, inst)
+      }
+      var scale = turbo || !(duration > 0) ? 1 : clamp(duration / Math.max(nominal, 1), MIN_SCALE, MAX_SCALE)
+      if (!turbo) this._lock(true)
+      try {
+        for (var j = 0; j < resolved.length; j += 1) {
+          this._check(token)
+          await this._perform(token, resolved[j], turbo, scale)
+        }
+      } finally {
+        if (!turbo && token === this._token) this._lock(false)
+      }
+    },
+
+    /**
+     * Runs one step against the page or the tool `on` named.
+     * @param {number} token - Run id from `_cancel`.
+     * @param {{ step: object, split: { on: string | null, args: * }, inst: object }} item
+     * @param {boolean} turbo
+     * @param {number} scale
+     */
+    _perform: async function (token, item, turbo, scale) {
+      var self = this
+      var fn = item.inst && item.inst.actions && item.inst.actions[item.step.action]
+      if (typeof fn !== "function") {
+        if (!this._warned[item.step.action]) {
+          this._warned[item.step.action] = true
+          console.warn('availaTutor: no "' + item.step.action + '" action for this act.')
+        }
+        return
+      }
+      var ctx = makeActionCtx({
+        turbo: turbo,
+        scale: scale,
+        cursor: this.cursor,
+        rate: function () { return self.rate },
+        check: function () { self._check(token) },
+        sleep: function (ms) { return self._sleep(token, ms, turbo) },
+      })
+      try {
+        await fn.call(item.inst.actions, item.split.args, ctx)
+      } catch (error) {
+        if (error === CANCELLED) throw error
+        console.warn('availaTutor: act "' + item.step.action + '" failed:', error)
+      }
+    },
+
+    /**
+     * Plays the clip's steps while its narration is running.
+     * @param {{ id: string, duration?: number }} detail
+     */
+    _startLive: function (detail) {
+      var self = this
+      var id = detail.id
+      this._startedFor = id
+      var promise = this._runClip(id, false, detail.duration).catch(function (error) {
+        if (error !== CANCELLED) console.error("availaTutor:", error)
+      })
+      this._runPromise = promise
+      this._running = true
+      promise.then(function () {
+        if (self._runPromise === promise) self._running = false
+      })
+      return promise
     },
   }
 
@@ -564,6 +1085,11 @@
     CANCELLED: CANCELLED,
     MIN_SCALE: MIN_SCALE,
     MAX_SCALE: MAX_SCALE,
+    makeActionCtx: makeActionCtx,
+    orbitPoints: orbitPoints,
+    splitActArgs: splitActArgs,
+    precedingAudioId: precedingAudioId,
+    ChapterWalk: ChapterWalk,
   }
   if (typeof module !== "undefined" && module.exports) module.exports = core
   if (typeof document === "undefined") return
@@ -576,10 +1102,14 @@
   var PREFS_KEY = "availatutor-prefs"
 
   var CSS = [
-    ".availatutor-lesson{display:none}",
-    ".availatutor-cursor{position:absolute;left:0;top:0;z-index:100000;pointer-events:none;display:none;",
-    "  transition:transform 600ms cubic-bezier(0.45,0.05,0.25,1);will-change:transform}",
-    ".availatutor-cursor svg{display:block;margin:-3px 0 0 -5px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45));transition:transform 110ms}",
+    ".availatutor-lesson,.availatutor-act{display:none}",
+    ".availatutor-focus{outline:2px solid #4f9cf9;outline-offset:3px;border-radius:4px}",
+    "#audio-player .audio-player-undo{font:inherit;border:0;background:transparent;color:inherit;cursor:pointer;white-space:nowrap;padding:0 .4rem}",
+    ".availatutor-cursor{position:absolute;left:0;top:0;z-index:100000;pointer-events:none;opacity:0;",
+    "  transition:transform 600ms cubic-bezier(0.45,0.05,0.25,1),opacity 320ms ease;will-change:transform,opacity}",
+    ".availatutor-cursor svg{display:block;margin:-3px 0 0 -5px;",
+    "  filter:drop-shadow(0 0 3px #4f9cf9) drop-shadow(0 0 8px rgba(79,156,249,.95)) drop-shadow(0 0 18px rgba(79,156,249,.8));",
+    "  transition:transform 110ms}",
     ".availatutor-cursor i{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;",
     "  border:2px solid rgba(79,156,249,.9);opacity:0;transform:scale(.4);transition:opacity 110ms,transform 110ms}",
     ".availatutor-cursor.is-down svg{transform:scale(.84)}",
@@ -651,11 +1181,15 @@
     this.home = home
     this.at = null
     this.target = null
+    this._on = false
+    this._wasOn = false
+    this._fadeTimer = null
   }
 
   Cursor.prototype = {
     _place: function (doc, ms) {
-      this.node.style.transitionDuration = ms + "ms"
+      // Transform uses the move's own time. Opacity keeps the fade time.
+      this.node.style.transitionDuration = (ms || 0) + "ms, 320ms"
       this.node.style.transform = "translate(" + doc.x + "px," + doc.y + "px)"
       this.at = doc
       this.target = doc
@@ -663,56 +1197,92 @@
     _toDoc: function (p) {
       return { x: p.x + window.pageXOffset, y: p.y + window.pageYOffset }
     },
+    /** Drops a scheduled fade so a new move can keep the cursor up. */
+    _clearFade: function () {
+      if (!this._fadeTimer) return
+      clearTimeout(this._fadeTimer)
+      this._fadeTimer = null
+    },
+    /**
+     * Fades the cursor out once `ms` of movement, plus a short hold, has passed.
+     * @param {number} ms - How long the current move takes.
+     */
+    _arm: function (ms) {
+      var self = this
+      this._clearFade()
+      this._fadeTimer = setTimeout(function () {
+        self._fadeTimer = null
+        self._on = false
+        self.node.style.opacity = "0"
+      }, Math.max(0, ms) + 160)
+    },
     show: function () {
-      this.node.style.display = "block"
+      this._clearFade()
+      this._on = true
+      this.node.style.opacity = "1"
     },
     hide: function () {
-      this.node.style.display = "none"
+      this._clearFade()
+      this._on = false
+      this.node.style.opacity = "0"
     },
     distanceTo: function (point) {
       if (!this.at) return 600
       var doc = this._toDoc(point)
       return Math.hypot(doc.x - this.at.x, doc.y - this.at.y)
     },
-    /** Glides to a viewport point, scrolling the page first if it is off screen. */
-    moveTo: function (point, ms) {
-      this.show()
+    /** Uses even steps for a traced path, then restores the usual ease. */
+    linear: function (on) {
+      this.node.style.transitionTimingFunction = on ? "linear" : ""
+    },
+    /** Glides to a viewport point. Pass false to keep the page from scrolling. */
+    moveTo: function (point, ms, scroll) {
       var y = point.y
-      if (y < 80 || y > window.innerHeight - 80) {
+      if (scroll !== false && (y < 80 || y > window.innerHeight - 80)) {
         var before = window.pageYOffset
         window.scrollBy({ top: y - window.innerHeight / 2, behavior: "instant" })
         y -= window.pageYOffset - before
       }
       var doc = this._toDoc({ x: point.x, y: y })
+      if (!(ms > 0)) {
+        this._place(doc, 0)
+        return
+      }
+      this.show()
       if (!this.at) {
         var start = this._toDoc(this.home())
         this._place(start, 0)
         void this.node.offsetWidth // commit the start position before animating
       }
       this._place(doc, ms)
+      this._arm(ms)
     },
     press: function () {
       var node = this.node
+      this.show()
       node.classList.add("is-down")
       setTimeout(function () { node.classList.remove("is-down") }, 110)
+      this._arm(110)
     },
-    /** Stops mid-flight and disappears: the student has the tool now. */
+    /** Stops mid-flight and fades out: the student has the tool now. */
     freeze: function () {
+      this._wasOn = this._on
       if (this.at) {
         var matrix = getComputedStyle(this.node).transform
-        this.node.style.transitionDuration = "0ms"
+        this.node.style.transitionDuration = "0ms, 320ms"
         if (matrix && matrix !== "none") this.node.style.transform = matrix
       }
       this.node.classList.remove("is-down")
       this.hide()
     },
-    /** Reappears, finishing the move that was interrupted. */
+    /** Fades back in and finishes a move that was interrupted. */
     resume: function () {
+      if (!this._wasOn) return
+      this._wasOn = false
       this.show()
-      // First time: appear where the reader pressed play. Otherwise finish the
-      // move that was interrupted.
       if (!this.target) this._place(this._toDoc(this.home()), 0)
       else this._place(this.target, 220)
+      this._arm(220)
     },
   }
 
@@ -720,11 +1290,23 @@
     var audio = new Audio()
     audio.preload = "auto"
     var swallow = function () {}
+    // The lesson's own volume, scaled by the page's master volume (page-volume.js) so the narration
+    // bar's slider and mute control tutor lessons too.
+    var ownVolume = 1
+    var pageVolume = typeof window !== "undefined" ? window.availaVolume : null
+    var applyVolume = function () {
+      audio.volume = ownVolume * (pageVolume ? pageVolume.effective() : 1)
+    }
+    if (pageVolume) {
+      pageVolume.ensurePanel()
+      pageVolume.subscribe(applyVolume)
+    }
     return {
       play: function (src, opts) {
         audio.src = clipUrl(src)
         audio.playbackRate = opts.rate
-        audio.volume = opts.volume === undefined ? 1 : opts.volume
+        ownVolume = opts.volume === undefined ? 1 : opts.volume
+        applyVolume()
         audio.muted = opts.muted
         var started = audio.play()
         if (started && started.catch) started.catch(swallow)
@@ -742,7 +1324,7 @@
       },
       setRate: function (rate) { audio.playbackRate = rate },
       setMuted: function (muted) { audio.muted = muted },
-      setVolume: function (volume) { audio.volume = volume },
+      setVolume: function (volume) { ownVolume = volume; applyVolume() },
       /** Milliseconds into the clip, or null when nothing is loaded. */
       position: function () {
         if (!audio.src) return null
@@ -1129,6 +1711,239 @@
   window.availaTutorQueue = { push: function (entry) { registerAdapter(entry[0], entry[1]) } }
   if (Array.isArray(queued)) queued.forEach(function (entry) { adapters.push({ name: entry[0], adapter: entry[1] }) })
 
+  /**
+   * Page moves for an act step that does not name a tool: scroll and draw_attention.
+   */
+  function makePageAdapter() {
+    var focused = null
+    /**
+     * The element selector names, or null when it matches nothing.
+     * @param {string | null} selector
+     */
+    function find(selector) {
+      if (!selector) return null
+      var node = null
+      try { node = document.querySelector(selector) } catch (error) {
+        console.warn("availaTutor: \"" + selector + "\" is not a valid selector.", error)
+        return null
+      }
+      if (!node) console.warn('availaTutor: nothing on the page matches "' + selector + '".')
+      return node
+    }
+    /**
+     * Outlines selector and forgets the previous outline. A null selector only clears.
+     * @param {string | null} selector
+     */
+    function focus(selector) {
+      if (focused) focused.classList.remove("availatutor-focus")
+      focused = null
+      var node = find(selector)
+      if (!node) return null
+      node.classList.add("availatutor-focus")
+      focused = node
+      return node
+    }
+    return {
+      clear: function () { focus(null) },
+      actions: {
+        /**
+         * Scrolls selector into view and outlines it.
+         * @param {{ selector?: string }} args
+         * @param {{ turbo: boolean, sleep: function(number): Promise }} ctx
+         */
+        scroll: async function (args, ctx) {
+          var node = focus(args && args.selector)
+          if (!node) return
+          node.scrollIntoView({ block: "center", behavior: ctx.turbo ? "instant" : "smooth" })
+          await ctx.sleep(ctx.turbo ? 0 : 400)
+        },
+        /**
+         * Sends the cursor around selector in one clockwise lap, with no outline.
+         * @param {{ selector?: string }} args
+         * @param {{ turbo: boolean, sleep: function(number): Promise, moveTo: function(object): Promise, trace: function(object[], number): Promise }} ctx
+         */
+        draw_attention: async function (args, ctx) {
+          var node = find(args && args.selector)
+          if (focused) focused.classList.remove("availatutor-focus")
+          focused = null
+          if (!node || ctx.turbo) return
+          var box = node.getBoundingClientRect()
+          if (box.bottom < 100 || box.top > window.innerHeight - 100) {
+            node.scrollIntoView({ block: "center", behavior: "smooth" })
+            await ctx.sleep(450)
+            box = node.getBoundingClientRect()
+          }
+          var points = orbitPoints(box, { width: window.innerWidth, height: window.innerHeight })
+          await ctx.moveTo(points[0])
+          await ctx.trace(points.slice(1), 1500)
+        },
+      },
+      /**
+       * How long a page action takes at normal speed.
+       * @param {string} action
+       */
+      nominalMs: function (action) {
+        if (action === "draw_attention") return 2200
+        return 700
+      },
+    }
+  }
+
+  /**
+   * Attaches the adapter that matches selector, once, and pauses narration if the student uses the tool.
+   * @param {string} selector - CSS selector from the act step's `on`.
+   * @param {Map<Element, Promise>} cache
+   * @param {ChapterWalk} walk
+   */
+  function openActTool(selector, cache, walk) {
+    var target = null
+    try { target = document.querySelector(selector) } catch (error) {
+      console.warn("availaTutor: \"" + selector + "\" is not a valid selector.", error)
+      return Promise.resolve(null)
+    }
+    if (!target) {
+      console.warn('availaTutor: nothing on the page matches "' + selector + '".')
+      return Promise.resolve(null)
+    }
+    if (cache.has(target)) return cache.get(target)
+    var entry = null
+    for (var i = 0; i < adapters.length && !entry; i += 1) {
+      try {
+        if (adapters[i].adapter.match(target)) entry = adapters[i]
+      } catch (error) {
+        console.warn("availaTutor: adapter " + adapters[i].name + " failed to match.", error)
+      }
+    }
+    if (!entry) {
+      console.warn('availaTutor: no adapter claimed "' + selector + '", so this act cannot drive it.')
+      var missing = Promise.resolve(null)
+      cache.set(target, missing)
+      return missing
+    }
+    var pending = Promise.resolve(entry.adapter.attach(target)).then(function (instance) {
+      var root = (instance && instance.root) || target
+      function takeOver(event) {
+        if (event.isTrusted && walk.playing) {
+          document.dispatchEvent(new CustomEvent("availaaudio:pause-request"))
+        }
+      }
+      root.addEventListener("pointerdown", takeOver, true)
+      root.addEventListener("keydown", takeOver, true)
+      return instance
+    })
+    cache.set(target, pending)
+    return pending
+  }
+
+  /**
+   * Listens to the chapter narration bar and performs every `.availatutor-act` on its clip.
+   * Does nothing when the page has no acts or no narration manifest.
+   */
+  function startChapterWalk() {
+    var actEls = document.querySelectorAll(".availatutor-act")
+    if (!actEls.length) return
+    var manifestEl = document.getElementById("audio-manifest")
+    if (!manifestEl) return
+    var manifest
+    try { manifest = JSON.parse(manifestEl.textContent) } catch (error) {
+      console.warn("availaTutor: the chapter audio manifest could not be read.", error)
+      return
+    }
+    if (!Array.isArray(manifest) || !manifest.length) return
+
+    var actsById = {}
+    for (var i = 0; i < actEls.length; i += 1) {
+      var data
+      try { data = JSON.parse(actEls[i].getAttribute("data-act") || "") } catch (error) {
+        console.warn("availaTutor: an act on this page could not be read.", error)
+        continue
+      }
+      // A say line is the act's own clip. Otherwise the act rides the paragraph before it.
+      var audioId = (data && data.clip && data.clip.id) || precedingAudioId(actEls[i])
+      if (!audioId) {
+        console.warn("availaTutor: an act has no narrated block before it, so it will not play.", actEls[i])
+        continue
+      }
+      var steps = (data && data.steps) || []
+      if (!actsById[audioId]) actsById[audioId] = []
+      actsById[audioId] = actsById[audioId].concat(steps)
+    }
+    if (!Object.keys(actsById).length) return
+
+    var cursor = new Cursor(function () {
+      var bar = document.getElementById("audio-player")
+      var rect = (bar || document.body).getBoundingClientRect()
+      return { x: rect.left + rect.width / 2, y: rect.top + Math.min(rect.height / 2, 20) }
+    })
+    var cache = new Map()
+    var undoBtn = null
+    var walk
+    /** Adds Undo to the narration bar the first time that bar exists. */
+    function ensureUndo() {
+      var bar = document.getElementById("audio-player")
+      if (!bar || undoBtn) return
+      undoBtn = el("button", {
+        type: "button",
+        class: "audio-player-undo",
+        hidden: "",
+        title: "Put the page back the way this paragraph started",
+      }, "Undo my work")
+      undoBtn.addEventListener("click", function () {
+        document.dispatchEvent(new CustomEvent("availaaudio:pause-request"))
+        walk.undo()
+      })
+      bar.appendChild(undoBtn)
+    }
+    /** Shows Undo only after the student has changed a tool the walk is driving. */
+    function updateUndo() {
+      ensureUndo()
+      if (undoBtn) undoBtn.hidden = !walk.dirty
+    }
+    walk = new ChapterWalk({
+      clips: manifest.map(function (clip) { return { id: clip.id } }),
+      actsById: actsById,
+      cursor: cursor,
+      env: { wait: wait },
+      page: makePageAdapter(),
+      openTool: function (selector) { return openActTool(selector, cache, walk) },
+      onDirty: updateUndo,
+      rewind: function () { document.dispatchEvent(new CustomEvent("availaaudio:rewind")) },
+    })
+
+    document.addEventListener("availaaudio:clip", function (event) {
+      ensureUndo()
+      walk.onClip(event.detail)
+    })
+    document.addEventListener("availaaudio:skip", function (event) {
+      ensureUndo()
+      walk.onSkip(event.detail)
+    })
+    document.addEventListener("availaaudio:paused", function () { walk.onPause() })
+    document.addEventListener("availaaudio:rate", function (event) {
+      if (event.detail) walk.onRate(event.detail.rate)
+    })
+    document.addEventListener("availaaudio:before-advance", function (event) {
+      if (event.detail && typeof event.detail.waitUntil === "function") event.detail.waitUntil(walk.hold())
+    })
+
+    var reading = document.querySelector(".now-reading")
+    if (reading && reading.getAttribute("data-audio-id")) {
+      var currentId = reading.getAttribute("data-audio-id")
+      var currentIndex = 0
+      for (var n = 0; n < manifest.length; n += 1) {
+        if (manifest[n].id === currentId) currentIndex = n
+      }
+      var toggle = document.querySelector(".audio-player-toggle")
+      walk.onClip({
+        id: currentId,
+        index: currentIndex,
+        playing: Boolean(toggle && toggle.getAttribute("aria-pressed") === "true"),
+        duration: 0,
+        rate: 1,
+      })
+    }
+  }
+
   function start() {
     if (!document.getElementById(STYLE_ID)) {
       var style = el("style", { id: STYLE_ID })
@@ -1136,6 +1951,7 @@
       document.head.appendChild(style)
     }
     scan()
+    startChapterWalk()
     window.addEventListener("load", function () { setTimeout(warnAboutUnclaimed, 5000) })
   }
 

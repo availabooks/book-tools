@@ -237,6 +237,65 @@ What the debrief should pay most attention to.
 - Don't put `#` headings inside the block: they would land in the chapter's table of
   contents. Use bold leads instead.
 
+## Knowledge check
+
+A `.knowledge-check` div adds a spoken conversation at the end of a chapter. A tutor asks
+the reader questions about the chapter, listens to their answers, says whether they are
+right, and finishes with what to review. The reader can talk over the tutor to interrupt it,
+switch voices, or type instead of talking. It is practice, not a grade, and nothing is saved.
+
+Add `_$_import: knowledge-check` to the chapter's front matter and put the block where the
+check should appear, usually at the end:
+
+```markdown
+::: {.knowledge-check #ch3-check questions="6"}
+
+::: focus
+Make sure they can explain why var in a loop breaks a setTimeout callback.
+:::
+
+:::
+```
+
+- The `#id` is required and must be unique on the page.
+- `questions` is about how many questions the tutor asks before it summarizes (default 6,
+  at most 12).
+- `focus` is optional. It tells the tutor what to emphasize and is never shown to readers.
+  Don't put `#` headings inside the block: they would land in the chapter's table of
+  contents.
+- The tutor reads the chapter itself, from the published page: the text between the
+  chapter's headings, without navigation, tutor lessons, or the check block. Nothing you
+  type into the block's prompt-like parts is sent from the reader's browser, so there is
+  no prompt to write.
+- It runs on Availabooks' own AI, so readers need an Availabooks account (they are sent to
+  sign in) and have a daily limit. It works in the published book, not in a local
+  preview, because the tutor reads the published page.
+- Readers need a microphone and are told to wear headphones. Without a microphone they
+  can type.
+- The tutor's volume is the page's: the narration bar's slider and mute control it, along
+  with chapter narration and tutor lessons (see `page-volume.js`). A chapter with no
+  narration gets a small volume-only bar instead. The card's own **Mute mic** button only
+  silences the reader's microphone.
+- A chapter walk can introduce the check and start it. Put an act with its own `say`
+  just before the block. That line is not chapter text: the narration bar speaks it,
+  then `start` presses **Start voice check**. Skipping ahead does not open the call.
+  When the check finishes and speaks its summary, or the reader ends the call, the
+  narration bar continues at the next paragraph. That continues only if the chapter
+  was playing when the check began.
+
+```markdown
+::: {.act}
+say: "Let's pause here. It is now time to check your understanding of what a contract is."
+steps:
+  - scroll: { selector: "#check-what-is-a-contract" }
+  - draw_attention: { selector: "#check-what-is-a-contract" }
+  - start: { on: "#check-what-is-a-contract" }
+:::
+```
+
+The script is built from `tools/modules/knowledge-check`. Don't edit
+`system-files/dev/knowledge-check.js`; change the source there and run `npm run build`.
+
 ## Tutor lessons
 
 A `.tutor` div turns a tool on the page into a narrated lesson. A cursor moves around
@@ -302,6 +361,51 @@ top of `tutor.js`, and the end of `monaco.js` for a worked example). The adapter
 how to point at things, what its actions do, and how to save and restore the tool's
 state. If the page loads the tool before `tutor.js`, push `[name, adapter]` onto
 `window.availaTutorQueue` instead.
+
+## Chapter walk
+
+A chapter that already reads itself aloud (`audioEnabled` in `config.json`) can also
+move the page while a paragraph plays. The narration bar is the only player: the same
+voice, the same highlight, the same clips. Put an act immediately after the sentence
+that should be speaking while the page moves. To have the tutor say something that
+is not in the chapter, give the act its own `say` and put the steps under `steps`.
+That line is voiced in the chapter's body voice and played by this same bar.
+
+````markdown
+Type a greeting, then press Run. The words appear under the editor.
+
+::: {.act}
+- type: { on: "#greet", text: "console.log(\"Hello from JavaScript\")" }
+- run: { on: "#greet" }
+:::
+
+```{.code #greet}
+```
+````
+
+- Each step is one action. `on` names the tool (a CSS selector). The tool's adapter
+  must already be registered; the code editor's adapter is `monaco`.
+- A step with no `on` moves the page. `scroll` and `draw_attention` take `{ selector }`.
+  `scroll` outlines that element. `draw_attention` sends the cursor around it once
+  and clears any outline. The sentence being read is still highlighted and scrolled
+  by the narration bar.
+- Several acts after the same sentence run in order, on that sentence's clip.
+- An act has to sit directly in the chapter, after the paragraph it goes with. Inside a
+  callout, a list or a quote the build stops with an error naming the act, because narration
+  works on the chapter's own blocks and the act would never play.
+- Acts only run in a book with narration on (`"audioEnabled": true` in `config.json`).
+  Without it the build skips their clips and warns.
+- Skipping ahead performs the acts in between immediately, so the tools match the
+  paragraph you landed on. Skipping back restores them to the start of that
+  paragraph. Editing a tool pauses the voice; **Undo my work** on the narration
+  bar puts it back and takes the voice back to the start of the paragraph, so play
+  begins both together.
+- Adding an act does not change the words of the paragraph, so an existing
+  recording stays valid. A clip is re-recorded only when its wording changes.
+  An act's own `say` is a separate clip. Changing that line voices only that line.
+- A knowledge check's `start` action presses its Start button. See Knowledge check.
+- `::: {.tutor}` lessons are separate. A page can still have those. Starting one
+  pauses the chapter voice.
 
 ## Cross-chapter references
 

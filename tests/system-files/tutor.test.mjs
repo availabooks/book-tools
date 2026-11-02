@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 const require = createRequire(import.meta.url);
 const {
   TutorEngine, makeCoordinator, locateTime, startOf, stepDuration, formatTime, clipUrl, spokenWordIndex,
-  MIN_SCALE, MAX_SCALE,
+  MIN_SCALE, MAX_SCALE, splitActArgs, precedingAudioId, ChapterWalk, orbitPoints, makeActionCtx,
 } = require("../../system-files/dev/tutor.js");
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -231,6 +231,283 @@ describe("TutorEngine", () => {
     }
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], /juggle/);
+  });
+});
+
+describe("act routing", () => {
+  it("strips on out of a tool step and leaves a page step alone", () => {
+    assert.deepEqual(splitActArgs({ on: "#greet", text: "hi" }), { on: "#greet", args: { text: "hi" } });
+    assert.deepEqual(splitActArgs({ selector: "#intro" }), { on: null, args: { selector: "#intro" } });
+    assert.deepEqual(splitActArgs("alone"), { on: null, args: "alone" });
+  });
+
+  it("binds an act to the nearest earlier narrated block", () => {
+    const paragraph = {
+      previousElementSibling: null,
+      getAttribute: (name) => (name === "data-audio-id" ? "para" : null),
+    };
+    const code = { previousElementSibling: paragraph, getAttribute: () => null };
+    const act = { previousElementSibling: code, getAttribute: () => null };
+    assert.equal(precedingAudioId(act), "para");
+    assert.equal(precedingAudioId(paragraph), null);
+  });
+
+  it("orbits clockwise just outside the box and closes the lap", () => {
+    const box = { left: 100, top: 100, width: 200, height: 40 };
+    const points = orbitPoints(box, { width: 800, height: 600 });
+    const start = points[0];
+    const end = points[points.length - 1];
+    assert.equal(points.length, 49);
+    assert.ok(Math.hypot(start.x - end.x, start.y - end.y) < 0.01);
+    assert.ok(start.y < box.top);
+    assert.ok(Math.abs(start.x - (box.left + box.width / 2)) < 1);
+    assert.ok(points[1].x > start.x);
+    const right = points.reduce((best, point) => (point.x > best.x ? point : best));
+    assert.ok(right.x > box.left + box.width);
+  });
+
+  it("traces a path evenly and does not scroll the page", async () => {
+    const moves = [];
+    let linear = null;
+    const cursor = {
+      distanceTo: () => 0,
+      moveTo: (point, ms, scroll) => { moves.push({ point, ms, scroll }); },
+      linear: (on) => { linear = on; },
+    };
+    const ctx = makeActionCtx({
+      turbo: false,
+      scale: 1,
+      cursor,
+      rate: () => 1,
+      check: () => {},
+      sleep: async () => {},
+    });
+    await ctx.trace([{ x: 1, y: 2 }, { x: 3, y: 4 }], 100);
+    assert.equal(linear, false);
+    assert.deepEqual(moves, [
+      { point: { x: 1, y: 2 }, ms: 50, scroll: false },
+      { point: { x: 3, y: 4 }, ms: 50, scroll: false },
+    ]);
+  });
+});
+
+describe("ChapterWalk", () => {
+  function editingTool() {
+    const tool = {
+      text: "",
+      locked: false,
+      received: null,
+      userCb: null,
+      actions: {
+        async type(args, ctx) {
+          tool.received = args;
+          tool.text += args.text;
+          await ctx.sleep(80);
+        },
+      },
+      nominalMs: () => 100,
+      snapshot: () => tool.text,
+      restore: (state) => { tool.text = state; },
+      setLocked: (locked) => { tool.locked = locked; },
+      onUserChange: (cb) => { tool.userCb = cb; },
+      studentTypes(chars) { tool.text += chars; tool.userCb(); },
+    };
+    return tool;
+  }
+
+  function walkFor(tool, actsById, clips) {
+    const page = {
+      calls: [],
+      actions: {
+        async scroll(args) { page.calls.push(args.selector); },
+      },
+      nominalMs: () => 50,
+    };
+    const walk = new ChapterWalk({
+      clips: (clips || Object.keys(actsById)).map((id) => ({ id })),
+      actsById,
+      openTool: async () => tool,
+      page,
+      env: fakeEnv(),
+    });
+    return { walk, page };
+  }
+
+  it("drives the named tool and a page step while the clip plays", async () => {
+    const tool = editingTool();
+    const { walk, page } = walkFor(tool, {
+      c0: [
+        { action: "type", args: { on: "#greet", text: "hi" } },
+        { action: "scroll", args: { selector: "#intro" } },
+      ],
+    });
+    walk.onClip({ id: "c0", index: 0, playing: true, duration: 400, rate: 1 });
+    await until(() => tool.text === "hi" && page.calls.length === 1 && tool.locked === false, "both steps");
+    assert.deepEqual(tool.received, { text: "hi" });
+    assert.deepEqual(page.calls, ["#intro"]);
+    assert.equal(tool.locked, false);
+  });
+
+  it("skip forward catches the tools up, and skip backward restores the paragraph's start", async () => {
+    const tool = editingTool();
+    const { walk } = walkFor(tool, {
+      c0: [{ action: "type", args: { on: "#greet", text: "a" } }],
+      c1: [{ action: "type", args: { on: "#greet", text: "b" } }],
+      c2: [{ action: "type", args: { on: "#greet", text: "c" } }],
+    }, ["c0", "c1", "c2"]);
+    await walk.onSkip({ id: "c2", index: 2, playing: false });
+    assert.equal(tool.text, "ab");
+    await walk.onSkip({ id: "c0", index: 0, playing: false });
+    assert.equal(tool.text, "");
+  });
+
+  it("undo puts the tool back to the start of the paragraph", async () => {
+    const tool = editingTool();
+    const { walk } = walkFor(tool, {
+      c0: [{ action: "type", args: { on: "#greet", text: "hi" } }],
+    });
+    walk.onClip({ id: "c0", index: 0, playing: true, duration: 200, rate: 1 });
+    await until(() => tool.text === "hi");
+    tool.studentTypes("!");
+    assert.equal(walk.dirty, true);
+    await walk.undo();
+    assert.equal(tool.text, "");
+    assert.equal(walk.dirty, false);
+    assert.equal(walk.playing, false);
+  });
+
+  it("pauses mid-step and continues when the clip plays again", async () => {
+    const tool = editingTool();
+    tool.actions.type = async (args, ctx) => {
+      tool.text += args.text;
+      if (args.text === "go") walk.onPause();
+      await ctx.sleep(60);
+      tool.text += ".";
+    };
+    const { walk } = walkFor(tool, {
+      c0: [{ action: "type", args: { on: "#greet", text: "go" } }],
+    });
+    walk.onClip({ id: "c0", index: 0, playing: true, duration: 500, rate: 1 });
+    await until(() => !walk.playing && tool.text === "go", "paused before the rest");
+    assert.equal(tool.locked, false);
+    walk.onClip({ id: "c0", index: 0, playing: true, duration: 500, rate: 1 });
+    await until(() => tool.text === "go.", "resumed");
+  });
+});
+
+describe("ChapterWalk when narration moves on before a paragraph's steps finished", () => {
+  /** A tool whose type action takes a moment and records when each piece of text lands. */
+  function slowTool() {
+    const tool = {
+      text: "",
+      locked: false,
+      landed: [],
+      actions: {
+        async type(args, ctx) {
+          await ctx.sleep(60);
+          tool.text += args.text;
+          tool.landed.push(args.text);
+        },
+      },
+      nominalMs: () => 100,
+      snapshot: () => tool.text,
+      restore: (state) => { tool.text = state; },
+      setLocked: (locked) => { tool.locked = locked; },
+    };
+    return tool;
+  }
+  const acts = {
+    c0: [{ action: "type", args: { on: "#t", text: "a" } }, { action: "type", args: { on: "#t", text: "b" } }],
+    c1: [{ action: "type", args: { on: "#t", text: "x" } }],
+  };
+  const walkFor = (tool, extra = {}) => new ChapterWalk({
+    clips: [{ id: "c0" }, { id: "c1" }],
+    actsById: acts,
+    openTool: async () => tool,
+    env: fakeEnv(),
+    ...extra,
+  });
+
+  it("brings the tools up to the next paragraph instead of letting the old steps run alongside it", async () => {
+    const tool = slowTool();
+    const walk = walkFor(tool);
+    walk.onClip({ id: "c0", index: 0, playing: true, duration: 600, rate: 1 });
+    await until(() => walk._running, "the first paragraph's steps to be under way");
+    walk.onPause(); // narration is paused (say, a knowledge check started), mid-step
+    // ...and when it ends, narration carries on at the next paragraph.
+    walk.onClip({ id: "c1", index: 1, playing: true, duration: 400, rate: 1 });
+    await until(() => tool.text === "abx", "the tools to be caught up and the new paragraph performed");
+    await walk.hold();
+    assert.deepEqual(tool.landed, ["a", "b", "x"], "the old steps interleaved with the new paragraph's");
+    assert.equal(walk.playing, true);
+    assert.equal(tool.locked, false);
+  });
+
+  it("does the same when narration moves on and is not playing", async () => {
+    const tool = slowTool();
+    const walk = walkFor(tool);
+    walk.onClip({ id: "c0", index: 0, playing: true, duration: 600, rate: 1 });
+    await until(() => walk._running, "the first paragraph's steps to be under way");
+    walk.onPause();
+    walk.onClip({ id: "c1", index: 1, playing: false, duration: 400, rate: 1 });
+    await until(() => tool.text === "ab", "the tools to be caught up to the start of the next paragraph");
+    await tick();
+    assert.equal(walk.playing, false);
+    assert.deepEqual(tool.landed, ["a", "b"]);
+  });
+
+  it("leaves an ordinary advance alone: the steps finished first, so nothing is redone", async () => {
+    const tool = slowTool();
+    const walk = walkFor(tool);
+    walk.onClip({ id: "c0", index: 0, playing: true, duration: 600, rate: 1 });
+    await walk.hold();
+    assert.equal(tool.text, "ab");
+    walk.onClip({ id: "c1", index: 1, playing: true, duration: 400, rate: 1 });
+    await until(() => tool.text === "abx");
+    await walk.hold();
+    assert.deepEqual(tool.landed, ["a", "b", "x"]);
+  });
+
+  it("counts a paragraph's steps as running only until they finish", async () => {
+    const tool = slowTool();
+    const walk = walkFor(tool);
+    assert.equal(walk._running, false);
+    walk.onClip({ id: "c0", index: 0, playing: true, duration: 600, rate: 1 });
+    await until(() => walk._running, "steps under way");
+    await walk.hold();
+    await tick();
+    assert.equal(walk._running, false);
+  });
+});
+
+describe("ChapterWalk undo and the narration", () => {
+  it("asks the narration to go back to the start of the paragraph, so the steps and the voice start together again", async () => {
+    let rewinds = 0;
+    const tool = {
+      text: "",
+      actions: { async type(args) { tool.text += args.text; } },
+      nominalMs: () => 10,
+      snapshot: () => tool.text,
+      restore: (state) => { tool.text = state; },
+    };
+    const walk = new ChapterWalk({
+      clips: [{ id: "c0" }],
+      actsById: { c0: [{ action: "type", args: { on: "#t", text: "hi" } }] },
+      openTool: async () => tool,
+      env: fakeEnv(),
+      rewind: () => { rewinds += 1; },
+    });
+    walk.onClip({ id: "c0", index: 0, playing: true, duration: 200, rate: 1 });
+    await until(() => tool.text === "hi");
+    await walk.undo();
+    assert.equal(tool.text, "");
+    assert.equal(rewinds, 1);
+  });
+
+  it("works without a rewind hook", async () => {
+    const walk = new ChapterWalk({ clips: [{ id: "c0" }], actsById: {}, openTool: async () => null, env: fakeEnv() });
+    await walk.undo();
+    assert.equal(walk.playing, false);
   });
 });
 
