@@ -1,7 +1,7 @@
 // Runs system-files/dev/audio-player.js (the chapter narration bar) in a page with a controllable
 // fake <audio>, so its play / pause / advance / fallback logic can be tested. The fake behaves like
 // iOS Safari: a clip does not load until play() is called, and play() must be asked for from the
-// reader's click. jsdom is only installed in tools/modules/knowledge-check; without it these skip.
+// reader's click. jsdom is installed in tools/modules; without it these skip.
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
@@ -16,11 +16,11 @@ const PAGE_VOLUME = readFileSync(path.join(DEV, "page-volume.js"), "utf8")
 
 let JSDOM = null
 try {
-  JSDOM = createRequire(path.resolve(here, "../../modules/knowledge-check/package.json"))("jsdom").JSDOM
+  JSDOM = createRequire(path.resolve(here, "../../modules/package.json"))("jsdom").JSDOM
 } catch {
   // not installed
 }
-const SKIP = JSDOM ? false : "jsdom is not installed (run npm install in tools/modules/knowledge-check)"
+const SKIP = JSDOM ? false : "jsdom is not installed (run npm install in tools/modules)"
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 2))
 async function until(test, label) {

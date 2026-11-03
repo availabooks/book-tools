@@ -1,0 +1,26 @@
+# System modules
+
+Source for system files that need a build. Each directory here is one script the reader
+loads. Vite bundles it, dependencies included, into
+[`../system-files/dev/<name>.js`](../system-files/dev/).
+
+`node_modules` lives once, in this directory. It is not installed inside each module, and
+it is not copied into `system-files`. Books load the single generated file.
+
+```sh
+cd tools/modules
+npm install        # once
+npm run build      # every module → system-files/dev/<name>.js (+ .map)
+npm test
+```
+
+`npm run build knowledge-check` builds one module.
+
+Add a module by creating `tools/modules/<name>/src/index.js`. The build picks up any
+direct child with that entry and writes `system-files/dev/<name>.js`. Dependencies go in
+this directory's `package.json` (pinned). `agents` here must stay on the same version as
+`agents` in `app/package.json`: the knowledge check and the Worker speak one protocol.
+
+The generated file is committed. Book builds and the `dev` → `stable` promotion copy
+`system-files/` without running a build. Each module's `test/build.test.mjs` rebuilds in
+memory and fails if the committed file differs.

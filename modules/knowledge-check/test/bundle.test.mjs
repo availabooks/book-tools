@@ -6,9 +6,9 @@ import { readFileSync } from "node:fs"
 import { afterEach, describe, it } from "node:test"
 import { JSDOM } from "jsdom"
 
-import { outFile } from "../scripts/build.js"
+import { outFile } from "../../scripts/build.js"
 
-const BUNDLE = readFileSync(outFile, "utf8")
+const BUNDLE = readFileSync(outFile("knowledge-check"), "utf8")
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5))
 async function until(test, label) {
     for (let i = 0; i < 400; i += 1) {

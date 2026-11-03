@@ -6,6 +6,7 @@ const require = createRequire(import.meta.url);
 const {
   TutorEngine, makeCoordinator, locateTime, startOf, stepDuration, formatTime, clipUrl, spokenWordIndex,
   MIN_SCALE, MAX_SCALE, splitActArgs, precedingAudioId, ChapterWalk, orbitPoints, makeActionCtx,
+  heightBelowHeader,
 } = require("../../system-files/dev/tutor.js");
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -65,6 +66,14 @@ describe("timeline helpers", () => {
     assert.deepEqual(locateTime(d, 3200), { index: 2, offset: 200 });
     assert.deepEqual(locateTime(d, 99999), { index: 2, offset: 500 });
     assert.equal(startOf(d, 2), 3000);
+  });
+
+  it("fills the screen under the book header, leaving room for the lesson bar", () => {
+    assert.equal(heightBelowHeader(56), "calc(100dvh - 56px)");
+    assert.equal(heightBelowHeader(56.6), "calc(100dvh - 57px)");
+    assert.equal(heightBelowHeader(0), "calc(100dvh - 0px)");
+    assert.equal(heightBelowHeader(-4), "calc(100dvh - 0px)");
+    assert.equal(heightBelowHeader(56, 180), "calc(100dvh - 236px)");
   });
 
   it("formats m:ss", () => {

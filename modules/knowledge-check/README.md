@@ -8,8 +8,8 @@ about the chapter they just finished, by voice or by typing.
 generated and committed. Edit here, never there.
 
 ```sh
-cd tools/modules/knowledge-check
-npm install        # once
+cd tools/modules
+npm install        # once, for every module
 npm run build      # writes system-files/dev/knowledge-check.js (+ .map)
 npm test           # unit tests, a jsdom mount test, and a check that the bundle isn't stale
 ```
@@ -35,7 +35,7 @@ chapter page ── div.knowledge-check ──► src/widget.js        (UI, this
 - `src/logic.js` and `src/voices.js` are DOM-free and unit tested. `src/widget.js` takes its
   browser pieces (`fetch`, the voice client, `location`) as arguments so tests can fake them.
 - The voice client comes from the Cloudflare `agents` package (`agents/voice/client`) and is
-  bundled in. The version is pinned in `package.json`; keep it matched to `agents` in
+  bundled in. The version is pinned in `tools/modules/package.json`; keep it matched to `agents` in
   `app/package.json`, because the two sides speak one protocol.
 - Volume: the tutor follows the page volume from `system-files/dev/page-volume.js`, which the narration
   bar sets. `src/volume.js` does this by giving the voice client a wrapped `AudioContext` while a call

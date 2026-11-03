@@ -52,9 +52,24 @@
     return Math.min(hi, Math.max(lo, n))
   }
 
+  /** A clock that moves while a tool waits, so a step can tell real time from slept time. */
+  function now() {
+    return typeof performance !== "undefined" && performance.now ? performance.now() : Date.now()
+  }
+
   /** A step whose narration clip is known to exist and has a measured length. */
   function hasClip(step) {
     return Boolean(step.clip) && step.ms > 0
+  }
+
+  /**
+   * CSS height that fills the screen under the book header, leaving room for the lesson bar.
+   * @param {number} headerPx - How far that header reaches down from the top of the viewport.
+   * @param {number} [reservedPx] - Lesson bar and the margins around the phone, in pixels.
+   */
+  function heightBelowHeader(headerPx, reservedPx) {
+    var px = Math.max(0, Math.round(Number(headerPx) || 0) + Math.max(0, Math.round(Number(reservedPx) || 0)))
+    return "calc(100dvh - " + px + "px)"
   }
 
   /** How long a spoken line takes when there is no clip to measure. */
@@ -207,7 +222,10 @@
       /** Glides the cursor to a viewport point {x, y}. */
       moveTo: async function (point) {
         if (!cursor) return
-        var ms = deps.turbo ? 0 : clamp(260 + cursor.distanceTo(point) * 1.05, 320, 1100) * deps.scale
+        // A short line used to speed the pointer up. Keep a steady glide, and
+        // only stretch it when the narration itself is longer than the move.
+        var glide = clamp(420 + cursor.distanceTo(point) * 1.5, 560, 1700)
+        var ms = deps.turbo ? 0 : glide * Math.max(1, deps.scale)
         cursor.moveTo(point, deps.turbo ? 0 : ms / deps.rate())
         await deps.sleep(ms)
       },
@@ -383,6 +401,10 @@
         this.restart()
         return
       }
+      if (this._heldFrom) {
+        this._stepHeld = (this._stepHeld || 0) + (now() - this._heldFrom)
+        this._heldFrom = 0
+      }
       if (this.coordinator) this.coordinator.request(this)
       this.started = true
       this.playing = true
@@ -397,6 +419,7 @@
 
     /** Stops the tutor and hands the tool to the student. */
     pause: function () {
+      if (this.playing && this._stepOrigin && !this._heldFrom) this._heldFrom = now()
       this.playing = false
       if (this._clipActive) this.env.audio.pause()
       if (this.env.cursor) this.env.cursor.freeze()
@@ -523,6 +546,18 @@
       }
     },
 
+    /**
+     * Timeline milliseconds already used by this step, including waits the
+     * tool took outside ctx.sleep. Paused time is not counted.
+     */
+    _stepSpent: function () {
+      if (!this._stepOrigin) return this.stepElapsed
+      var held = this._stepHeld || 0
+      if (this._heldFrom) held += now() - this._heldFrom
+      var wall = Math.max(0, (now() - this._stepOrigin - held) * this.rate)
+      return Math.max(this.stepElapsed, wall)
+    },
+
     /** Sleeps `tms` timeline milliseconds (real time is tms / rate), pausing when paused. */
     _sleep: async function (token, tms, turbo) {
       var left = Math.max(0, tms)
@@ -605,7 +640,15 @@
       if (!turbo && hasClip(step)) {
         this._clipActive = true
         this.env.audio.play(step.clip.src, { rate: this.rate, muted: this.muted, volume: this.volume })
+        var upcoming = this.steps[i + 1]
+        if (upcoming && hasClip(upcoming) && typeof this.env.audio.prime === "function") {
+          this.env.audio.prime(upcoming.clip.src)
+        }
       }
+      // Time the step from here, so a pause does not eat the rest of the line.
+      this._stepOrigin = turbo ? 0 : now()
+      this._stepHeld = 0
+      this._heldFrom = 0
       // Stretch or squeeze the action so it fits the narration.
       var nominal = nominalActionMs(step, this.adapter) + 300
       var scale = turbo ? 1 : clamp(duration / nominal, MIN_SCALE, MAX_SCALE)
@@ -631,7 +674,10 @@
         }
       }
 
-      var remaining = duration - this.stepElapsed
+      // The phone's own reply waits in real time and does not move stepElapsed.
+      // Padding from stepElapsed alone played the quiet part of the line twice.
+      var spent = turbo ? this.stepElapsed : this._stepSpent()
+      var remaining = duration - spent
       if (remaining > 0) await this._sleep(token, remaining, turbo)
       if (this._clipActive) {
         this.env.audio.stop()
@@ -1090,6 +1136,7 @@
     splitActArgs: splitActArgs,
     precedingAudioId: precedingAudioId,
     ChapterWalk: ChapterWalk,
+    heightBelowHeader: heightBelowHeader,
   }
   if (typeof module !== "undefined" && module.exports) module.exports = core
   if (typeof document === "undefined") return
@@ -1106,7 +1153,7 @@
     ".availatutor-focus{outline:2px solid #4f9cf9;outline-offset:3px;border-radius:4px}",
     "#audio-player .audio-player-undo{font:inherit;border:0;background:transparent;color:inherit;cursor:pointer;white-space:nowrap;padding:0 .4rem}",
     ".availatutor-cursor{position:absolute;left:0;top:0;z-index:100000;pointer-events:none;opacity:0;",
-    "  transition:transform 600ms cubic-bezier(0.45,0.05,0.25,1),opacity 320ms ease;will-change:transform,opacity}",
+    "  transition:transform 600ms cubic-bezier(0.4,0,0.2,1),opacity 320ms ease;will-change:transform,opacity}",
     ".availatutor-cursor svg{display:block;margin:-3px 0 0 -5px;",
     "  filter:drop-shadow(0 0 3px #4f9cf9) drop-shadow(0 0 8px rgba(79,156,249,.95)) drop-shadow(0 0 18px rgba(79,156,249,.8));",
     "  transition:transform 110ms}",
@@ -1289,6 +1336,7 @@
   function makeAudio() {
     var audio = new Audio()
     audio.preload = "auto"
+    var queued = null
     var swallow = function () {}
     // The lesson's own volume, scaled by the page's master volume (page-volume.js) so the narration
     // bar's slider and mute control tutor lessons too.
@@ -1302,8 +1350,25 @@
       pageVolume.subscribe(applyVolume)
     }
     return {
+      /** Fetches the next line while this one is still playing, so the handoff is not a reload. */
+      prime: function (src) {
+        var url = clipUrl(src)
+        if (!url || (queued && queued.src === url)) return
+        var next = new Audio()
+        next.preload = "auto"
+        next.src = url
+        queued = { src: url, el: next }
+      },
       play: function (src, opts) {
-        audio.src = clipUrl(src)
+        var url = clipUrl(src)
+        if (queued && queued.src === url) {
+          audio.pause()
+          audio = queued.el
+          queued = null
+        } else {
+          queued = null
+          audio.src = url
+        }
         audio.playbackRate = opts.rate
         ownVolume = opts.volume === undefined ? 1 : opts.volume
         applyVolume()
@@ -1944,6 +2009,78 @@
     }
   }
 
+  /**
+   * How far the book header reaches down the viewport, or null when the page has none.
+   */
+  function bookHeaderOffset() {
+    var nodes = document.querySelectorAll("header.entry-header, header.site-header")
+    var offset = 0
+    var found = false
+    for (var i = 0; i < nodes.length; i += 1) {
+      var box = nodes[i].getBoundingClientRect()
+      if (box.height <= 0) continue
+      found = true
+      if (box.bottom > offset) offset = box.bottom
+    }
+    return found ? offset : null
+  }
+
+  /**
+   * Pixels the lesson bar and the frame's margins take up around one phone.
+   * @param {Element} phoneEl
+   */
+  function chromeAroundPhone(phoneEl) {
+    var frame = phoneEl.closest(".availatutor-frame")
+    if (!frame) return 0
+    var style = getComputedStyle(frame)
+    var margin = (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0)
+    var bar = frame.querySelector(".availatutor-bar")
+    var barH = bar ? bar.getBoundingClientRect().height : 0
+    var gaps = frame.getBoundingClientRect().height - phoneEl.getBoundingClientRect().height - barH
+    return Math.max(0, Math.round(margin + barH + Math.max(0, gaps) + 12))
+  }
+
+  /**
+   * Sets each phone's height to the screen under the book header, above the lesson bar.
+   * The simulator reads --muse-sim-height and otherwise keeps its own size.
+   */
+  function fitMuseSimulators() {
+    var offset = bookHeaderOffset()
+    if (offset == null) return
+    var phones = document.querySelectorAll("muse-simulator")
+    for (var i = 0; i < phones.length; i += 1) {
+      var height = heightBelowHeader(offset, chromeAroundPhone(phones[i]))
+      if (phones[i].style.getPropertyValue("--muse-sim-height") !== height) {
+        phones[i].style.setProperty("--muse-sim-height", height)
+      }
+    }
+  }
+
+  /** Keeps phone heights in step with the header as the window changes. */
+  function watchSimulatorHeight() {
+    var pending = false
+    function schedule() {
+      if (pending) return
+      pending = true
+      requestAnimationFrame(function () {
+        pending = false
+        fitMuseSimulators()
+      })
+    }
+    schedule()
+    window.addEventListener("resize", schedule)
+    if (typeof ResizeObserver === "function") {
+      var observer = new ResizeObserver(schedule)
+      document.querySelectorAll("header.entry-header, header.site-header").forEach(function (header) {
+        observer.observe(header)
+      })
+    }
+    if (typeof MutationObserver === "function" && document.body) {
+      var added = new MutationObserver(schedule)
+      added.observe(document.body, { childList: true, subtree: true })
+    }
+  }
+
   function start() {
     if (!document.getElementById(STYLE_ID)) {
       var style = el("style", { id: STYLE_ID })
@@ -1952,6 +2089,7 @@
     }
     scan()
     startChapterWalk()
+    watchSimulatorHeight()
     window.addEventListener("load", function () { setTimeout(warnAboutUnclaimed, 5000) })
   }
 
