@@ -26,7 +26,7 @@ Authoring: see "Muse simulator" in `system-files/authoring-chapters.md`.
 
 | Action | What it does |
 | --- | --- |
-| `script:` | Sets the script Muse follows. A catalog name, or a list of beats (`user`, `tab`, `button`, `allow`, `deny`, `idea`, and `muse`). |
+| `script:` | Sets the script Muse follows. A catalog name, or a list of beats (`user`, `tab`, `button`, `allow`, `deny`, `idea`, `drawer`, `nav`, `row`, `toggle`, and `muse`). |
 | `do: {}` | Performs the next line of that script, then waits for Muse's reply. |
 | `point: { at }` | Moves the cursor to a control. `at` is `next`, a `data-target`, a button label, or `tab-feed`. |
 | `tap: { at }` | Taps that control. Same `at` values as `point`. |

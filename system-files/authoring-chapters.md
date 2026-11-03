@@ -362,15 +362,18 @@ is what someone does, then what Muse says:
 `user` is a message the tutor types. `tab` is `chat`, `feed`, `ideas`, `goals`,
 or `library`. `button` is a control id such as `create-goal`. `allow` and `deny`
 name an approval card. `idea` is `{ id, want }` with `want` of `accept` or
-`dismiss`. `muse` is one line or a list of lines. A beat that does not match
-falls through to free use: the tap still happens, and a typed line gets the
-small explore reply.
+`dismiss`. `drawer` opens the menu. `nav` is a sidebar destination such as
+`settings`. `row` is a settings row id such as `data`. `toggle` is a switch id,
+or `{ id, want }` with `want` of `off` or `on` (it defaults to off). `muse` is
+one line or a list of lines. A beat that does not match falls through to free
+use: the tap still happens, and a typed line gets the small explore reply.
 
 - The `#id` is how the lesson finds the phone. One lesson per phone.
 - `setup` is the scenario already on the phone before Play. Chapter names
   (`first-five-minutes`, `daily-watch`, `connect-email`, `shopping-with-approval`,
   `job-on-a-website`, `draft-approve-send`, `set-your-goal`, `ideas-and-the-feed`,
-  `scope-and-build`, `share-and-ship-again`, `run-the-business-day`) and catalog
+  `scope-and-build`, `share-and-ship-again`, `run-the-business-day`,
+  `data-controls`) and catalog
   ids (`ch1-first-five-minutes`, and the rest) both work. `script:` in the lesson
   is what Muse follows once the lesson is playing, and it can name a different
   scenario than the one the phone started with.

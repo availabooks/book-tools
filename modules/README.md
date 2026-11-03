@@ -24,3 +24,8 @@ this directory's `package.json` (pinned). `agents` here must stay on the same ve
 The generated file is committed. Book builds and the `dev` → `stable` promotion copy
 `system-files/` without running a build. Each module's `test/build.test.mjs` rebuilds in
 memory and fails if the committed file differs.
+
+Pushing `modules/` (or a hand edit under `system-files/dev/`) runs
+[Build modules](../.github/workflows/build-modules.yml). That workflow rebuilds every
+module, runs the tests, and commits `system-files/dev/` back to the same branch, including
+`main`, when the committed files were stale.
