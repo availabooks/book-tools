@@ -317,7 +317,8 @@ steps:
 ```
 
 The script is built from `tools/modules/knowledge-check`. Don't edit
-`system-files/dev/knowledge-check.js`; change the source there and run `npm run build`.
+`system-files/dev/knowledge-check.js`; change the source there and run `npm run build`
+in `tools/modules`.
 
 ## Tutor lessons
 

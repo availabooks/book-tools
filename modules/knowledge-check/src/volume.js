@@ -6,7 +6,7 @@
 // gain stage that follows the page volume:
 //   - the context's own `destination`, which the client falls back to, and
 //   - the stream destination the client builds to play through an <audio> element.
-// This relies on how the voice client (agents/voice/client, version pinned in package.json) builds
+// This relies on how the voice client (agents/voice/client, version pinned in tools/modules/package.json) builds
 // its playback. If a newer version changes that, the volume stops taking effect: the tutor plays
 // at full volume, and nothing breaks.
 
