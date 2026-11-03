@@ -188,6 +188,44 @@ async function deployToPages(outDir, projectName, log, accountId, branch) {
 }
 
 /**
+ * Maps each Cloudflare Pages project name in the account to its real
+ * *.pages.dev host — which isn't always <name>.pages.dev: those names are
+ * global across every Cloudflare account, so a project whose name was
+ * already taken elsewhere gets a suffixed host (e.g. book-marketing-5ai).
+ * @param {(text: string) => void} log - Output sink for progress lines.
+ * @param {string} [accountId] - Cloudflare account id, see ensurePagesProject.
+ * @returns {Promise<Map<string, string>>}
+ */
+async function listPagesProjectHosts(log, accountId) {
+  await resolveWrangler();
+  const env = accountId ? { CLOUDFLARE_ACCOUNT_ID: accountId } : undefined;
+  const stdout = await runWranglerProcess(["pages", "project", "list", "--json"], log, env);
+  let projects;
+  try {
+    projects = JSON.parse(stdout);
+  } catch {
+    throw new Error(
+      `wrangler pages project list --json didn't print a JSON project list (got ${stdout.trim() ? `"${stdout.trim().slice(0, 300)}"` : "no output"}) — check \`wrangler whoami\` in this terminal.`,
+    );
+  }
+  const hosts = new Map();
+  for (const project of projects) {
+    // e.g. "epic-cgq.pages.dev, epic.availabooks.com" — custom domains too.
+    const host = String(project["Project Domains"] || "")
+      .split(",")
+      .map((domain) => domain.trim())
+      .find((domain) => domain.endsWith(".pages.dev"));
+    if (host) {
+      hosts.set(project["Project Name"], host);
+    }
+  }
+  if (log) {
+    log(`Read ${hosts.size} Cloudflare Pages project host(s).`);
+  }
+  return hosts;
+}
+
+/**
  * Reads a KV key and JSON-parses its value, or returns undefined if the key
  * has never been set.
  * @param {string} namespaceId - Cloudflare KV namespace id.
@@ -232,6 +270,7 @@ module.exports = {
   resolveWrangler,
   ensurePagesProject,
   deployToPages,
+  listPagesProjectHosts,
   kvGetJson,
   kvPutJson,
 };

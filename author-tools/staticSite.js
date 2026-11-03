@@ -77,11 +77,21 @@ function systemFilesAvailableLocally(bookDir, systemVersion) {
  * them locally, or the live production origin when it can't, so the build
  * still works for an author previewing/publishing without the private
  * tools/system-files codebase — @see systemFilesAvailableLocally.
+ *
+ * A standalone build (one staged at its own *.pages.dev origin rather than
+ * served through the router) always gets the production origin: Pages
+ * ignores _redirects' 200 rewrite to SYSTEM_FILES_ORIGIN and serves its HTML
+ * fallback, so a root-relative /<systemVersion>/css.css would load as HTML.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {string} systemVersion - "dev" or "stable", see systemVersionFor.
  * @param {(text: string) => void} log - Output sink for progress lines.
+ * @param {boolean} [standalone] - Whether the build is staged at its own origin.
  */
-function systemFilesBaseFor(bookDir, systemVersion, log) {
+function systemFilesBaseFor(bookDir, systemVersion, log, standalone) {
+  if (standalone) {
+    log(`  Standalone build: system-files script tags will point at ${PRODUCTION_ORIGIN}.`);
+    return PRODUCTION_ORIGIN;
+  }
   if (systemFilesAvailableLocally(bookDir, systemVersion)) {
     return "";
   }
@@ -471,10 +481,12 @@ async function buildOneVersion(
  * @param {(text: string) => void} log - Output sink for progress lines.
  * @param {string[]} [chapterBases] - Source chapter bases to (re)build, from a
  *   picker selection. Applies across every version being built.
+ * @param {{standalone?: boolean}} [options] - standalone: the site will be
+ *   staged at its own *.pages.dev origin, see systemFilesBaseFor.
  */
-async function buildStaticSite(bookDir, config, outDir, log, chapterBases) {
+async function buildStaticSite(bookDir, config, outDir, log, chapterBases, options = {}) {
   const systemVersion = systemVersionFor(config);
-  const systemFilesBase = systemFilesBaseFor(bookDir, systemVersion, log);
+  const systemFilesBase = systemFilesBaseFor(bookDir, systemVersion, log, options.standalone);
   const rawTemplate = await loadTemplateHtml(bookDir, systemVersion, systemFilesBase, log);
   const templateHtml = rawTemplate
     .replace("{{BOOK_TITLE}}", config.title || "Availabooks")

@@ -9,6 +9,8 @@ const {
 /** Set once from the extension's "init" message. */
 let chapters = [];
 let siteLabel = "";
+/** The site the clips are read from, e.g. "https://draft-x.book-y.pages.dev". */
+let siteHost = "";
 
 const currentHref = van.state("");
 const loading = van.state(true);
@@ -22,6 +24,8 @@ const audioSlug = van.state("");
 const stamp = van.state(0);
 /** Ids of checked rows; replaced (not mutated) so van re-renders. */
 const selected = van.state(new Set());
+/** Clip number just jumped to (briefly highlighted), or 0. */
+const jumped = van.state(0);
 
 const SNIPPET_LENGTH = 140;
 
@@ -56,9 +60,37 @@ function snippet(text) {
   return text.length > SNIPPET_LENGTH ? `${text.slice(0, SNIPPET_LENGTH)}…` : text;
 }
 
-function ClipRow(item) {
+/**
+ * Scrolls clip number n (1-based, the same "n of N" the book's narration
+ * player shows) into view and briefly highlights it.
+ * @param {number} n
+ */
+function jumpTo(n) {
+  const row = document.getElementById(`clip-${n}`);
+  if (!row) {
+    return;
+  }
+  row.scrollIntoView({ block: "center", behavior: "smooth" });
+  jumped.val = n;
+  clearTimeout(jumpTo.timer);
+  jumpTo.timer = setTimeout(() => {
+    jumped.val = 0;
+  }, 2000);
+}
+
+/**
+ * @param {object} item
+ * @param {number} index - Position in the manifest, which is the order the
+ *   book's narration player counts clips in.
+ */
+function ClipRow(item, index) {
+  const number = index + 1;
   return tr(
-    { class: () => (selected.val.has(item.id) ? "selected" : "") },
+    {
+      id: `clip-${number}`,
+      class: () => [selected.val.has(item.id) ? "selected" : "", jumped.val === number ? "jumped" : ""].join(" ").trim(),
+    },
+    td({ class: "number" }, number),
     td(
       input({
         type: "checkbox",
@@ -88,9 +120,13 @@ function ClipTable() {
       return p({ class: "hint" }, "Loading clips…");
     }
     if (noManifest.val) {
+      // config.json already has audioEnabled (the command checks first), so
+      // this almost always means the deployed copy predates it.
       return p(
         { class: "hint" },
-        "This page has no audio ids. Stage or publish the book again with audio enabled, then refresh.",
+        siteLabel === "staged"
+          ? `This chapter on the staged preview (${siteHost}) has no audio ids: that preview was built before audio was turned on, or before this chapter was added. Stage the preview again (Preview ▸ Stage Preview Online), or run Manage Chapter Audio again and choose Published.`
+          : `This published chapter has no audio ids: it was published before audio was turned on. Publish the book again, then refresh.`,
       );
     }
     if (items.val.length === 0) {
@@ -98,7 +134,7 @@ function ClipTable() {
     }
     return table(
       { class: "clips" },
-      thead(tr(th(""), th("Audio"), th("Role"), th("Text"), th("Play"))),
+      thead(tr(th({ title: "Clip number, as shown in the book's narration player" }, "#"), th(""), th("Audio"), th("Role"), th("Text"), th("Play"))),
       tbody(items.val.map(ClipRow)),
     );
   };
@@ -156,6 +192,23 @@ function App() {
           button({ type: "button", class: "outline", onclick: () => selectOnly((item) => !item.exists && item.text) }, "Missing"),
           Summary(),
         ),
+        label(
+          { class: "jump" },
+          "Go to #",
+          input({
+            type: "number",
+            min: 1,
+            "aria-label": "Go to clip number",
+            title: "The clip number shown in the book's narration player (\"n of N\")",
+            disabled: loading,
+            onkeydown: (e) => {
+              if (e.key === "Enter") {
+                jumpTo(Number(e.target.value));
+              }
+            },
+            onchange: (e) => jumpTo(Number(e.target.value)),
+          }),
+        ),
         div(
           { class: "clip-actions" },
           button(
@@ -188,6 +241,7 @@ window.addEventListener("message", (event) => {
     case "init":
       chapters = message.chapters;
       siteLabel = message.siteLabel;
+      siteHost = String(message.baseUrl || "").replace(/^https?:\/\//, "");
       currentHref.val = message.href;
       if (!mounted) {
         mounted = true;

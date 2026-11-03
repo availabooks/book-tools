@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const { kvGetJson, kvPutJson } = require("./wrangler");
+const { kvGetJson, kvPutJson, listPagesProjectHosts } = require("./wrangler");
 
 // Same shape as author-tools/bookScaffold.js's SLUG_PATTERN and
 // staticDeploy.js's PROJECT_NAME_PATTERN — this is config.json's appSlug,
@@ -19,12 +19,31 @@ const ACCOUNT_ID = "0bfdb544606ce71a8c67be03fabd48ee";
 const KV_NAMESPACE_ID = "5505a3b9a52945ec9100fb73679bd868";
 
 // Single KV key holding the whole allowlist as a JSON array of
-// { slug, title, authors?, subject?, description?, chapters? } — simpler
-// than one key per book, and small enough (a few dozen books at most) that
-// the router can read it in one KV get per request. Everything past slug +
-// title is catalog detail for the availabooks.com landing page (see
-// router/src/landing.js), copied from config.json by catalogEntryFromConfig.
+// { slug, title, host, authors?, subject?, description?, chapters? } —
+// simpler than one key per book, and small enough (a few dozen books at
+// most) that the router can read it in one KV get per request. host is the
+// book-<slug> Pages project's real *.pages.dev host (see withPagesHost),
+// which the router proxies to. Everything past that is catalog detail for
+// the availabooks.com landing page (see router/src/landing.js), copied from
+// config.json by catalogEntryFromConfig.
 const INDEX_KEY = "index";
+
+/**
+ * Returns book with host set to its book-<slug> Pages project's real host
+ * in our account, read from Cloudflare rather than guessed: when
+ * book-<slug>.pages.dev already belongs to another account, our project
+ * gets a suffixed host, and the guessed one would have the router serve
+ * that stranger's site on availabooks.com.
+ * @param {{ slug: string }} book
+ * @param {Map<string, string>} hosts - A listPagesProjectHosts result.
+ */
+function withPagesHost(book, hosts) {
+  const host = hosts.get(`book-${book.slug}`);
+  if (!host) {
+    throw new Error(`No Cloudflare Pages project 'book-${book.slug}' in this account — publish the book before authorizing it.`);
+  }
+  return { ...book, host };
+}
 
 /**
  * Reads the current allowlist from Cloudflare KV.
@@ -37,7 +56,7 @@ async function listAuthorizedBooks(log) {
 
 /**
  * Adds (or replaces) a book in the allowlist, making availabooks.com/<slug>/
- * route to book-<slug>.pages.dev and listing it in the landing page's
+ * route to its book-<slug> Pages project and listing it in the landing page's
  * catalog.
  * @param {{ slug: string, title: string }} book - A catalogEntryFromConfig
  *   result, or a bare { slug, title } typed in by hand.
@@ -47,9 +66,10 @@ async function authorizeBook(book, log) {
   if (!SLUG_PATTERN.test(book.slug)) {
     throw new Error(`Invalid book slug '${book.slug}' — use only lowercase letters, digits, and hyphens.`);
   }
+  const entry = withPagesHost(book, await listPagesProjectHosts(log, ACCOUNT_ID));
   const books = await listAuthorizedBooks(log);
   const next = books.filter((existing) => existing.slug !== book.slug);
-  next.push(book);
+  next.push(entry);
   next.sort((a, b) => a.slug.localeCompare(b.slug));
   await kvPutJson(KV_NAMESPACE_ID, INDEX_KEY, next, log, ACCOUNT_ID);
   return next;
@@ -101,23 +121,24 @@ function catalogEntryFromConfig(config) {
  * Re-copies catalog details (title, authors, subject, description, chapter
  * count) from books/*\/config.json onto every already-authorized book, so
  * landing-page edits made in config.json go live without revoking and
- * re-authorizing. Authorized slugs with no matching book folder are left
- * as-is.
+ * re-authorizing, and re-reads every book's Pages host (see withPagesHost).
+ * Authorized slugs with no matching book folder keep their other details.
  * @param {string} repoRoot - Absolute path to the monorepo root.
  * @param {(text: string) => void} log - Output sink for progress lines.
  * @returns {Promise<string[]>} Slugs that were refreshed.
  */
 async function refreshCatalogDetails(repoRoot, log) {
   const candidates = new Map(discoverBookCandidates(repoRoot).map((candidate) => [candidate.slug, candidate]));
+  const hosts = await listPagesProjectHosts(log, ACCOUNT_ID);
   const books = await listAuthorizedBooks(log);
   const refreshed = [];
   const next = books.map((book) => {
     const candidate = candidates.get(book.slug);
     if (!candidate) {
-      return book;
+      return withPagesHost(book, hosts);
     }
     refreshed.push(book.slug);
-    return candidate;
+    return withPagesHost(candidate, hosts);
   });
   await kvPutJson(KV_NAMESPACE_ID, INDEX_KEY, next, log, ACCOUNT_ID);
   return refreshed;
