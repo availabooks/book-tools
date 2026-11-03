@@ -400,7 +400,7 @@ async function requestEpicGrant(slug, log) {
  * "updated", or "unlisted" (the book isn't listed yet and only a superuser
  * can add it).
  * @param {string} slug
- * @param {{ title: string, authors?: string[], subject?: string, description?: string, chapters?: number }} entry
+ * @param {{ title: string, authors?: string[], subject?: string, description?: string, chapters?: number, host?: string }} entry
  * @param {(text: string) => void} [log]
  * @returns {Promise<{ slug: string, status: "added" | "updated" | "unlisted" }>}
  */

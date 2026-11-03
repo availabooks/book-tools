@@ -3,6 +3,19 @@ const { spawn } = require("child_process");
 let wranglerChecked = false;
 
 /**
+ * Working directory for wrangler. The extension host's cwd is often "/",
+ * and wrangler then tries to create /.wrangler/tmp. Callers pass the
+ * directory being deployed (the built site, or tools/system-files).
+ * @param {string} cwd - Absolute path to that directory.
+ */
+function resolveWranglerCwd(cwd) {
+  if (!cwd) {
+    throw new Error("wrangler needs the directory being deployed as its working directory.");
+  }
+  return cwd;
+}
+
+/**
  * Error from a non-zero wrangler exit, carrying its captured output so
  * callers can pattern-match on it (e.g. "project already exists").
  */
@@ -49,10 +62,19 @@ const WRANGLER_TIMEOUT_MS = 5 * 60 * 1000;
  * @param {(text: string) => void} [log] - Output sink for live progress lines.
  * @param {object} [env] - Extra environment variables for the child (e.g.
  *   CLOUDFLARE_ACCOUNT_ID), merged over process.env.
+ * @param {string} [cwd] - Working directory for the child (see resolveWranglerCwd).
  */
-function runWranglerProcess(args, log, env) {
+function runWranglerProcess(args, log, env, cwd) {
   return new Promise((resolve, reject) => {
-    const command = ["wrangler", ...args].map(quoteForCmd).join(" ");
+    const workingDirectory = resolveWranglerCwd(cwd);
+    if (log) {
+      log(`Wrangler working directory: ${workingDirectory}`);
+    }
+    // The extension host's process.cwd() is "/", and a child started with
+    // shell:true can keep that even when spawn's cwd option is set. cd in
+    // the command so wrangler creates <dir>/.wrangler/tmp, not /.wrangler/tmp.
+    const cd = process.platform === "win32" ? "cd /d" : "cd";
+    const command = `${cd} ${quoteForCmd(workingDirectory)} && ${["wrangler", ...args].map(quoteForCmd).join(" ")}`;
     const child = spawn(command, {
       windowsHide: true,
       shell: true,
@@ -63,6 +85,7 @@ function runWranglerProcess(args, log, env) {
       // CI=1 pushes wrangler (and the is-ci check it uses) into
       // non-interactive mode, so it errors out instead of prompting.
       env: { CI: "1", ...process.env, ...env },
+      cwd: workingDirectory,
     });
     const stdoutChunks = [];
     const stderrChunks = [];
@@ -122,11 +145,11 @@ function runWranglerProcess(args, log, env) {
  * Confirms wrangler is on PATH, throwing a friendly error once if it is not.
  * Cached after the first successful check.
  */
-async function resolveWrangler() {
+async function resolveWrangler(cwd) {
   if (wranglerChecked) {
     return;
   }
-  await runWranglerProcess(["--version"]);
+  await runWranglerProcess(["--version"], undefined, undefined, cwd);
   wranglerChecked = true;
 }
 
@@ -141,15 +164,17 @@ async function resolveWrangler() {
  * @param {string} [accountId] - Cloudflare account id, when the logged-in
  *   token has access to more than one account (see CLOUDFLARE_ACCOUNT_ID) —
  *   without it, an ambiguous account would otherwise prompt interactively.
+ * @param {string} cwd - Absolute path to the directory being deployed.
  */
-async function ensurePagesProject(projectName, log, accountId) {
-  await resolveWrangler();
+async function ensurePagesProject(projectName, log, accountId, cwd) {
+  await resolveWrangler(cwd);
   const env = accountId ? { CLOUDFLARE_ACCOUNT_ID: accountId } : undefined;
   try {
     await runWranglerProcess(
       ["pages", "project", "create", projectName, "--production-branch", "main"],
       log,
       env,
+      cwd,
     );
     log(`Created Cloudflare Pages project '${projectName}'.`);
   } catch (error) {
@@ -173,13 +198,13 @@ async function ensurePagesProject(projectName, log, accountId) {
  * @param {string} [branch] - Optional --branch value, for a non-production deploy.
  */
 async function deployToPages(outDir, projectName, log, accountId, branch) {
-  await resolveWrangler();
+  await resolveWrangler(outDir);
   const env = accountId ? { CLOUDFLARE_ACCOUNT_ID: accountId } : undefined;
   const args = ["pages", "deploy", outDir, "--project-name", projectName];
   if (branch) {
     args.push(`--branch=${branch}`);
   }
-  const stdout = await runWranglerProcess(args, log, env);
+  const stdout = await runWranglerProcess(args, log, env, outDir);
   const match = stdout.match(/https:\/\/[a-z0-9.-]*\.pages\.dev\S*/i);
   if (!match) {
     throw new Error("wrangler pages deploy succeeded but no *.pages.dev URL was found in its output.");
@@ -196,13 +221,18 @@ async function deployToPages(outDir, projectName, log, accountId, branch) {
  * @param {string} [accountId] - Cloudflare account id, see ensurePagesProject.
  */
 async function kvGetJson(namespaceId, key, log, accountId) {
-  await resolveWrangler();
+  await resolveWrangler(__dirname);
   const env = accountId ? { CLOUDFLARE_ACCOUNT_ID: accountId } : undefined;
   try {
     // --remote: wrangler's kv commands default to a local simulated store
     // (the same one `wrangler dev` reads/writes) rather than the real
     // namespace the deployed router Worker reads from.
-    const stdout = await runWranglerProcess(["kv", "key", "get", "--remote", "--namespace-id", namespaceId, key], log, env);
+    const stdout = await runWranglerProcess(
+      ["kv", "key", "get", "--remote", "--namespace-id", namespaceId, key],
+      log,
+      env,
+      __dirname,
+    );
     return JSON.parse(stdout);
   } catch (error) {
     if (error instanceof WranglerError && /not found/i.test(`${error.stdout}\n${error.stderr}`)) {
@@ -221,10 +251,15 @@ async function kvGetJson(namespaceId, key, log, accountId) {
  * @param {string} [accountId] - Cloudflare account id, see ensurePagesProject.
  */
 async function kvPutJson(namespaceId, key, value, log, accountId) {
-  await resolveWrangler();
+  await resolveWrangler(__dirname);
   const env = accountId ? { CLOUDFLARE_ACCOUNT_ID: accountId } : undefined;
   // --remote: see kvGetJson.
-  await runWranglerProcess(["kv", "key", "put", "--remote", "--namespace-id", namespaceId, key, JSON.stringify(value)], log, env);
+  await runWranglerProcess(
+    ["kv", "key", "put", "--remote", "--namespace-id", namespaceId, key, JSON.stringify(value)],
+    log,
+    env,
+    __dirname,
+  );
 }
 
 module.exports = {

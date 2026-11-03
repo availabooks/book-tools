@@ -22,7 +22,7 @@ async function deploySystemFiles(repoRoot, log) {
   const outDir = path.join(repoRoot, "tools", "system-files");
 
   log(`\nEnsuring Cloudflare Pages project '${PROJECT_NAME}'...`);
-  await ensurePagesProject(PROJECT_NAME, log, ACCOUNT_ID);
+  await ensurePagesProject(PROJECT_NAME, log, ACCOUNT_ID, outDir);
 
   log("\nDeploying (wrangler only uploads files that changed)...");
   const url = await deployToPages(outDir, PROJECT_NAME, log, ACCOUNT_ID);

@@ -3,6 +3,20 @@ const { spawn } = require("child_process");
 let wranglerChecked = false;
 
 /**
+ * Working directory for wrangler. The extension host's cwd is often "/",
+ * and wrangler then tries to create /.wrangler/tmp. Callers pass the book's
+ * local build directory (local/manuscript/<book> or local/draft/.../<book>),
+ * which is where the site being published already lives.
+ * @param {string} cwd - Absolute path to that local build directory.
+ */
+function resolveWranglerCwd(cwd) {
+  if (!cwd) {
+    throw new Error("wrangler needs the book's local build directory as its working directory.");
+  }
+  return cwd;
+}
+
+/**
  * Error from a non-zero wrangler exit, carrying its captured output so
  * callers can pattern-match on it (e.g. "project already exists").
  */
@@ -43,11 +57,25 @@ function quoteForCmd(arg) {
  * @param {(text: string) => void} [log] - Output sink for live progress lines.
  * @param {object} [env] - Extra environment variables for the child (e.g.
  *   CLOUDFLARE_ACCOUNT_ID), merged over process.env.
+ * @param {string} [cwd] - Working directory for the child (see resolveWranglerCwd).
  */
-function runWranglerProcess(args, log, env) {
+function runWranglerProcess(args, log, env, cwd) {
   return new Promise((resolve, reject) => {
-    const command = ["wrangler", ...args].map(quoteForCmd).join(" ");
-    const child = spawn(command, { windowsHide: true, shell: true, env: { ...process.env, ...env } });
+    const workingDirectory = resolveWranglerCwd(cwd);
+    if (log) {
+      log(`Wrangler working directory: ${workingDirectory}`);
+    }
+    // The extension host's process.cwd() is "/", and a child started with
+    // shell:true can keep that even when spawn's cwd option is set. cd in
+    // the command so wrangler creates <book>/.wrangler/tmp, not /.wrangler/tmp.
+    const cd = process.platform === "win32" ? "cd /d" : "cd";
+    const command = `${cd} ${quoteForCmd(workingDirectory)} && ${["wrangler", ...args].map(quoteForCmd).join(" ")}`;
+    const child = spawn(command, {
+      windowsHide: true,
+      shell: true,
+      env: { ...process.env, ...env },
+      cwd: workingDirectory,
+    });
     const stdoutChunks = [];
     const stderrChunks = [];
 
@@ -102,12 +130,12 @@ function runWranglerProcess(args, log, env) {
  * Confirms wrangler is on PATH, throwing a friendly error once if it is not.
  * Cached after the first successful check.
  */
-async function resolveWrangler() {
+async function resolveWrangler(cwd) {
   if (wranglerChecked) {
     return;
   }
   try {
-    await runWranglerProcess(["--version"]);
+    await runWranglerProcess(["--version"], undefined, undefined, cwd);
   } catch (error) {
     // No log sink during the probe, so fold wrangler's own output into the
     // error — otherwise the author sees only "exited with code N".
@@ -136,9 +164,10 @@ async function resolveWrangler() {
  * @param {string} [apiToken] - Short-lived Cloudflare API token (see
  *   authClient.js's requestPublishToken) to use instead of the developer's
  *   own cached `wrangler login` session.
+ * @param {string} cwd - Absolute path to the book's local build directory.
  */
-async function ensurePagesProject(projectName, log, accountId, apiToken) {
-  await resolveWrangler();
+async function ensurePagesProject(projectName, log, accountId, apiToken, cwd) {
+  await resolveWrangler(cwd);
   const env = {
     ...(accountId ? { CLOUDFLARE_ACCOUNT_ID: accountId } : {}),
     ...(apiToken ? { CLOUDFLARE_API_TOKEN: apiToken } : {}),
@@ -148,6 +177,7 @@ async function ensurePagesProject(projectName, log, accountId, apiToken) {
       ["pages", "project", "create", projectName, "--production-branch", "main"],
       log,
       env,
+      cwd,
     );
     log(`Created Cloudflare Pages project '${projectName}'.`);
   } catch (error) {
@@ -177,7 +207,7 @@ async function ensurePagesProject(projectName, log, accountId, apiToken) {
  *   when wrangler prints one, otherwise the per-deploy *.pages.dev URL.
  */
 async function deployToPages(outDir, projectName, log, accountId, apiToken, branch = "main") {
-  await resolveWrangler();
+  await resolveWrangler(outDir);
   const env = {
     ...(accountId ? { CLOUDFLARE_ACCOUNT_ID: accountId } : {}),
     ...(apiToken ? { CLOUDFLARE_API_TOKEN: apiToken } : {}),
@@ -186,6 +216,7 @@ async function deployToPages(outDir, projectName, log, accountId, apiToken, bran
     ["pages", "deploy", outDir, "--project-name", projectName, `--branch=${branch}`],
     log,
     env,
+    outDir,
   );
   // Cloudflare lowercases and shortens long branch names in the alias, so
   // take the alias from wrangler's output rather than computing it.
