@@ -13,10 +13,9 @@ const { publishInterviews } = require("./epicInterviews");
 // pass through wrangler.js's shell:true invocation.
 const PROJECT_NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
-// Reader-facing origin that router/src/worker.js proxies
-// availabooks.com/<slug>/... from — the book's public URL, as opposed to the
-// book-<slug>.pages.dev origin it proxies to or the per-deploy *.pages.dev
-// URL wrangler prints (see deployToPages).
+// Reader-facing origin. The router proxies availabooks.com/<slug>/ to the
+// Pages hostname stored on the allowlist entry (see updatePublicListing),
+// which is <pagesProjectName>.pages.dev — not necessarily book-<slug>.
 const PUBLIC_SITE_ORIGIN = "https://availabooks.com";
 
 /**
@@ -93,14 +92,6 @@ async function updatePublicListing(slug, projectName, config, log) {
   const listedUrl = `${PUBLIC_SITE_ORIGIN}/${slug}/`;
   const pagesUrl = `https://${projectName}.pages.dev/`;
 
-  // The router always proxies availabooks.com/<slug>/ to book-<slug> — a
-  // book deployed under any other project name can't be served there.
-  if (projectName !== `book-${slug}`) {
-    log(
-      `\nNot listing on availabooks.com: the router serves /${slug}/ from 'book-${slug}', but this book deploys to '${projectName}'. Set config.json's pagesProjectName to 'book-${slug}' (or remove it) to publish at ${listedUrl}.`,
-    );
-    return pagesUrl;
-  }
   if (!config.title) {
     log("\nNot listing on availabooks.com: config.json has no 'title'.");
     return pagesUrl;
@@ -108,7 +99,11 @@ async function updatePublicListing(slug, projectName, config, log) {
 
   log("");
   try {
-    const { status } = await authClient.updateBookCatalog(slug, catalogEntryFor(config), log);
+    const entry = catalogEntryFor(config);
+    // The router 404s a listed book that has no host. This is the Pages
+    // project the deploy just wrote, so a later catalog refresh can't drop it.
+    entry.host = `${projectName}.pages.dev`;
+    const { status } = await authClient.updateBookCatalog(slug, entry, log);
     if (status === "unlisted") {
       log(
         `'${slug}' isn't approved for availabooks.com yet, and only a superuser can add it — ask one to publish it once (or approve it with the developer tools' "Manage Book Access"). Until then it's only at ${pagesUrl}`,
@@ -176,7 +171,7 @@ async function deployPreview(bookDir, config, log) {
     const { token } = await authClient.requestPublishToken(slug, log);
 
     log(`\nEnsuring Cloudflare Pages project '${projectName}'...`);
-    await ensurePagesProject(projectName, log, accountId, token);
+    await ensurePagesProject(projectName, log, accountId, token, outDir);
 
     log("\nPublishing to production...");
     const deployUrl = await deployToPages(outDir, projectName, log, accountId, token);
@@ -271,7 +266,7 @@ async function stagePreview(bookDir, config, outDir, branch, log) {
   const { token } = await authClient.requestPublishToken(slug, log);
 
   log(`\nEnsuring Cloudflare Pages project '${projectName}'...`);
-  await ensurePagesProject(projectName, log, accountId, token);
+  await ensurePagesProject(projectName, log, accountId, token, outDir);
 
   log(`\nStaging '${branch}' online...`);
   const stagedUrl = await deployToPages(outDir, projectName, log, accountId, token, branch);

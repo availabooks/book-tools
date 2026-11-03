@@ -48,8 +48,13 @@ async function authorizeBook(book, log) {
     throw new Error(`Invalid book slug '${book.slug}' — use only lowercase letters, digits, and hyphens.`);
   }
   const books = await listAuthorizedBooks(log);
-  const next = books.filter((existing) => existing.slug !== book.slug);
-  next.push(book);
+  const existing = books.find((entry) => entry.slug === book.slug);
+  const stored = { ...book };
+  if (!stored.host) {
+    stored.host = existing?.host || `book-${book.slug}.pages.dev`;
+  }
+  const next = books.filter((entry) => entry.slug !== book.slug);
+  next.push(stored);
   next.sort((a, b) => a.slug.localeCompare(b.slug));
   await kvPutJson(KV_NAMESPACE_ID, INDEX_KEY, next, log, ACCOUNT_ID);
   return next;
@@ -94,6 +99,10 @@ function catalogEntryFromConfig(config) {
   if (chapterCounts.length) {
     entry.chapters = Math.max(...chapterCounts);
   }
+  const projectName = config.pagesProjectName || `book-${config.appSlug}`;
+  if (SLUG_PATTERN.test(projectName)) {
+    entry.host = `${projectName}.pages.dev`;
+  }
   return entry;
 }
 
@@ -117,7 +126,7 @@ async function refreshCatalogDetails(repoRoot, log) {
       return book;
     }
     refreshed.push(book.slug);
-    return candidate;
+    return candidate.host ? candidate : { ...candidate, ...(book.host ? { host: book.host } : {}) };
   });
   await kvPutJson(KV_NAMESPACE_ID, INDEX_KEY, next, log, ACCOUNT_ID);
   return refreshed;
