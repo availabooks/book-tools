@@ -120,6 +120,9 @@ MuseSimulator.prototype.nextControl = function () {
         return root.querySelector(`[data-action="idea"][data-id="${cssAttr(exp.id)}"][data-want="${cssAttr(exp.want)}"]`)
     }
     if (exp.kind === "drawer") return root.querySelector(`[data-action="open-drawer"]`)
+    if (exp.kind === "nav") return root.querySelector(`[data-action="drawer-nav"][data-id="${cssAttr(exp.id)}"]`)
+    if (exp.kind === "setrow") return root.querySelector(`[data-action="setrow"][data-id="${cssAttr(exp.id)}"]`)
+    if (exp.kind === "toggle") return root.querySelector(`[data-action="toggle"][data-id="${cssAttr(exp.id)}"]`)
     return null
 }
 
@@ -181,6 +184,8 @@ MuseSimulator.prototype.capture = function () {
         stubTitle: s.stubTitle || "",
         exploreChat: s.exploreChat || "main",
         agentName: s.agentName ?? null,
+        improveModels: s.improveModels !== false,
+        dataNote: s.dataNote || "",
         world: s.world || {},
         chatStore: s.chatStore ?? null,
         doneSeen: !!s.doneSeen,
@@ -225,6 +230,8 @@ MuseSimulator.prototype.applyCapture = function (state) {
         exploreChat: data.exploreChat,
         chatStore: data.chatStore,
         agentName: data.agentName,
+        improveModels: data.improveModels !== false,
+        dataNote: data.dataNote || "",
         world: data.world,
         doneSeen: data.doneSeen,
     }

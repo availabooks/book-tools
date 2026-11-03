@@ -96,7 +96,7 @@ export function createAdapter() {
                 },
                 /**
                  * Hands Muse the script for this lesson. A catalog id loads that scenario.
-                 * A list of beats (`user`, `tab`, `button`, `allow`, `deny`, `idea`) replaces
+                 * A list of beats (`user`, `tab`, `button`, `allow`, `deny`, `idea`, `drawer`, `nav`, `row`, `toggle`) replaces
                  * what Muse says, so two lessons can behave differently on the same phone.
                  * @param {string | object | Array<object> | null} args
                  * @param {{ turbo: boolean }} ctx
@@ -137,11 +137,18 @@ export function createAdapter() {
                         await actions.type({ text }, ctx)
                         return
                     }
-                    if (state && state.drawer && kind !== "drawer") {
-                        state.drawer = false
+                    if (kind === "nav" && state && !state.drawer) {
+                        state.drawer = true
                         element._render()
                     }
-                    await drive(element, ctx, element.nextControl())
+                    let node = element.nextControl()
+                    const inDrawer = Boolean(node && node.closest && node.closest(".drawer"))
+                    if (state && state.drawer && kind !== "drawer" && !inDrawer) {
+                        state.drawer = false
+                        element._render()
+                        node = element.nextControl()
+                    }
+                    await drive(element, ctx, node)
                 },
                 /**
                  * Types into the chat composer and presses Send.

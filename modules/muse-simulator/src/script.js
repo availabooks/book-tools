@@ -54,6 +54,16 @@ export function normalizeBeat(raw) {
     } else if (raw.drawer) {
         beat.expect = { kind: "drawer" }
         beat.target = "menu"
+    } else if (raw.nav) {
+        beat.expect = { kind: "nav", id: String(raw.nav) }
+        beat.target = String(raw.nav)
+    } else if (raw.row) {
+        beat.expect = { kind: "setrow", id: String(raw.row) }
+        beat.target = String(raw.row)
+    } else if (raw.toggle) {
+        const spec = typeof raw.toggle === "object" ? raw.toggle : { id: raw.toggle }
+        beat.expect = { kind: "toggle", id: String(spec.id || ""), want: String(spec.want || "off") }
+        beat.target = String(spec.id || "toggle")
     }
     if (raw.goto) beat.goto = raw.goto
     if (raw.onWrong) beat.onWrong = museLines(raw.onWrong)

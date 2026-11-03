@@ -439,6 +439,51 @@ const MUSE_SIM_SETUPS = {
   ]
 },
 
+"ch1-data-controls": {
+  title: "Data controls",
+  chapter: "Chapter 1: Getting Started with Muse",
+  tagline: "Turn off the switch that shares your chats for model improvement.",
+  checklist: [
+    "Open the menu",
+    "Open Settings",
+    "Open Data controls",
+    "Turn off Help improve our AI models"
+  ],
+  world: {
+    feed: [],
+    ideas: [],
+    goals: [],
+    library: []
+  },
+  intro: [
+    { from: "agent", text: "Before you tell me anything personal, check Data controls. One switch decides whether your chats are used to improve AI at Meta." }
+  ],
+  steps: [
+    {
+      expect: { kind: "drawer" }, target: "menu", check: 0,
+      say: []
+    },
+    {
+      expect: { kind: "nav", id: "settings" }, target: "settings", check: 1,
+      say: []
+    },
+    {
+      expect: { kind: "setrow", id: "data" }, target: "data", check: 2,
+      say: []
+    },
+    {
+      expect: { kind: "toggle", id: "improve-models", want: "off" }, target: "improve-models", check: 3,
+      log: "Turned off Help improve our AI models",
+      say: [
+        { from: "agent", text: "Off. Your interactions on this phone will not be used to develop and improve AI at Meta. You can turn the same switch back on later. Leave Reset alone. In the real app it deletes your Muse data." }
+      ]
+    }
+  ],
+  outro: [
+    { from: "agent", text: "That is the setting to check on your own phone: Data controls, then Help improve our AI models, off." }
+  ]
+},
+
 "ch1-set-your-goal": {
   title: "Set Your Goal",
   chapter: "Chapter 1: Getting Started with Muse",
@@ -755,6 +800,7 @@ const MUSE_SIM_SETUPS = {
 const MUSE_SIM_INDEX = [
   { id: "ch1-first-run", ready: true },
   { id: "ch1-first-five-minutes", ready: true },
+  { id: "ch1-data-controls", ready: true },
   { id: "ch1-set-your-goal", ready: true },
   { id: "ch1-ideas-and-feed", ready: true },
   { id: "ch2-connect-email", ready: true },
@@ -965,6 +1011,28 @@ nav.tabbar button.on { color: var(--accent); }
 .setrow { display: flex; align-items: center; gap: 11px; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 8px; cursor: pointer; color: var(--ink); font-size: 14.5px; min-height: 48px; }
 .setrow .ic { font-size: 18px; width: 26px; text-align: center; }
 .setrow .chev { margin-left: auto; color: var(--muted); }
+.subhead { display: flex; align-items: center; gap: 8px; margin: 2px 0 4px; }
+.subhead .back { width: 36px; height: 36px; border-radius: 50%; border: none; background: var(--surface); color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer; flex: 0 0 auto; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.subhead h2 { flex: 1; text-align: center; font-size: 17px; font-weight: 700; margin: 0; padding-right: 36px; }
+.dcard { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 14px; }
+.dcard.group { padding: 0; overflow: hidden; }
+.prow { display: flex; gap: 12px; align-items: flex-start; }
+.prow .pic { width: 28px; height: 28px; flex: 0 0 auto; color: var(--ink); }
+.prow .pic svg { width: 26px; height: 26px; }
+.privacy-title { font-weight: 700; font-size: 15.5px; line-height: 1.3; }
+.privacy-body { margin: 4px 0 0; font-size: 13.5px; color: var(--muted); line-height: 1.45; }
+.textlink { border: none; background: none; color: var(--accent); font: inherit; font-weight: 600; padding: 0; cursor: pointer; }
+.togglerow { display: flex; align-items: center; gap: 12px; width: 100%; background: none; border: none; color: var(--ink); font-size: 16px; font-weight: 600; text-align: left; cursor: pointer; padding: 2px 0; }
+.switch { width: 51px; height: 31px; border-radius: 999px; background: #e3e3e8; position: relative; flex: 0 0 auto; }
+.switch.on { background: #34c759; }
+.switch i { position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.28); }
+.switch.on i { left: 22px; }
+.sim.dark .switch { background: #3a3a44; }
+.fine { margin: 0 8px; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.grouprow { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: none; border: none; border-bottom: 1px solid var(--line); color: var(--ink); font-size: 16px; padding: 15px 14px; cursor: pointer; min-height: 52px; }
+.grouprow:last-child { border-bottom: none; }
+.grouprow .end { margin-left: auto; color: var(--muted); }
+.resetrow { display: block; width: 100%; text-align: left; background: none; border: none; color: #e5484d; font-size: 16.5px; font-weight: 600; padding: 2px 0; cursor: pointer; }
 .stubbox { text-align: center; padding: 34px 18px; }
 .stubbox .big { font-size: 40px; margin-bottom: 10px; }
 .stubbox h4 { font-size: 17px; margin-bottom: 8px; }
@@ -1029,6 +1097,12 @@ const MUSE_SIM_INSTRUCT = {
     "Tap See the numbers on the card.",
     "Accept the muffin happy hour idea."
   ],
+  "ch1-data-controls": [
+    "Open the menu with the button at the top left.",
+    "Tap the gear at the bottom of the menu. That is Settings.",
+    "Tap Data controls.",
+    "Turn off Help improve our AI models."
+  ],
   "ch1-first-five-minutes": [
     "Say hello: tap the chip in the chat composer.",
     "Tap the Feed tab at the bottom of the app.",
@@ -1073,6 +1147,29 @@ const MUSE_SIM_INSTRUCT = {
     "Read this card just as carefully. Something is off.",
     "Tap Keep looking."
   ]
+};
+
+const MUSE_SIM_DATA_NOTES = {
+  learn: {
+    title: "Your privacy",
+    body: "In the real app, Learn more opens Meta's explanation of how Muse handles your information. On this practice phone, the switch on this screen is the control that matters."
+  },
+  archived: {
+    title: "Archived side chats",
+    body: "Archived side chats are conversations you set aside. This practice phone has none."
+  },
+  import: {
+    title: "Import memory to Muse",
+    body: "Import memory brings notes in from somewhere else. Nothing is imported on this practice phone."
+  },
+  download: {
+    title: "Download your agent data",
+    body: "In the real app, this downloads a copy of your agent data. This practice phone has nothing to download."
+  },
+  reset: {
+    title: "Reset",
+    body: "In the real app, Reset permanently deletes your Muse data, including chat history, files, and active tasks. This practice phone does not delete anything."
+  }
 };
 
 /* ---------------- The component ---------------- */
@@ -1354,6 +1451,7 @@ class MuseSimulator extends HTMLElement {
       activity: [], resolved: {}, ideaState: {}, guide: null,
       sheet: null, shortened: false, typing: false, done: false, busy: false, nudge: null, goalsOpen: false,
       drawer: false, stubTitle: "", listening: false, exploreChat: "main", chatStore: null, agentName: null,
+      improveModels: true, dataNote: "",
       world: sc ? JSON.parse(JSON.stringify(sc.world || {})) : {}
     };
     if (!this._s.world.feed) this._s.world.feed = [];
@@ -1454,6 +1552,9 @@ class MuseSimulator extends HTMLElement {
       case "decision": return expect.card === act.card && expect.want === act.want;
       case "idea": return expect.id === act.id && expect.want === act.want;
       case "drawer": return true;
+      case "nav": return expect.id === act.id;
+      case "setrow": return expect.id === act.id;
+      case "toggle": return expect.id === act.id && expect.want === act.want;
     }
     return false;
   }
@@ -1529,7 +1630,7 @@ class MuseSimulator extends HTMLElement {
     const s = this._s;
     if (action === "reset") { this.reset(); return; }
     if (action === "dismiss-done") { s.doneSeen = true; s.view = "chat"; this._render(); return; }
-    if (action === "close-sheet") { s.sheet = null; this._render(); return; }
+    if (action === "close-sheet") { s.sheet = null; s.dataNote = ""; this._render(); return; }
     if (action === "toggle-goals") { s.goalsOpen = !s.goalsOpen; this._render(); return; }
     if (action === "open-drawer") {
       s.drawer = true;
@@ -1554,18 +1655,54 @@ class MuseSimulator extends HTMLElement {
     if (action === "drawer-chat") { if (this._explore) this._switchChat(t.getAttribute("data-id")); return; }
     if (action === "drawer-nav") {
       if (!this._explore) return;
-      s.view = t.getAttribute("data-id"); s.drawer = false; s.sheet = null; this._render(); return;
+      const id = t.getAttribute("data-id");
+      s.view = id; s.drawer = false; s.sheet = null; this._render();
+      this._try({ kind: "nav", id });
+      return;
     }
     if (action === "drawer-status") { if (!this._explore) return; s.drawer = false; s.sheet = "activity"; this._render(); return; }
     if (action === "setrow") {
       const id = t.getAttribute("data-id");
-      if (id === "connectors") { s.view = "connectors"; this._render(); return; }
       if (id === "appearance") {
         const cur = (this.getAttribute("theme") || "auto").toLowerCase();
         this.setAttribute("theme", cur === "dark" ? "light" : "dark");
+        this._try({ kind: "setrow", id });
         return;
       }
-      s.stubTitle = t.getAttribute("data-title") || "This screen"; s.view = "stub"; this._render(); return;
+      if (id === "connectors") s.view = "connectors";
+      else if (id === "data") s.view = "data";
+      else { s.stubTitle = t.getAttribute("data-title") || "This screen"; s.view = "stub"; }
+      s.sheet = null;
+      this._render();
+      this._try({ kind: "setrow", id });
+      return;
+    }
+    if (action === "screen-back") {
+      s.view = t.getAttribute("data-id") || "settings";
+      s.sheet = null;
+      this._render();
+      return;
+    }
+    if (action === "data-note") {
+      s.dataNote = t.getAttribute("data-id") || "";
+      s.sheet = "data-note";
+      this._render();
+      return;
+    }
+    if (action === "toggle") {
+      const id = t.getAttribute("data-id");
+      const step = this._cur();
+      const exp = step && step.expect;
+      if (exp && exp.kind === "toggle" && exp.id === id) {
+        const want = exp.want || "off";
+        if (id === "improve-models") s.improveModels = want === "on";
+        this._render();
+        this._try({ kind: "toggle", id, want });
+        return;
+      }
+      if (id === "improve-models") s.improveModels = !s.improveModels;
+      this._render();
+      return;
     }
     if (action === "stub-back") { s.view = "chat"; this._render(); return; }
     if (action === "tab") {
@@ -1675,7 +1812,7 @@ class MuseSimulator extends HTMLElement {
       <div class="d-label">Side chats ${archiveSvg}</div>
       ${side.map(c => `<button class="d-chat ${s.exploreChat === c.id && s.view === "chat" ? "on" : ""}" data-action="drawer-chat" data-id="${c.id}"><span class="t">${esc(c.title)}</span>${c.id === "inbox" ? '<span class="d-dot"></span>' : ""}</button>`).join("")}
       <div class="d-bottom">
-        <button class="d-circ" data-action="drawer-nav" data-id="settings" title="Settings">\u2699\uFE0F</button>
+        <button class="d-circ" data-action="drawer-nav" data-id="settings" data-target="settings" title="Settings">\u2699\uFE0F</button>
         <button class="d-searchpill" data-action="drawer-search">${searchSvg}<span>Search</span></button>
         <button class="d-circ" data-action="drawer-new" title="New chat">${composeSvg}</button>
       </div>
@@ -1831,6 +1968,34 @@ class MuseSimulator extends HTMLElement {
     }
   }
 
+  /**
+   * The Data controls screen, including the switch that shares chats for model improvement.
+   */
+  _dataHtml() {
+    const s = this._s;
+    const on = !!s.improveModels;
+    const name = s.agentName || "Muse";
+    const shield = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.2-2.8 7.4-7 9-4.2-1.6-7-4.8-7-9V6z"/><circle cx="12" cy="10" r="1.6"/><path d="M12 12.2V15"/></svg>';
+    const row = (id, label, end) =>
+      `<button class="grouprow" data-action="data-note" data-id="${id}"><span>${label}</span><span class="end">${end}</span></button>`;
+    return `<div class="subhead"><button class="back" data-action="screen-back" data-id="settings" title="Back">\u2039</button><h2>Data controls</h2></div>
+      <div class="dcard"><div class="prow"><span class="pic">${shield}</span><div>
+        <div class="privacy-title">Your privacy is important to us</div>
+        <p class="privacy-body">Learn about the steps we take to keep your information private and secure. <button class="textlink" data-action="data-note" data-id="learn">Learn more</button></p>
+      </div></div></div>
+      <div class="dcard"><button class="togglerow" data-action="toggle" data-id="improve-models" data-target="improve-models" role="switch" aria-checked="${on ? "true" : "false"}">
+        <span>Help improve our AI models</span><span class="switch${on ? " on" : ""}" aria-hidden="true"><i></i></span>
+      </button></div>
+      <p class="fine">Allow us to use your interactions with Muse to develop and improve AI at Meta.</p>
+      <div class="dcard group">
+        ${row("archived", "Archived side chats", "\u203A")}
+        ${row("import", "Import memory to Muse", "\u203A")}
+        ${row("download", "Download your agent data", "\u2913")}
+      </div>
+      <div class="dcard"><button class="resetrow" data-action="data-note" data-id="reset">Reset ${esc(name)}</button></div>
+      <p class="fine">Permanently deletes your Muse data, including chat history, files and active tasks.</p>`;
+  }
+
   _emptyHtml(icon, title, body) {
     return `<div class="emptystate"><span class="es-ic">${icon}</span><span class="es-kick">Intentionally blank</span><h4>${esc(title)}</h4><p>${esc(body)}</p></div>`;
   }
@@ -1885,8 +2050,9 @@ class MuseSimulator extends HTMLElement {
         ["data", "\uD83D\uDCC2", "Data controls", "Data controls"]
       ];
       return `<div class="screenhead">Settings</div>` + rows.map(r =>
-        `<button class="setrow" data-action="setrow" data-id="${r[0]}" data-title="${esc(r[3])}"><span class="ic">${r[1]}</span>${esc(r[2])}<span class="chev">\u203A</span></button>`).join("");
+        `<button class="setrow" data-action="setrow" data-id="${r[0]}" data-target="${r[0]}" data-title="${esc(r[3])}"><span class="ic">${r[1]}</span>${esc(r[2])}<span class="chev">\u203A</span></button>`).join("");
     }
+    if (v === "data") return this._dataHtml();
     if (v === "stub") {
       return `<div class="screenhead">${esc(s.stubTitle || "Screen")}</div><div class="stubbox">
         <div class="big">\uD83E\uDDE9</div><h4>${esc(s.stubTitle || "This screen")}</h4>
@@ -1989,6 +2155,14 @@ class MuseSimulator extends HTMLElement {
           <button class="btn" data-action="button" data-id="shorten-draft" data-target="btn-shorten-draft">Make it shorter</button>
           <button class="btn primary" data-action="button" data-id="approve-send" data-target="btn-approve-send">Approve and send</button>
         </div>
+        <button class="btn" data-action="close-sheet">Close</button>
+      </div></div>`;
+    }
+    if (s.sheet === "data-note") {
+      const note = MUSE_SIM_DATA_NOTES[s.dataNote] || { title: "Data controls", body: "This is a practice phone. Nothing here is your account." };
+      return `<div class="sheet open"><div class="panel">
+        <h3>${esc(note.title)}</h3>
+        <div class="meta">${esc(note.body)}</div>
         <button class="btn" data-action="close-sheet">Close</button>
       </div></div>`;
     }

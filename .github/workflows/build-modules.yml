@@ -1,0 +1,53 @@
+name: Build modules
+
+on:
+  push:
+    paths:
+      - "modules/**"
+      - "system-files/dev/**"
+      - ".github/workflows/build-modules.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-modules-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: modules/package-lock.json
+
+      - name: Install
+        working-directory: modules
+        run: npm ci
+
+      - name: Build
+        working-directory: modules
+        run: npm run build
+
+      - name: Test
+        working-directory: modules
+        run: npm test
+
+      - name: Commit built files
+        run: |
+          git add system-files/dev
+          if git diff --cached --quiet; then
+            echo "Committed bundles already match the source."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Build system modules from source."
+          git push

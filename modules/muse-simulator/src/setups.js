@@ -6,6 +6,7 @@
 export const SETUP_ALIASES = {
     "first-run": "ch1-first-run",
     "first-five-minutes": "ch1-first-five-minutes",
+    "data-controls": "ch1-data-controls",
     "set-your-goal": "ch1-set-your-goal",
     "ideas-and-the-feed": "ch1-ideas-and-feed",
     "ideas-and-feed": "ch1-ideas-and-feed",

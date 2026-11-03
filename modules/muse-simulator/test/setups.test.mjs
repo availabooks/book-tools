@@ -6,6 +6,7 @@ import { resolveSetup } from "../src/setups.js"
 describe("setup names", () => {
     it("maps the chapter names onto the phone's catalog", () => {
         assert.equal(resolveSetup("first-five-minutes"), "ch1-first-five-minutes")
+        assert.equal(resolveSetup("data-controls"), "ch1-data-controls")
         assert.equal(resolveSetup("set-your-goal"), "ch1-set-your-goal")
         assert.equal(resolveSetup("ideas-and-the-feed"), "ch1-ideas-and-feed")
         assert.equal(resolveSetup("connect-email"), "ch2-connect-email")
