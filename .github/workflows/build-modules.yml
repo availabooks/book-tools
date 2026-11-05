@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  deployments: write
 
 concurrency:
   group: build-modules-${{ github.ref }}
@@ -51,3 +52,18 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Build system modules from source."
           git push
+
+      # A Pages direct upload replaces the whole project, so this publishes
+      # system-files/ (stable/ and the root docs included) whenever dev changes
+      # on main. The dev channel is what this job is for; stable/ is whatever
+      # is already committed. Requires CLOUDFLARE_API_TOKEN (Account /
+      # Cloudflare Pages / Edit) on this repo. Account id matches
+      # developer-tools/systemDeploy.js.
+      - name: Deploy system files
+        if: github.ref == 'refs/heads/main'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: "0bfdb544606ce71a8c67be03fabd48ee"
+          command: pages deploy system-files --project-name=availabooks-system --branch=main
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
