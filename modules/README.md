@@ -28,4 +28,7 @@ memory and fails if the committed file differs.
 Pushing `modules/` (or a hand edit under `system-files/dev/`) runs
 [Build modules](../.github/workflows/build-modules.yml). That workflow rebuilds every
 module, runs the tests, and commits `system-files/dev/` back to the same branch, including
-`main`, when the committed files were stale.
+`main`, when the committed files were stale. On `main` it then deploys `system-files/` to
+the `availabooks-system` Pages project, so `dev/` is live without a manual deploy.
+`stable/` goes out in that same snapshot as whatever is already committed; promoting into
+`stable/` still takes the Developer Tools deploy.
