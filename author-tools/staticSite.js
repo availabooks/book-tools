@@ -419,6 +419,11 @@ async function buildOneVersion(
     if (config.annotationsEnabled !== false) {
       modules.push("annotations-anchor", "annotations");
     }
+    // Off unless config opts in: a button that copies a quiz-me prompt
+    // (with the chapter's text) for the reader to paste into their own AI.
+    if (config.comprehensionPromptEnabled) {
+      modules.push("comprehension-prompt");
+    }
     const page = insertChapterModuleScripts(
       markPagefindBody(chapterPageHtml(templateHtml, html, chapter.title)),
       modules,
