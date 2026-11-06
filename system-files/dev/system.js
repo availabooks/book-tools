@@ -250,12 +250,15 @@ function updateLoginButton() {
         const name = [globals.user.firstName, globals.user.lastName].filter(Boolean).join(" ")
         loginButton.title = name || globals.user.email
         loginButton.classList.add("logged-in")
-        // The reader's chosen profile avatar (app /api/profiles), in place of the person icon.
-        const avatarSrc = globals.user.profile && globals.user.profile.avatarSrc
+        // The reader's chosen profile avatar (app /api/profiles), else their Google photo
+        // from sign-in (an absolute URL), in place of the person icon.
+        const profileSrc = globals.user.profile && globals.user.profile.avatarSrc
+        const avatarSrc = profileSrc ? globals.appUrl + profileSrc : globals.user.picture
         if (avatarSrc) {
             const img = document.createElement("img")
             img.className = "login-avatar"
-            img.src = globals.appUrl + avatarSrc
+            img.referrerPolicy = "no-referrer"
+            img.src = avatarSrc
             img.alt = ""
             loginButton.replaceChildren(img)
             loginButton.classList.add("has-avatar")
