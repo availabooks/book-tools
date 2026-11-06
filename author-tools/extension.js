@@ -207,7 +207,7 @@ async function pickBooksParentFolder(title) {
 
 /**
  * Ensures a signed-in session with a known first/last name, prompting sign-in
- * (and fetching the WorkOS profile) if needed. Returns undefined — after
+ * (and fetching the account profile) if needed. Returns undefined — after
  * showing a warning — if the author declines sign-in or has no name on file.
  * @param {(text: string) => void} [progressLog]
  */
