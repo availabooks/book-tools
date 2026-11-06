@@ -495,6 +495,11 @@
     let toolbar = null
     let pendingOffsets = null
 
+    /** A profile picture URL: absolute (Google photo) and data: URLs as given, app paths on the app's origin. */
+    function avatarUrl(src) {
+        return /^(https?:|data:)/.test(src || "") ? src : globals.appUrl + (src || "")
+    }
+
     function element(tagName, attributes = {}, children = []) {
         const node = document.createElement(tagName)
         for (const [name, value] of Object.entries(attributes)) {
@@ -650,7 +655,7 @@
     /** A small avatar and name, from a profile ({ displayName, avatarSrc }) or a fallback. */
     function identity(profile, fallback) {
         return [
-            profile ? element("img", { src: globals.appUrl + profile.avatarSrc, alt: "" }) : null,
+            profile ? element("img", { src: avatarUrl(profile.avatarSrc), alt: "", referrerpolicy: "no-referrer" }) : null,
             element("span", { text: profile ? profile.displayName : fallback }),
         ]
     }
