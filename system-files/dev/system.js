@@ -2040,7 +2040,7 @@ function makePrompt(evt, props) {
 }
 
 /**
- * Slug of the book on this page, for Add to / Remove from My stuff. Books on
+ * Slug of the book on this page, for Add to My stuff. Books on
  * their own subdomain use currentBookSlug(); books served by path
  * (availabooks.com/<slug>/...) use the first path segment. The app checks the
  * slug against its catalog.
@@ -2058,14 +2058,14 @@ function savableBookSlug() {
 }
 
 /**
- * Adds this book to the reader's My stuff page, or takes it off.
+ * Adds this book to the reader's My stuff page. Books are taken off from
+ * My stuff itself, not from the book.
  * @param {string} slug - Book slug.
- * @param {boolean} saved - Whether the book is on My stuff now.
  */
-async function toggleSavedBook(slug, saved) {
+async function addSavedBook(slug) {
     try {
         const response = await fetch(globals.appUrl + "/api/auth/me/books/" + encodeURIComponent(slug), {
-            method: saved ? "DELETE" : "PUT",
+            method: "PUT",
             credentials: "include",
             headers: { Accept: "application/json" },
         })
@@ -2076,15 +2076,15 @@ async function toggleSavedBook(slug, saved) {
         if (globals.user) {
             globals.user.savedBooks = Array.isArray(body.savedBooks) ? body.savedBooks : []
         }
-        showToast(saved ? "Removed from My stuff." : "Added to My stuff.", "success")
+        showToast("Added to My stuff.", "success")
     } catch {
-        showToast(saved ? "Couldn't remove this book from My stuff." : "Couldn't add this book to My stuff.", "error")
+        showToast("Couldn't add this book to My stuff.", "error")
     }
 }
 
 /**
  * Opens or closes the account menu under the avatar in the page header.
- * Signed in: who you are, Add to (or Remove from) My stuff for this book,
+ * Signed in: who you are, Add to My stuff (if this book isn't there yet),
  * My stuff, Profile, and Log out. Signed out: availabooks.com and Log in.
  */
 function handleLogin() {
@@ -2100,10 +2100,10 @@ function handleLogin() {
     const saved = Boolean(slug && user?.savedBooks?.includes(slug))
     const items = user
         ? [
-            slug && {
-                label: saved ? "Remove from My stuff" : "Add to My stuff",
-                icon: saved ? "bookmark_remove" : "bookmark_add",
-                onclick: () => toggleSavedBook(slug, saved),
+            slug && !saved && {
+                label: "Add to My stuff",
+                icon: "bookmark_add",
+                onclick: () => addSavedBook(slug),
             },
             { label: "My stuff", icon: "home", href: getUrl(globals.appUrl + "/me") },
             { label: "Profile", icon: "account_circle", href: getUrl(globals.appUrl + "/profile?next=" + next) },
