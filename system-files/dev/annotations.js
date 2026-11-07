@@ -372,6 +372,7 @@
     async function reload() {
         const { sets } = await api(`/notesets?book=${encodeURIComponent(state.slug)}`)
         state.sets = sets
+        await keepChosenSet()
         const ids = visibleSetIds()
         const loaded = ids.length === 0 ? { annotations: [], authors: {} } : await api(
             `/annotations?book=${encodeURIComponent(state.slug)}&chapter=${encodeURIComponent(state.chapterId)}&sets=${ids.map(encodeURIComponent).join(",")}`,
@@ -391,6 +392,25 @@
         if (lost > 0 && typeof showToast === "function") {
             showToast(`${lost} note${lost === 1 ? " was" : "s were"} detached because the book text changed. See Notes in the menu.`)
         }
+    }
+
+    /**
+     * A set can cover several books. The app lists a set for this book once it has a note here, so a set
+     * picked from another book ("Use a set from another book") is fetched by id until its first note here.
+     */
+    async function keepChosenSet() {
+        const prefs = state.prefs.get()
+        if (!prefs.writeTo || state.sets.some((set) => set.id === prefs.writeTo)) { return }
+        try {
+            const { set } = await api(`/notesets/${encodeURIComponent(prefs.writeTo)}`)
+            if (set.role !== "reader") {
+                state.sets.push(set)
+                return
+            }
+        } catch (error) {
+            // Gone, or no longer shared with this reader: fall back to the usual set.
+        }
+        state.prefs.set({ ...prefs, writeTo: null })
     }
 
     /** The set new annotations go into, creating "My notes" for this book on first use. */
@@ -947,16 +967,61 @@
                 ...identity(set.owner, "Shared with you"),
                 element("span", { text: ` · ${ROLE_WORDS[set.role] || set.role}` }),
             ])
+            // annotationCount is for the whole set; say so when it covers other books too.
+            const books = (set.bookSlugs || [set.bookSlug]).length
+            const count = books > 1 ? `${set.annotationCount} across ${books} books` : `${set.annotationCount}`
             list.appendChild(element("div", { class: "ab-set-row" }, [
                 visible,
                 element("span", { class: "ab-set-title" }, [
-                    element("span", { text: `${set.title} (${set.annotationCount})` }),
+                    element("span", { text: `${set.title} (${count})` }),
                     owner,
                 ]),
                 target,
             ]))
         }
+        list.appendChild(otherBookSetPicker())
         return list
+    }
+
+    /** "Use a set from another book…": lists the reader's writable sets not shown here, and writes new notes to the one picked. */
+    function otherBookSetPicker() {
+        const holder = element("div", { class: "ab-set-other" })
+        const button = element("button", { type: "button", class: "ab-link-button", text: "Use a set from another book…" })
+        button.addEventListener("click", async () => {
+            button.disabled = true
+            let others
+            try {
+                const shown = new Set(state.sets.map((set) => set.id))
+                others = (await api("/notesets")).sets.filter((set) => set.role !== "reader" && !shown.has(set.id))
+            } catch (error) {
+                button.disabled = false
+                reportError(error)
+                return
+            }
+            if (others.length === 0) {
+                holder.replaceChildren(element("p", { class: "ab-hint", text: "You have no other note sets you can add to." }))
+                return
+            }
+            const select = element("select", { "aria-label": "Note set from another book" }, [
+                element("option", { value: "", text: "Choose a note set…" }),
+                ...others.map((set) => element("option", { value: set.id, text: set.title })),
+            ])
+            select.addEventListener("change", () => {
+                const set = others.find((entry) => entry.id === select.value)
+                if (!set) { return }
+                state.sets.push(set)
+                const prefs = state.prefs.get()
+                state.prefs.set({ ...prefs, writeTo: set.id, hidden: prefs.hidden.filter((id) => id !== set.id) })
+                renderPanelIfOpen()
+            })
+            holder.replaceChildren(
+                element("p", { class: "ab-hint", text: "New notes in this book will go to the set you pick." }),
+                select,
+            )
+            select.focus()
+        })
+        holder.appendChild(button)
+        return holder
     }
 
     // ---- menu: show/hide, the notes panel, the app's notes page, search scope ----

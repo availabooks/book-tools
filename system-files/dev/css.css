@@ -1733,6 +1733,26 @@ gap: 0.35rem;
 .ab-set-title {
 flex: 1;
 }
+.ab-set-other {
+margin-top: 0.4rem;
+}
+.ab-set-other select {
+max-width: 100%;
+}
+.ab-link-button {
+background: none;
+border: 0;
+padding: 0;
+color: inherit;
+font: inherit;
+font-size: 0.85rem;
+text-decoration: underline;
+cursor: pointer;
+}
+.ab-link-button:disabled {
+cursor: progress;
+opacity: 0.6;
+}
 #ab-search-scope {
 gap: 0.75rem;
 font-size: 0.85rem;
