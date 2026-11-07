@@ -71,6 +71,30 @@ table.clips tr.selected td {
   background: var(--vscode-list-inactiveSelectionBackground, color-mix(in srgb, var(--vscode-focusBorder) 15%, transparent));
 }
 
+table.clips tr.jumped td {
+  background: color-mix(in srgb, var(--vscode-focusBorder) 30%, transparent);
+}
+
+table.clips .number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+
+.jump {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.jump input {
+  width: 5rem;
+  margin: 0;
+  padding: 0.2rem 0.4rem;
+}
+
 table.clips input[type="checkbox"] {
   margin: 0;
 }

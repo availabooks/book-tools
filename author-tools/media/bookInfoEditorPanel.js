@@ -224,6 +224,29 @@ function AudioSection() {
 }
 
 /**
+ * The "Reader Tools" card: optional buttons added to every chapter page.
+ */
+function ReaderToolsSection() {
+  return section(
+    { class: "card" },
+    h2("Reader Tools"),
+    label(
+      { class: "inline" },
+      input({
+        type: "checkbox",
+        checked: Boolean(formData.comprehensionPromptEnabled),
+        onchange: (e) => { formData.comprehensionPromptEnabled = e.target.checked; },
+      }),
+      "Show the \"Comprehension Prompt\" button",
+    ),
+    p(
+      { class: "field-hint" },
+      "Adds a button at the end of every chapter that copies a prompt, including the chapter's text, for students to paste into their own AI assistant so it quizzes them on the chapter. It takes effect the next time you stage or publish the book. Click Save to keep the change.",
+    ),
+  );
+}
+
+/**
  * @param {string[]} arr
  * @param {number} index
  * @param {-1 | 1} delta
@@ -510,6 +533,11 @@ function toPayload() {
   } else {
     delete payload.audioEnabled;
   }
+  if (formData.comprehensionPromptEnabled) {
+    payload.comprehensionPromptEnabled = true;
+  } else {
+    delete payload.comprehensionPromptEnabled;
+  }
   const narration = { ...(formData.narration || {}) };
   if (headingVoice.val) {
     narration.headingVoice = headingVoice.val;
@@ -578,6 +606,7 @@ function App() {
       HeroImageField(),
     ),
     AudioSection(),
+    ReaderToolsSection(),
     section(
       { class: "card" },
       h2("Tools"),

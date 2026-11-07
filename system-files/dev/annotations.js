@@ -421,7 +421,7 @@
     async function createAnnotation(offsets, kind, color, body) {
         const set = await writeSet()
         const { quote, anchor } = annotationAnchor.describe(state.model, offsets.start, offsets.end)
-        const { annotation } = await send("POST", "/annotations", {
+        const { annotation, drive } = await send("POST", "/annotations", {
             setId: set.id,
             bookSlug: state.slug,
             bookVersion: state.version,
@@ -432,6 +432,7 @@
             quote,
             anchor: { ...anchor, chapterHash: state.chapterHash },
         })
+        if (drive === "off") { offerDrive() }
         if (!visibleSetIds().includes(set.id)) {
             const prefs = state.prefs.get()
             state.prefs.set({ ...prefs, hidden: prefs.hidden.filter((id) => id !== set.id) })
@@ -441,6 +442,37 @@
         window.getSelection().removeAllRanges()
         paint()
         return annotation
+    }
+
+    /**
+     * After a note is saved, offer once per page to keep notes in the reader's own Google Drive
+     * (through Teather). Setting it up happens on the app's notes page, where Teather's permission
+     * window can open; "Not now" stops the offer (it stays available on that page).
+     */
+    function offerDrive() {
+        if (state.driveOffered) { return }
+        state.driveOffered = true
+        const banner = element("div", { class: "ab-drive-offer", role: "status" }, [
+            element("p", { text: "Keep your notes in your own Google Drive? They stay yours, even without AvailaBooks." }),
+            element("div", { class: "ab-drive-offer-actions" }, [
+                element("a", {
+                    href: `${globals.appUrl}/notes#drive`,
+                    target: "_blank",
+                    rel: "noopener",
+                    text: "Set it up",
+                    onclick: () => banner.remove(),
+                }),
+                element("button", {
+                    type: "button",
+                    text: "Not now",
+                    onclick: () => {
+                        banner.remove()
+                        send("POST", "/notes/drive/decline").catch((error) => console.warn("annotations:", error))
+                    },
+                }),
+            ]),
+        ])
+        document.body.appendChild(banner)
     }
 
     function errorText(error) {
@@ -494,6 +526,11 @@
 
     let toolbar = null
     let pendingOffsets = null
+
+    /** A profile picture URL: absolute (Google photo) and data: URLs as given, app paths on the app's origin. */
+    function avatarUrl(src) {
+        return /^(https?:|data:)/.test(src || "") ? src : globals.appUrl + (src || "")
+    }
 
     function element(tagName, attributes = {}, children = []) {
         const node = document.createElement(tagName)
@@ -650,7 +687,7 @@
     /** A small avatar and name, from a profile ({ displayName, avatarSrc }) or a fallback. */
     function identity(profile, fallback) {
         return [
-            profile ? element("img", { src: globals.appUrl + profile.avatarSrc, alt: "" }) : null,
+            profile ? element("img", { src: avatarUrl(profile.avatarSrc), alt: "", referrerpolicy: "no-referrer" }) : null,
             element("span", { text: profile ? profile.displayName : fallback }),
         ]
     }
