@@ -542,8 +542,12 @@
             node.selected = Boolean(selected)
             return node
         }
+        // Every note in the chosen set, on the app's page for it. A new tab, so the note being written stays.
+        const allNotes = element("a", { class: "ab-set-all", target: "_blank", rel: "noopener", text: "See all notes in this set" })
         const build = (others) => {
             const active = activeSet()
+            allNotes.hidden = !active
+            if (active) { allNotes.href = setPageUrl(active.id) }
             const select = element("select", { "aria-label": "Save to note set" }, [
                 ...writableSets().map((set) => option(set.id, set.title, active && active.id === set.id)),
                 others === undefined
@@ -572,7 +576,13 @@
             })
             return select
         }
-        return element("label", { class: "ab-save-to" }, [element("span", { text: "Save to" }), build(undefined)])
+        const field = element("label", { class: "ab-save-to" }, [element("span", { text: "Save to" }), build(undefined)])
+        return element("div", {}, [field, allNotes])
+    }
+
+    /** The app's page listing every note in a set. */
+    function setPageUrl(setId) {
+        return `${globals.appUrl}/notes/sets/${encodeURIComponent(setId)}`
     }
 
     // ---- moving a note to another set ----
@@ -1198,7 +1208,7 @@
                     // Every note in the set, by book and chapter, on the app's page for it.
                     element("a", {
                         class: "ab-set-all",
-                        href: `${globals.appUrl}/notes/sets/${encodeURIComponent(set.id)}`,
+                        href: setPageUrl(set.id),
                         text: "See all notes",
                     }),
                 ]),

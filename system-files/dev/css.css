@@ -1737,6 +1737,9 @@ flex: 1;
 display: block;
 font-size: 0.75rem;
 }
+.ab-set-all[hidden] {
+display: none;
+}
 .ab-set-other {
 margin-top: 0.4rem;
 display: flex;
