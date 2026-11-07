@@ -1733,6 +1733,10 @@ gap: 0.35rem;
 .ab-set-title {
 flex: 1;
 }
+.ab-set-all {
+display: block;
+font-size: 0.75rem;
+}
 .ab-set-other {
 margin-top: 0.4rem;
 display: flex;

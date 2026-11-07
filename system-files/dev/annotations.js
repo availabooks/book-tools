@@ -1195,6 +1195,12 @@
                 element("span", { class: "ab-set-title" }, [
                     element("span", { text: `${set.title} (${count})` }),
                     owner,
+                    // Every note in the set, by book and chapter, on the app's page for it.
+                    element("a", {
+                        class: "ab-set-all",
+                        href: `${globals.appUrl}/notes/sets/${encodeURIComponent(set.id)}`,
+                        text: "See all notes",
+                    }),
                 ]),
                 target,
             ]))
