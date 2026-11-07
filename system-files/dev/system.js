@@ -2040,9 +2040,52 @@ function makePrompt(evt, props) {
 }
 
 /**
+ * Slug of the book on this page, for Add to / Remove from My stuff. Books on
+ * their own subdomain use currentBookSlug(); books served by path
+ * (availabooks.com/<slug>/...) use the first path segment. The app checks the
+ * slug against its catalog.
+ */
+function savableBookSlug() {
+    const fromHost = currentBookSlug()
+    if (fromHost) {
+        return fromHost
+    }
+    const host = location.hostname
+    if (host === "availabooks.com" || host === "localhost" || host === "127.0.0.1") {
+        return location.pathname.split("/").filter(Boolean)[0] || null
+    }
+    return null
+}
+
+/**
+ * Adds this book to the reader's My stuff page, or takes it off.
+ * @param {string} slug - Book slug.
+ * @param {boolean} saved - Whether the book is on My stuff now.
+ */
+async function toggleSavedBook(slug, saved) {
+    try {
+        const response = await fetch(globals.appUrl + "/api/auth/me/books/" + encodeURIComponent(slug), {
+            method: saved ? "DELETE" : "PUT",
+            credentials: "include",
+            headers: { Accept: "application/json" },
+        })
+        if (!response.ok) {
+            throw new Error(String(response.status))
+        }
+        const body = await response.json()
+        if (globals.user) {
+            globals.user.savedBooks = Array.isArray(body.savedBooks) ? body.savedBooks : []
+        }
+        showToast(saved ? "Removed from My stuff." : "Added to My stuff.", "success")
+    } catch {
+        showToast(saved ? "Couldn't remove this book from My stuff." : "Couldn't add this book to My stuff.", "error")
+    }
+}
+
+/**
  * Opens or closes the account menu under the avatar in the page header.
- * Signed out it offers Log in; signed in it offers Profile, Notes, and Log out.
- * Both include a link to availabooks.com.
+ * Signed in: who you are, Add to (or Remove from) My stuff for this book,
+ * My stuff, Profile, and Log out. Signed out: availabooks.com and Log in.
  */
 function handleLogin() {
     if (closeAccountMenu()) {
@@ -2052,16 +2095,19 @@ function handleLogin() {
     if (!loginButton) { return }
 
     const next = encodeURIComponent(location.href)
-    const canManageRoster = Boolean(globals.user?.permissions?.includes("roster:manage"))
-    const items = globals.user
+    const user = globals.user
+    const slug = user ? savableBookSlug() : null
+    const saved = Boolean(slug && user?.savedBooks?.includes(slug))
+    const items = user
         ? [
-            { label: "Courses", icon: "school", href: getUrl(globals.appUrl + "/courses") },
-            canManageRoster && { label: "Roster", icon: "groups", href: courseScopedAppUrl("/roster") },
-            { label: "Submissions", icon: "assignment_turned_in", href: courseScopedAppUrl("/submissions") },
-            { label: "Notes", icon: "sticky_note_2", href: getUrl(globals.appUrl + "/notes") },
+            slug && {
+                label: saved ? "Remove from My stuff" : "Add to My stuff",
+                icon: saved ? "bookmark_remove" : "bookmark_add",
+                onclick: () => toggleSavedBook(slug, saved),
+            },
+            { label: "My stuff", icon: "home", href: getUrl(globals.appUrl + "/me") },
             { label: "Profile", icon: "account_circle", href: getUrl(globals.appUrl + "/profile?next=" + next) },
-            { label: "Availabooks.com", icon: "public", href: "https://availabooks.com" },
-            { label: "Log out", icon: "logout", onclick: handleLogout },
+            { label: "Log out", icon: "logout", onclick: handleLogout, divided: true },
         ].filter(Boolean)
         : [
             { label: "Availabooks.com", icon: "public", href: "https://availabooks.com" },
@@ -2071,9 +2117,25 @@ function handleLogin() {
     const menu = document.createElement("div")
     menu.className = "account-menu"
     menu.setAttribute("role", "menu")
+    if (user) {
+        const name = [user.firstName, user.lastName].filter(Boolean).join(" ").trim()
+        const header = document.createElement("div")
+        header.className = "account-menu-user"
+        const nameEl = document.createElement("div")
+        nameEl.className = "account-menu-name"
+        nameEl.textContent = name || user.email || "Signed in"
+        header.append(nameEl)
+        if (name && user.email) {
+            const emailEl = document.createElement("div")
+            emailEl.className = "account-menu-email"
+            emailEl.textContent = user.email
+            header.append(emailEl)
+        }
+        menu.append(header)
+    }
     for (const item of items) {
         const link = document.createElement("a")
-        link.className = "account-menu-item"
+        link.className = "account-menu-item" + (item.divided ? " account-menu-divided" : "")
         link.setAttribute("role", "menuitem")
         link.href = item.href || "#"
         const icon = document.createElement("span")
@@ -2104,19 +2166,6 @@ function handleLogin() {
         document.addEventListener("keydown", onAccountMenuKeydown)
         window.addEventListener("resize", closeAccountMenu)
     })
-}
-
-/**
- * Pro app URL carrying this tab's selected course, so course pages open on it.
- * @param {string} path - App path beginning with `/`.
- */
-function courseScopedAppUrl(path) {
-    const url = new URL(path, globals.appUrl + "/")
-    const courseId = window.AvailabooksCourseSession?.getSelectedCourseId?.() || globals.user?.organizationId
-    if (courseId) {
-        url.searchParams.set("courseId", courseId)
-    }
-    return getUrl(url.toString())
 }
 
 /**

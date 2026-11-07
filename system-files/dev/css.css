@@ -224,6 +224,31 @@ color:var(--accent-strong);
 .account-menu-item .material-symbols-outlined{
 font-size:1.2rem;
 }
+.account-menu-user{
+padding:.35rem .75rem .55rem;
+margin-bottom:.25rem;
+border-bottom:1px solid var(--border);
+max-width:16rem;
+}
+.account-menu-name,
+.account-menu-email{
+overflow:hidden;
+text-overflow:ellipsis;
+white-space:nowrap;
+}
+.account-menu-name{
+color:var(--text);
+font-weight:600;
+}
+.account-menu-email{
+color:var(--text-muted);
+font-size:.85rem;
+}
+.account-menu-divided{
+margin-top:.25rem;
+border-top:1px solid var(--border);
+border-radius:0 0 .5rem .5rem;
+}
 .menu-header{
 top:0;
 position:sticky;
