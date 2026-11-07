@@ -32,7 +32,7 @@
         user: null,
         sets: [],
         annotations: [],
-        authors: {},            // user id -> { username, displayName, avatarSrc }
+        authors: {},            // user id -> { userId, displayName, avatarSrc }
         pendingInvites: 0,
         placed: new Map(),      // annotation id -> { start, end, status }
         model: null,
