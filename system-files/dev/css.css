@@ -1154,12 +1154,27 @@ color:#94a3b8;
 font-style:italic;
 }
 
+/* Tables: either wrapped in div.table (wrapper scrolls) or bare inside the
+   chapter body (the table itself becomes the scroll box). */
+div.table{
+margin:1.5rem 0 2rem;
+max-width:100%;
+overflow-x:auto;
+-webkit-overflow-scrolling:touch;
+border:1px solid var(--border);
+border-radius:var(--radius-md);
+box-shadow:var(--shadow-sm);
+background:var(--surface);
+}
 div.table table{
+width:100%;
+min-width:max-content;
+margin:0;
+}
+.post-body table:not(div.table table){
 display:block;
 width:max-content;
 max-width:100%;
-border-collapse:separate;
-border-spacing:0;
 margin:1.5rem 0 2rem;
 overflow-x:auto;
 -webkit-overflow-scrolling:touch;
@@ -1168,25 +1183,52 @@ border-radius:var(--radius-md);
 box-shadow:var(--shadow-sm);
 background:var(--surface);
 }
+div.table table,
+.post-body table{
+border-collapse:separate;
+border-spacing:0;
+font-variant-numeric:tabular-nums;
+}
 div.table th,
-div.table td{
+div.table td,
+.post-body th,
+.post-body td{
 padding:.72rem .85rem;
 border-bottom:1px solid var(--border);
 text-align:left;
 vertical-align:top;
-
+overflow-wrap:anywhere;
 }
-div.table th{
+div.table th,
+.post-body th{
 font-size:.86rem;
 font-weight:700;
 color:var(--heading);
 background:var(--surface-soft);
 }
-div.table tr.blog:last-child td{
+div.table tbody th[scope=row],
+.post-body tbody th[scope=row]{
+font-size:inherit;
+background:transparent;
+}
+div.table tr:last-child > th,
+div.table tr:last-child > td,
+.post-body table tr:last-child > th,
+.post-body table tr:last-child > td{
 border-bottom:0;
 }
-div.table tr:nth-child(even) td{
-background:#f8fafc;
+div.table tbody tr:nth-child(even) > td,
+div.table tbody tr:nth-child(even) > th[scope=row],
+.post-body tbody tr:nth-child(even) > td,
+.post-body tbody tr:nth-child(even) > th[scope=row]{
+background:color-mix(in srgb, var(--surface-soft) 50%, transparent);
+}
+div.table caption,
+.post-body caption{
+padding:.6rem .85rem;
+font-size:.86rem;
+text-align:left;
+caption-side:bottom;
 }
 .monaco {
 width: 100%;
