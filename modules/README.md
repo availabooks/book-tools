@@ -32,4 +32,4 @@ module, runs the tests, and commits `system-files/dev/` back to the same branch,
 the `availabooks-system` Pages project, so `dev/` is live without a manual deploy.
 That snapshot includes whatever `stable/` is already committed. A later promotion
 into `stable/` deploys from [Deploy system files](../.github/workflows/deploy.yml).
-Both need `CLOUDFLARE_API_TOKEN` on `availabooks/tools` (Account / Cloudflare Pages / Edit).
+Both need `CLOUDFLARE_API_TOKEN` on `availabooks/book-tools` (Account / Cloudflare Pages / Edit).
