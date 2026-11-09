@@ -89,7 +89,10 @@ async function convertMarkdownToHtml(markdownText, chapterNumber) {
   // chapterNumber directly, not chapterNumber - 1 (verified against the
   // pandoc CLI: --number-offset=4 on H2-only markdown numbers sections
   // "4.1", not "5.1").
-  const numberOffset = chapterNumber;
+  // An appendix passes its letter ("A") instead of a number. Pandoc can only
+  // offset section numbers by integers, so an appendix's sections are left
+  // unnumbered.
+  const numbered = Number.isInteger(chapterNumber);
   const args = [
     "--from=markdown-smart",
     "--to=html",
@@ -101,8 +104,7 @@ async function convertMarkdownToHtml(markdownText, chapterNumber) {
     "linkReferences=true",
     "-M",
     "nameInLink=true",
-    "-N",
-    `--number-offset=${numberOffset}`,
+    ...(numbered ? ["-N", `--number-offset=${chapterNumber}`] : []),
     "--wrap=none",
   ];
   const output = await runPandocProcess(args, markdownText);

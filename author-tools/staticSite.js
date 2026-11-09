@@ -15,6 +15,8 @@ const {
   markPagefindBody,
   removeDivsWithAnyClass,
   chapterNumberFromFilename,
+  chapterDisplayNumber,
+  chapterDisplayLabel,
   rewriteBookLinks,
   collectFigureNumbers,
   rewriteFigureLinks,
@@ -347,7 +349,10 @@ async function buildOneVersion(
   const built = [];
   for (const chapter of versionChapters) {
     const base = sourceBaseForChapterId(bookDir, chapter.id);
-    const chapterNumber = Number(chapterNumberFromFilename(chapter.filename));
+    // A number for a regular chapter, a letter ("A") for an appendix.
+    const chapterNumber = chapter.appendix
+      ? chapterDisplayNumber(chapter, versionChapters)
+      : Number(chapterNumberFromFilename(chapter.filename));
     const rawHtml = await localChapterHtml(bookDir, base, chapterNumber);
     const stripped = removeDivsWithAnyClass(rawHtml, otherVersionNames);
     const linked = rewriteBookLinks(stripped, chapterLabel, versionChapters);
@@ -373,7 +378,7 @@ async function buildOneVersion(
 
   for (const entry of built) {
     const { chapter } = entry;
-    const heading = `${chapterLabel} ${chapterNumberFromFilename(chapter.filename)}: ${chapter.title}`;
+    const heading = `${chapterDisplayLabel(chapter, versionChapters, chapterLabel)}: ${chapter.title}`;
     // Tutor lessons first: it swaps each ::: {.tutor} YAML block for an empty
     // div, so the block-id and narration passes below never see its text.
     const tutor = injectTutorLessons(entry.html, bookSlug, usedAudioIds, chapter.title);
@@ -462,7 +467,7 @@ async function buildOneVersion(
   }
 
   const tocChapters = built.map(({ chapter, html, contentHash }) => ({
-    label: `${chapterLabel} ${chapterNumberFromFilename(chapter.filename)}`,
+    label: chapterDisplayLabel(chapter, versionChapters, chapterLabel),
     id: chapter.id,
     href: chapter.filename,
     text: chapter.title,
