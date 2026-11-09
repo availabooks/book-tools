@@ -32,7 +32,7 @@
         user: null,
         sets: [],
         annotations: [],
-        authors: {},            // user id -> { username, displayName, avatarSrc }
+        authors: {},            // user id -> { userId, displayName, avatarSrc }
         pendingInvites: 0,
         placed: new Map(),      // annotation id -> { start, end, status }
         model: null,
@@ -372,6 +372,7 @@
     async function reload() {
         const { sets } = await api(`/notesets?book=${encodeURIComponent(state.slug)}`)
         state.sets = sets
+        await keepChosenSet()
         const ids = visibleSetIds()
         const loaded = ids.length === 0 ? { annotations: [], authors: {} } : await api(
             `/annotations?book=${encodeURIComponent(state.slug)}&chapter=${encodeURIComponent(state.chapterId)}&sets=${ids.map(encodeURIComponent).join(",")}`,
@@ -393,17 +394,259 @@
         }
     }
 
+    /**
+     * A set can cover several books. The app lists a set for this book once it has a note here, so a set
+     * picked from another book ("Use a set from another book") is fetched by id until its first note here.
+     */
+    async function keepChosenSet() {
+        const prefs = state.prefs.get()
+        if (!prefs.writeTo || state.sets.some((set) => set.id === prefs.writeTo)) { return }
+        try {
+            const { set } = await api(`/notesets/${encodeURIComponent(prefs.writeTo)}`)
+            if (set.role !== "reader") {
+                state.sets.push(set)
+                return
+            }
+        } catch (error) {
+            // Gone, or no longer shared with this reader: fall back to the usual set.
+        }
+        state.prefs.set({ ...prefs, writeTo: null })
+    }
+
     /** The set new annotations go into, creating "My notes" for this book on first use. */
     async function writeSet() {
-        const prefs = state.prefs.get()
-        const writable = state.sets.filter((set) => set.role !== "reader")
-        const chosen = writable.find((set) => set.id === prefs.writeTo) || writable.find((set) => set.role === "owner")
+        const chosen = activeSet()
         if (chosen) { return chosen }
         const { set } = await send("POST", "/notesets", { bookSlug: state.slug, title: "My notes" })
         state.sets.push(set)
-        state.prefs.set({ ...prefs, writeTo: set.id })
+        state.prefs.set({ ...state.prefs.get(), writeTo: set.id })
         renderMenu()
         return set
+    }
+
+    // ---- choosing where new notes go (toolbar, new-note card, panel) ----
+
+    function writableSets() {
+        return state.sets.filter((set) => set.role !== "reader")
+    }
+
+    /** Where new notes in this book go now, or null before the reader has a set ("My notes" is made on first use). */
+    function activeSet() {
+        const prefs = state.prefs.get()
+        const writable = writableSets()
+        return writable.find((set) => set.id === prefs.writeTo) || writable.find((set) => set.role === "owner") || null
+    }
+
+    /**
+     * Makes `set` where new notes in this book go, and shows it. The choice is kept per book.
+     * @param {object} set - A note set from the app.
+     * @param {boolean} [render] - Redraw the panel (not while a new-note card is open: it would lose the text).
+     */
+    function chooseSet(set, render = true) {
+        if (!state.sets.some((entry) => entry.id === set.id)) { state.sets.push(set) }
+        const prefs = state.prefs.get()
+        state.prefs.set({ ...prefs, writeTo: set.id, hidden: prefs.hidden.filter((id) => id !== set.id) })
+        if (render) { renderPanelIfOpen() }
+    }
+
+    /** Every set the reader can add to, in any book; this book's sets first. */
+    async function allWritableSets() {
+        const here = new Set(state.sets.map((set) => set.id))
+        const { sets } = await api("/notesets")
+        return sets
+            .filter((set) => set.role !== "reader")
+            .sort((a, b) => Number(here.has(b.id)) - Number(here.has(a.id)))
+    }
+
+    /** Sets from other books the reader can add to, not shown in this book yet. */
+    async function otherBookSets() {
+        const here = new Set(state.sets.map((set) => set.id))
+        return (await allWritableSets()).filter((set) => !here.has(set.id))
+    }
+
+    /**
+     * Asks for a title and creates a set started in this book, which becomes where new notes go.
+     * @param {boolean} [render] - Passed to chooseSet.
+     * @returns {Promise<object|null>} The new set, or null when the reader cancelled.
+     */
+    async function createSetFromReader(render = true) {
+        const title = (window.prompt("Name the new note set") || "").trim()
+        if (!title) { return null }
+        const { set } = await send("POST", "/notesets", { bookSlug: state.slug, title: title.slice(0, 120) })
+        chooseSet(set, render)
+        renderMenu()
+        return set
+    }
+
+    /** The selection toolbar's "My notes ▾": names where a highlight will go, and opens a menu to change it. */
+    function toolbarSetChooser() {
+        const current = activeSet()
+        const wrap = element("span", { class: "ab-set-chooser" })
+        const button = element("button", {
+            type: "button",
+            class: "ab-set-button",
+            title: "Where new highlights and notes go",
+            "aria-haspopup": "menu",
+            "aria-expanded": "false",
+        }, [
+            element("span", { class: "ab-set-button-text", text: current ? current.title : "My notes" }),
+            element("span", { class: "material-symbols-outlined", "aria-hidden": "true", text: "arrow_drop_down" }),
+        ])
+        const menu = element("div", { class: "ab-set-menu", role: "menu", "aria-label": "Note set for new notes" })
+        menu.hidden = true
+        const pick = (set) => {
+            chooseSet(set)
+            showToolbar()
+        }
+        const item = (text, onclick, checked) => element("button", {
+            type: "button",
+            role: checked === undefined ? "menuitem" : "menuitemradio",
+            ...(checked === undefined ? {} : { "aria-checked": String(checked) }),
+            class: checked ? "ab-set-menu-on" : "",
+            text,
+            onclick,
+        })
+        const fill = (others) => {
+            const active = activeSet()
+            menu.replaceChildren(
+                ...writableSets().map((set) => item(set.title, () => pick(set), Boolean(active && active.id === set.id))),
+                ...(others === undefined
+                    ? [item("From another book…", showOthers)]
+                    : others.length === 0
+                        ? [element("p", { class: "ab-hint", text: "No sets in other books you can add to." })]
+                        : [element("p", { class: "ab-hint", text: "Other books" }), ...others.map((set) => item(set.title, () => pick(set), false))]),
+                item("New note set…", () => createSetFromReader().then((set) => { if (set) { showToolbar() } }).catch(reportError)),
+            )
+        }
+        async function showOthers() {
+            try {
+                fill(await otherBookSets())
+            } catch (error) {
+                reportError(error)
+            }
+        }
+        button.addEventListener("click", () => {
+            menu.hidden = !menu.hidden
+            button.setAttribute("aria-expanded", String(!menu.hidden))
+            if (!menu.hidden) { fill() }
+        })
+        wrap.append(button, menu)
+        return wrap
+    }
+
+    /** "Save to" on the new-note card: the set this note, and later ones in this book, go to. */
+    function saveToField() {
+        if (writableSets().length === 0) { return null }
+        const option = (value, text, selected) => {
+            const node = element("option", { value, text })
+            node.selected = Boolean(selected)
+            return node
+        }
+        // Every note in the chosen set, on the app's page for it. A new tab, so the note being written stays.
+        const allNotes = element("a", { class: "ab-set-all", target: "_blank", rel: "noopener", text: "See all notes in this set" })
+        const build = (others) => {
+            const active = activeSet()
+            allNotes.hidden = !active
+            if (active) { allNotes.href = setPageUrl(active.id) }
+            const select = element("select", { "aria-label": "Save to note set" }, [
+                ...writableSets().map((set) => option(set.id, set.title, active && active.id === set.id)),
+                others === undefined
+                    ? option("__other", "From another book…")
+                    : others.length > 0 ? element("optgroup", { label: "Other books" }, others.map((set) => option(set.id, set.title))) : null,
+                option("__new", "New note set…"),
+            ])
+            select.addEventListener("change", async () => {
+                try {
+                    if (select.value === "__other") {
+                        const found = await otherBookSets()
+                        if (found.length === 0 && typeof showToast === "function") { showToast("No sets in other books you can add to.") }
+                        select.replaceWith(build(found))
+                        return
+                    }
+                    if (select.value === "__new") {
+                        await createSetFromReader(false)
+                    } else {
+                        const set = [...writableSets(), ...(others || [])].find((entry) => entry.id === select.value)
+                        if (set) { chooseSet(set, false) }
+                    }
+                } catch (error) {
+                    reportError(error)
+                }
+                select.replaceWith(build(others))
+            })
+            return select
+        }
+        const field = element("label", { class: "ab-save-to" }, [element("span", { text: "Save to" }), build(undefined)])
+        return element("div", {}, [field, allNotes])
+    }
+
+    /** The app's page listing every note in a set. */
+    function setPageUrl(setId) {
+        return `${globals.appUrl}/notes/sets/${encodeURIComponent(setId)}`
+    }
+
+    // ---- moving a note to another set ----
+
+    /**
+     * "Move to…" on the reader's own notes: the action row turns into "Move to [set] [Move] [Cancel]".
+     * @param {object} annotation - The reader's annotation.
+     */
+    function moveButton(annotation) {
+        const button = element("button", { type: "button", text: "Move to…" })
+        button.addEventListener("click", async () => {
+            const row = button.parentNode
+            const saved = Array.from(row.childNodes)
+            button.disabled = true
+            let sets
+            try {
+                sets = (await allWritableSets()).filter((set) => set.id !== annotation.setId)
+            } catch (error) {
+                button.disabled = false
+                reportError(error)
+                return
+            }
+            button.disabled = false
+            if (sets.length === 0) {
+                if (typeof showToast === "function") { showToast("You have no other note set to move it to.") }
+                return
+            }
+            const select = element("select", { "aria-label": "Note set to move it to" },
+                sets.map((set) => element("option", { value: set.id, text: set.title })))
+            const cancel = element("button", { type: "button", text: "Cancel", onclick: () => row.replaceChildren(...saved) })
+            const confirm = element("button", {
+                type: "button",
+                text: "Move",
+                onclick: () => {
+                    confirm.disabled = true
+                    moveAnnotation(annotation, sets.find((set) => set.id === select.value)).catch((error) => {
+                        confirm.disabled = false
+                        reportError(error)
+                    })
+                },
+            })
+            row.replaceChildren(element("span", { class: "ab-confirm-text", text: "Move to" }), select, confirm, cancel)
+            select.focus()
+        })
+        return button
+    }
+
+    async function moveAnnotation(annotation, target) {
+        const { annotation: moved } = await send("POST", `/annotations/${annotation.id}/move`, { setId: target.id })
+        const from = setOf(annotation)
+        if (from) { from.annotationCount = Math.max(0, from.annotationCount - 1) }
+        let shown = state.sets.find((set) => set.id === target.id)
+        if (!shown) {
+            shown = { ...target }
+            state.sets.push(shown)
+        }
+        shown.annotationCount += 1
+        // Keep the note in view: show its new set if it was hidden.
+        const prefs = state.prefs.get()
+        state.prefs.set({ ...prefs, hidden: prefs.hidden.filter((id) => id !== target.id) })
+        replaceAnnotation(moved)
+        paint()
+        renderPanel()
+        if (typeof showToast === "function") { showToast(`Moved to ${target.title}`) }
     }
 
     // ---- creating annotations from a selection ----
@@ -421,7 +664,7 @@
     async function createAnnotation(offsets, kind, color, body) {
         const set = await writeSet()
         const { quote, anchor } = annotationAnchor.describe(state.model, offsets.start, offsets.end)
-        const { annotation } = await send("POST", "/annotations", {
+        const { annotation, drive } = await send("POST", "/annotations", {
             setId: set.id,
             bookSlug: state.slug,
             bookVersion: state.version,
@@ -432,6 +675,7 @@
             quote,
             anchor: { ...anchor, chapterHash: state.chapterHash },
         })
+        if (drive === "off") { offerDrive() }
         if (!visibleSetIds().includes(set.id)) {
             const prefs = state.prefs.get()
             state.prefs.set({ ...prefs, hidden: prefs.hidden.filter((id) => id !== set.id) })
@@ -443,10 +687,42 @@
         return annotation
     }
 
+    /**
+     * After a note is saved, offer once per page to keep notes in the reader's own Google Drive
+     * (through Teather). Setting it up happens on the app's notes page, where Teather's permission
+     * window can open; "Not now" stops the offer (it stays available on that page).
+     */
+    function offerDrive() {
+        if (state.driveOffered) { return }
+        state.driveOffered = true
+        const banner = element("div", { class: "ab-drive-offer", role: "status" }, [
+            element("p", { text: "Keep your notes in your own Google Drive? They stay yours, even without AvailaBooks." }),
+            element("div", { class: "ab-drive-offer-actions" }, [
+                element("a", {
+                    href: `${globals.appUrl}/notes#drive`,
+                    target: "_blank",
+                    rel: "noopener",
+                    text: "Set it up",
+                    onclick: () => banner.remove(),
+                }),
+                element("button", {
+                    type: "button",
+                    text: "Not now",
+                    onclick: () => {
+                        banner.remove()
+                        send("POST", "/notes/drive/decline").catch((error) => console.warn("annotations:", error))
+                    },
+                }),
+            ]),
+        ])
+        document.body.appendChild(banner)
+    }
+
     function errorText(error) {
-        return error && error.status === 402
-            ? "Notes need an Availabooks account."
-            : "Could not save that. Check your connection and try again."
+        if (error && error.status === 402) { return "Notes need an Availabooks account." }
+        if (error && error.status === 429) { return "That note set is full, or you have too many note sets." }
+        if (error && error.status === 403) { return "You can't add notes to that note set." }
+        return "Could not save that. Check your connection and try again."
     }
 
     function reportError(error) {
@@ -494,6 +770,11 @@
 
     let toolbar = null
     let pendingOffsets = null
+
+    /** A profile picture URL: absolute (Google photo) and data: URLs as given, app paths on the app's origin. */
+    function avatarUrl(src) {
+        return /^(https?:|data:)/.test(src || "") ? src : globals.appUrl + (src || "")
+    }
 
     function element(tagName, attributes = {}, children = []) {
         const node = document.createElement(tagName)
@@ -548,6 +829,8 @@
                     },
                 }))
             }
+            // With more than one set to write to, say which one a highlight goes into (and let it change).
+            if (writableSets().length > 1) { toolbar.appendChild(toolbarSetChooser()) }
             toolbar.appendChild(element("button", {
                 type: "button",
                 class: "ab-note-button",
@@ -650,7 +933,7 @@
     /** A small avatar and name, from a profile ({ displayName, avatarSrc }) or a fallback. */
     function identity(profile, fallback) {
         return [
-            profile ? element("img", { src: globals.appUrl + profile.avatarSrc, alt: "" }) : null,
+            profile ? element("img", { src: avatarUrl(profile.avatarSrc), alt: "", referrerpolicy: "no-referrer" }) : null,
             element("span", { text: profile ? profile.displayName : fallback }),
         ]
     }
@@ -766,6 +1049,7 @@
                 text: "Save",
                 onclick: (event) => saveFromCard(event.currentTarget, () => saveEdit(annotation, { body: textarea.value })),
             }),
+            isMine(annotation) ? moveButton(annotation) : null,
             deleteButton(annotation),
         ]))
         return card
@@ -800,6 +1084,7 @@
                 text: "Keep as chapter note",
                 onclick: () => setStatus(annotation, "chapter").catch(reportError),
             }) : null,
+            isMine(annotation) ? moveButton(annotation) : null,
             deleteButton(annotation),
         ]))
         return card
@@ -820,6 +1105,8 @@
             })
         })
         card.appendChild(picker)
+        const saveTo = saveToField()
+        if (saveTo) { card.appendChild(saveTo) }
         card.appendChild(element("div", { class: "ab-actions" }, [
             element("button", {
                 type: "button",
@@ -910,16 +1197,72 @@
                 ...identity(set.owner, "Shared with you"),
                 element("span", { text: ` · ${ROLE_WORDS[set.role] || set.role}` }),
             ])
+            // annotationCount is for the whole set; say so when it covers other books too.
+            const books = (set.bookSlugs || [set.bookSlug]).length
+            const count = books > 1 ? `${set.annotationCount} across ${books} books` : `${set.annotationCount}`
             list.appendChild(element("div", { class: "ab-set-row" }, [
                 visible,
                 element("span", { class: "ab-set-title" }, [
-                    element("span", { text: `${set.title} (${set.annotationCount})` }),
+                    element("span", { text: `${set.title} (${count})` }),
                     owner,
+                    // Every note in the set, by book and chapter, on the app's page for it.
+                    element("a", {
+                        class: "ab-set-all",
+                        href: setPageUrl(set.id),
+                        text: "See all notes",
+                    }),
                 ]),
                 target,
             ]))
         }
+        list.appendChild(otherBookSetPicker())
         return list
+    }
+
+    /**
+     * Under the panel's set list: "Use a set from another book…" (lists the reader's writable sets not shown here,
+     * and writes new notes to the one picked) and "New note set…".
+     */
+    function otherBookSetPicker() {
+        const holder = element("div", { class: "ab-set-other" })
+        const button = element("button", { type: "button", class: "ab-link-button", text: "Use a set from another book…" })
+        button.addEventListener("click", async () => {
+            button.disabled = true
+            let others
+            try {
+                others = await otherBookSets()
+            } catch (error) {
+                button.disabled = false
+                reportError(error)
+                return
+            }
+            if (others.length === 0) {
+                holder.replaceChildren(element("p", { class: "ab-hint", text: "You have no other note sets you can add to." }), newSet)
+                return
+            }
+            const select = element("select", { "aria-label": "Note set from another book" }, [
+                element("option", { value: "", text: "Choose a note set…" }),
+                ...others.map((set) => element("option", { value: set.id, text: set.title })),
+            ])
+            select.addEventListener("change", () => {
+                const set = others.find((entry) => entry.id === select.value)
+                if (set) { chooseSet(set) }
+            })
+            holder.replaceChildren(
+                element("p", { class: "ab-hint", text: "New notes in this book will go to the set you pick." }),
+                select,
+                newSet,
+            )
+            select.focus()
+        })
+        const newSet = element("button", {
+            type: "button",
+            class: "ab-link-button",
+            text: "New note set…",
+            onclick: () => createSetFromReader().catch(reportError),
+        })
+        holder.append(button, newSet)
+        return holder
     }
 
     // ---- menu: show/hide, the notes panel, the app's notes page, search scope ----

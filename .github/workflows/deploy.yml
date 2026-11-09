@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  deployments: write
 
 concurrency:
   group: deploy-system-files
@@ -30,4 +31,5 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: "0bfdb544606ce71a8c67be03fabd48ee"
-          command: pages deploy system-files --project-name=availabooks-system
+          command: pages deploy system-files --project-name=availabooks-system --branch=main
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}

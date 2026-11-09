@@ -1,4 +1,6 @@
 const vscode = require("vscode");
+const crypto = require("crypto");
+const http = require("http");
 const https = require("https");
 const { URL } = require("url");
 
@@ -9,16 +11,16 @@ const SESSION_NAME_KEY = "availabooks.sessionName";
 const SESSION_SUPERUSER_KEY = "availabooks.sessionSuperuser";
 const REQUEST_TIMEOUT_MS = 30000;
 
-// `app`'s completeSignIn (app/src/auth/complete.ts) writes the sealed
-// session under one of two cookie names depending on whether the signed-in
-// user has an organization membership WorkOS auto-selected (see
-// setSessionCookie/sessionCookieNameForCourse in app/src/auth/session.ts):
-// the plain legacy name for an identity with no org, or a per-course name
-// when one was selected. This extension has no notion of "which course" —
-// book-publish access is independent of course orgs — so it must accept
-// whichever name the server actually issued rather than assuming one.
+// The account session cookie `app` sets after a Teather (Google) sign-in
+// (ACCOUNT_SESSION_COOKIE in app/src/auth/account-session.ts). Sign-in happens
+// in the browser; app/src/auth/cli-login.tsx hands the cookie back to this
+// extension through a one-time code. The older names are still accepted so a
+// stored session from before the switch is recognised (and then rejected by
+// the server, which prompts a fresh sign-in).
+const ACCOUNT_SESSION_COOKIE = "availabooks-session";
 const LEGACY_SESSION_COOKIE = "availabooks-app-session";
 const COURSE_COOKIE_PREFIX = "availabook-course-";
+const SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000;
 
 let extensionContext;
 
@@ -124,7 +126,7 @@ function findSessionCookie(setCookieHeaders) {
       continue;
     }
     const name = pair.slice(0, eq).trim();
-    if (name === LEGACY_SESSION_COOKIE || name.startsWith(COURSE_COOKIE_PREFIX)) {
+    if (name === ACCOUNT_SESSION_COOKIE || name === LEGACY_SESSION_COOKIE || name.startsWith(COURSE_COOKIE_PREFIX)) {
       found = { name, value: pair.slice(eq + 1).trim() };
     }
   }
@@ -184,74 +186,95 @@ function isSuperuser() {
 }
 
 /**
- * Prompts email + emailed one-time code via VS Code's native input boxes and
- * exchanges them for a sealed WorkOS session (Magic Auth: two JSON POSTs, no
- * browser redirect needed — see app/src/routes/api/auth.ts). Stores the
- * resulting session cookie in SecretStorage. Loops on a wrong/expired code
- * rather than failing the whole flow on one typo.
+ * Waits on a loopback port for the browser to come back from `app`'s CLI sign-in
+ * (`/api/auth/cli/login` → `/login` → Sign in with Google → `/api/auth/cli/complete`),
+ * which redirects to `http://127.0.0.1:<port>/callback?code=…&state=…`.
+ * @param {string} state - Random value the callback must echo.
+ * @returns {Promise<{ port: number, code: Promise<string>, close: () => void }>}
+ */
+function listenForCallback(state) {
+  return new Promise((resolve, reject) => {
+    let settle;
+    let fail;
+    const code = new Promise((res, rej) => {
+      settle = res;
+      fail = rej;
+    });
+    const server = http.createServer((req, res) => {
+      const url = new URL(req.url || "/", "http://127.0.0.1");
+      if (url.pathname !== "/callback") {
+        res.writeHead(404).end();
+        return;
+      }
+      const ok = url.searchParams.get("state") === state && url.searchParams.get("code");
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(
+        ok
+          ? "<!doctype html><title>Signed in</title><p>Signed in to AvailaBooks. You can close this tab and return to VS Code.</p>"
+          : "<!doctype html><title>Sign-in failed</title><p>Sign-in didn't match this request. Try again from VS Code.</p>",
+      );
+      if (ok) {
+        settle(url.searchParams.get("code"));
+      } else {
+        fail(new Error("Sign-in failed: the browser returned an unexpected response."));
+      }
+    });
+    const timer = setTimeout(() => fail(new Error("Sign-in timed out. Please try again.")), SIGN_IN_TIMEOUT_MS);
+    const close = () => {
+      clearTimeout(timer);
+      server.close();
+    };
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      resolve({ port: server.address().port, code, close });
+    });
+  });
+}
+
+/**
+ * Signs in through the browser: opens AvailaBooks' sign-in page (Sign in with
+ * Google, through Teather), waits for it to hand back a one-time code on a
+ * loopback port, and exchanges that for the session cookie, which is stored in
+ * SecretStorage.
  * @param {(text: string) => void} [log]
  */
 async function signIn(log) {
-  if (log) {
-    log("Sign-in required — enter your email in the prompt at the top of the VS Code window.");
-  }
-  const email = await vscode.window.showInputBox({
-    prompt: "Sign in to Availabooks — email address",
-    placeHolder: "you@example.com",
-    ignoreFocusOut: true,
-    validateInput: (value) => (value && value.includes("@") ? null : "Enter a valid email address"),
-  });
-  if (!email) {
-    throw new Error("Sign-in cancelled.");
-  }
-
-  const sendResult = await requestJson("/api/auth/magic/send", { method: "POST", body: { email } });
-  if (sendResult.status < 200 || sendResult.status >= 300) {
-    throw new Error(`Could not send a sign-in code: ${sendResult.json.error || `HTTP ${sendResult.status}`}`);
-  }
-  if (log) {
-    log(`Sent a sign-in code to ${email}.`);
-  }
-
-  for (;;) {
-    const code = await vscode.window.showInputBox({
-      prompt: `Enter the sign-in code emailed to ${email}`,
-      placeHolder: "123456",
-      ignoreFocusOut: true,
-    });
-    if (!code) {
-      throw new Error("Sign-in cancelled.");
+  const state = crypto.randomBytes(24).toString("base64url");
+  const callback = await listenForCallback(state);
+  try {
+    const redirectUri = `http://127.0.0.1:${callback.port}/callback`;
+    const loginUrl = new URL("/api/auth/cli/login", APP_BASE_URL);
+    loginUrl.searchParams.set("redirect_uri", redirectUri);
+    loginUrl.searchParams.set("state", state);
+    if (log) {
+      log("Opening AvailaBooks sign-in in your browser…");
+    }
+    const opened = await vscode.env.openExternal(vscode.Uri.parse(loginUrl.toString()));
+    if (!opened) {
+      throw new Error(`Couldn't open the browser. Open this address to sign in: ${loginUrl}`);
     }
 
-    const verifyResult = await requestJson("/api/auth/magic/verify", { method: "POST", body: { email, code } });
-    if (verifyResult.status >= 200 && verifyResult.status < 300) {
-      const session = findSessionCookie(verifyResult.setCookie);
-      if (!session) {
-        throw new Error("Signed in, but no session cookie was returned. Please try again.");
-      }
-      await storeSession(session);
-      await extensionContext.globalState.update(SESSION_EMAIL_KEY, email);
-      await getProfile(log);
-      if (log) {
-        log(`Signed in as ${email}.`);
-      }
-      return email;
+    const code = await callback.code;
+    const exchange = await requestJson("/api/auth/cli/exchange", { method: "POST", body: { code, state } });
+    const cookie = exchange.json && exchange.json.cookie;
+    if (exchange.status < 200 || exchange.status >= 300 || !cookie || !cookie.name || !cookie.value) {
+      throw new Error(`Sign-in failed: ${(exchange.json && exchange.json.error) || `HTTP ${exchange.status}`}`);
     }
-
-    const retry = await vscode.window.showErrorMessage(
-      `Sign-in failed: ${verifyResult.json.error || `HTTP ${verifyResult.status}`}`,
-      "Try Again",
-    );
-    if (retry !== "Try Again") {
-      throw new Error("Sign-in cancelled.");
+    await storeSession({ name: cookie.name, value: cookie.value });
+    await getProfile(log);
+    const email = signedInEmail() || "your account";
+    if (log) {
+      log(`Signed in as ${email}.`);
     }
+    return email;
+  } finally {
+    callback.close();
   }
 }
 
 /**
- * Clears the stored session. Does not revoke it server-side (WorkOS sealed
- * sessions have no revocation endpoint used elsewhere in this codebase) —
- * it simply expires on its own and is no longer sent by this extension.
+ * Clears the stored session. Does not end it server-side; it expires after
+ * 60 days without use and is no longer sent by this extension.
  */
 async function signOut() {
   await clearStoredSession();
@@ -318,13 +341,16 @@ async function apiRequest(path, options = {}, log) {
  */
 async function cacheProfile(user) {
   const name = { firstName: user.firstName || null, lastName: user.lastName || null };
+  if (user.email) {
+    await extensionContext.globalState.update(SESSION_EMAIL_KEY, user.email);
+  }
   await extensionContext.globalState.update(SESSION_NAME_KEY, name);
   await extensionContext.globalState.update(SESSION_SUPERUSER_KEY, Boolean(user.superuser));
   return name;
 }
 
 /**
- * Fetches the signed-in user's WorkOS profile (`GET /api/auth/me`, mounted
+ * Fetches the signed-in user's profile (`GET /api/auth/me`, mounted
  * in app/src/routes/api/app.ts) and caches { firstName, lastName } in
  * globalState so branch/folder naming (see git.js) doesn't need a network
  * round trip on every use. Returns null when signed out.
@@ -414,7 +440,7 @@ async function updateBookCatalog(slug, entry, log) {
 /**
  * Lists current owners of a book, each as { id, label } — label is a
  * display name/email resolved server-side when available, falling back to
- * the bare WorkOS user id.
+ * the bare account id.
  * @param {string} slug
  * @param {(text: string) => void} [log]
  * @returns {Promise<{ slug: string, owners: { id: string, label: string }[] }>}
@@ -434,7 +460,7 @@ async function addBookOwner(slug, email, log) {
 }
 
 /**
- * Revokes publish access by WorkOS user id, returning the updated owner list.
+ * Revokes publish access by account id, returning the updated owner list.
  * @param {string} slug
  * @param {string} ownerId
  * @param {(text: string) => void} [log]

@@ -88,6 +88,15 @@ add co-authors/details, **AI Instructions** (under Edit → Book) to view and
 edit the book's `AGENTS.md`, and **Manage Book Access** to add co-authors'
 publish access.
 
+### Comprehension prompt
+
+In **Edit Book Info**, the **Reader Tools** card has a **Show the "Comprehension
+Prompt" button** checkbox (config.json's `comprehensionPromptEnabled`). When it's
+on, every chapter ends with a **Comprehension Prompt** button. It copies a prompt
+with the chapter's text that students paste into their own AI assistant, which
+then quizzes them on the chapter one question at a time. Like audio, it takes
+effect the next time you stage or publish.
+
 ### Audio narration
 
 Audio is off until you turn it on for a book. In **Edit Book Info**, the

@@ -28,7 +28,8 @@ memory and fails if the committed file differs.
 Pushing `modules/` (or a hand edit under `system-files/dev/`) runs
 [Build modules](../.github/workflows/build-modules.yml). That workflow rebuilds every
 module, runs the tests, and commits `system-files/dev/` back to the same branch, including
-`main`, when the committed files were stale. On `main` it then deploys `system-files/`
-to the `availabooks-system` Pages project. Other `system-files/` pushes to `main` deploy
-from [Deploy system files](../.github/workflows/deploy.yml). Both need the
-`CLOUDFLARE_API_TOKEN` secret on `availabooks/book-tools` (Pages Edit on the account).
+`main`, when the committed files were stale. On `main` it then deploys `system-files/` to
+the `availabooks-system` Pages project, so `dev/` is live without a manual deploy.
+That snapshot includes whatever `stable/` is already committed. A later promotion
+into `stable/` deploys from [Deploy system files](../.github/workflows/deploy.yml).
+Both need `CLOUDFLARE_API_TOKEN` on `availabooks/tools` (Account / Cloudflare Pages / Edit).

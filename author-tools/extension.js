@@ -207,7 +207,7 @@ async function pickBooksParentFolder(title) {
 
 /**
  * Ensures a signed-in session with a known first/last name, prompting sign-in
- * (and fetching the WorkOS profile) if needed. Returns undefined — after
+ * (and fetching the account profile) if needed. Returns undefined — after
  * showing a warning — if the author declines sign-in or has no name on file.
  * @param {(text: string) => void} [progressLog]
  */
@@ -311,11 +311,12 @@ async function pickPreviewTarget(bookDir, progressLog) {
  * @param {string} target - MANUSCRIPT_BRANCH or a "draft-*" branch name.
  * @param {{firstName: string, lastName: string} | undefined} authorName - Signed-in author, required when bookDir is git-backed.
  * @param {(text: string) => void} runLog
+ * @param {{standalone?: boolean}} [buildOptions] - Passed to buildStaticSite.
  */
-async function buildPreviewFor(bookDir, config, target, authorName, runLog) {
+async function buildPreviewFor(bookDir, config, target, authorName, runLog, buildOptions) {
   if (!isGitRepo(bookDir)) {
     const outDir = manuscriptOutDirFor(bookDir);
-    const { chapterCount } = await buildStaticSite(bookDir, config, outDir, runLog);
+    const { chapterCount } = await buildStaticSite(bookDir, config, outDir, runLog, undefined, buildOptions);
     runLog(`\nBuilt ${chapterCount} chapter page(s) into ${outDir}`);
     return outDir;
   }
@@ -324,7 +325,7 @@ async function buildPreviewFor(bookDir, config, target, authorName, runLog) {
   if (target === ownBranch) {
     await ensureOnOwnDraftBranch(bookDir, authorName.firstName, authorName.lastName, runLog);
     const outDir = draftOutDirForBranch(bookDir, ownBranch);
-    const { chapterCount } = await buildStaticSite(bookDir, config, outDir, runLog);
+    const { chapterCount } = await buildStaticSite(bookDir, config, outDir, runLog, undefined, buildOptions);
     runLog(`\nBuilt ${chapterCount} chapter page(s) into ${outDir}`);
     return outDir;
   }
@@ -332,7 +333,7 @@ async function buildPreviewFor(bookDir, config, target, authorName, runLog) {
   const outDir = target === MANUSCRIPT_BRANCH ? manuscriptOutDirFor(bookDir) : draftOutDirForBranch(bookDir, target);
   const stashInfo = await checkoutForBuild(bookDir, target, runLog);
   try {
-    const { chapterCount } = await buildStaticSite(bookDir, config, outDir, runLog);
+    const { chapterCount } = await buildStaticSite(bookDir, config, outDir, runLog, undefined, buildOptions);
     runLog(`\nBuilt ${chapterCount} chapter page(s) into ${outDir}`);
   } finally {
     await returnToOwnDraft(bookDir, authorName.firstName, authorName.lastName, runLog, stashInfo);
@@ -352,7 +353,7 @@ async function buildPreviewFor(bookDir, config, target, authorName, runLog) {
  * @param {(text: string) => void} runLog
  */
 async function buildAndStagePreview(bookDir, config, target, authorName, runLog) {
-  const outDir = await buildPreviewFor(bookDir, config, target, authorName, runLog);
+  const outDir = await buildPreviewFor(bookDir, config, target, authorName, runLog, { standalone: true });
   const branch = isGitRepo(bookDir) ? target : MANUSCRIPT_BRANCH;
   const stagedUrl = await stagePreview(bookDir, config, outDir, branch, runLog);
   rememberStagedPreview(bookDir, branch, stagedUrl);
