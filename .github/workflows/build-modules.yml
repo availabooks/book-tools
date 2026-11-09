@@ -51,3 +51,14 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Build system modules from source."
           git push
+
+      # A push made with GITHUB_TOKEN does not start other workflows, so the
+      # bot commit above would never reach deploy.yml. Publish the tree this
+      # job just built when it lands on main.
+      - name: Deploy system files
+        if: github.ref == 'refs/heads/main'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: "0bfdb544606ce71a8c67be03fabd48ee"
+          command: pages deploy system-files --project-name=availabooks-system --commit-dirty=true
