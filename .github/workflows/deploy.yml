@@ -1,11 +1,8 @@
 name: Deploy system files
 
+# Manual publish of the committed tree, stable/ included. Dev publishes itself
+# from Build modules; this workflow does not run on push.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "system-files/**"
-      - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
 permissions:
@@ -18,9 +15,6 @@ concurrency:
 
 jobs:
   deploy:
-    # Build modules commits system-files/dev with GITHUB_TOKEN and deploys
-    # itself. This job covers every other push of system-files to main.
-    if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

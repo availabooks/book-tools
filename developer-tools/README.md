@@ -53,11 +53,12 @@ Click the **Availabooks Dev** icon in the activity bar to open the panel:
   (and commit it) before deploying stable.
 - **Deploy System Files** — uploads `tools/system-files/` to Cloudflare
   Pages as it currently sits on disk (both `dev/` and `stable/` in one shot;
-  wrangler only uploads files that actually changed). Pushes to `main` deploy
-  the same snapshot: `system-files/dev/` and `modules/` from
-  [Build modules](../.github/workflows/build-modules.yml), and any other
-  `system-files/` change (including a promotion into `stable/`) from
-  [Deploy system files](../.github/workflows/deploy.yml).
+  wrangler only uploads files that actually changed). Pushes to `main` that
+  change `system-files/dev/` or `modules/` publish `dev/` from
+  [Build modules](../.github/workflows/build-modules.yml). That job leaves the
+  live `stable/` channel as it is. Promoting into `stable/` and deploying it
+  stays this command (or a manual run of
+  [Deploy system files](../.github/workflows/deploy.yml)).
 - **Build** — packages `author-tools/`, `developer-tools/`, or
   `blogger-tools/` itself into a `.vsix` and installs it. Author and Blogger
   Tools are uninstalled first so the new build installs clean; if VS Code
