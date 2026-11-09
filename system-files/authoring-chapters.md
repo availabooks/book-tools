@@ -31,6 +31,12 @@ books/<slug>/
   `01-introduction.md`. This `id` is what `.book-link` references and `config.json`
   itself key off of; renaming a chapter file without updating a stranded `id` breaks
   both silently (the chapter editor's own rename field warns about this).
+- **Appendices.** Add `"appendix": true` to a chapter entry to make it an appendix.
+  Appendices are lettered by their order among the version's appendices ("Appendix A",
+  "Appendix B"), not numbered, so their `filename` can be anything (e.g.
+  `"appendix-a.html"`). Their `##` sections are left unnumbered, their formal figures
+  read "Figure A.1", and a `.book-link` to one reads "Appendix A. Title". List them
+  after the regular chapters.
 - **Never write a real `# H1`** in a chapter body — the build injects its own
   top-level heading from `config.json`'s chapter `title`. Start straight into prose or
   a `##` section.

@@ -1,0 +1,29 @@
+name: Deploy system files
+
+# Manual publish of the committed tree, stable/ included. Dev publishes itself
+# from Build modules; this workflow does not run on push.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: deploy-system-files
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy system files
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: "0bfdb544606ce71a8c67be03fabd48ee"
+          command: pages deploy system-files --project-name=availabooks-system --branch=main
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}

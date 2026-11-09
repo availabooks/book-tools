@@ -619,6 +619,36 @@ function chapterNumberFromFilename(filename) {
 }
 
 /**
+ * A version chapter's display number. A regular chapter's number comes from
+ * its published filename (see chapterNumberFromFilename). A chapter marked
+ * `"appendix": true` in config.json is lettered instead, by its order among
+ * this version's appendices: the first is "A", the second "B", and so on.
+ * Appendix filenames can be anything (e.g. "appendix-a.html"), since they are
+ * never read as numbers.
+ * @param {{filename: string, appendix?: boolean}} chapter - A version chapter, from config.json.
+ * @param {{filename: string, appendix?: boolean}[]} versionChapters - This version's chapter list.
+ * @returns {string} e.g. "3" or "A".
+ */
+function chapterDisplayNumber(chapter, versionChapters) {
+  if (!chapter.appendix) {
+    return chapterNumberFromFilename(chapter.filename);
+  }
+  const index = versionChapters.filter((entry) => entry.appendix).indexOf(chapter);
+  return String.fromCharCode("A".charCodeAt(0) + Math.max(index, 0));
+}
+
+/**
+ * A version chapter's display label, e.g. "Chapter 3" or "Appendix A".
+ * @param {{filename: string, appendix?: boolean}} chapter - A version chapter, from config.json.
+ * @param {{filename: string, appendix?: boolean}[]} versionChapters - This version's chapter list.
+ * @param {string} chapterLabel - config.json's chapterLabel (e.g. "Chapter").
+ */
+function chapterDisplayLabel(chapter, versionChapters, chapterLabel) {
+  const word = chapter.appendix ? "Appendix" : chapterLabel;
+  return `${word} ${chapterDisplayNumber(chapter, versionChapters)}`;
+}
+
+/**
  * Rewrites each `class="book-link"` anchor for one built version of a book.
  * Such a link comes out of pandoc as `<a class="book-link" href="chapter-id">
  * link text</a>` (from markdown `[link text](chapter-id){.book-link}`) — its
@@ -647,9 +677,8 @@ function rewriteBookLinks(html, chapterLabel, versionChapters) {
     }
     const linkText = $link.text();
     const anchor = linkText.trim().toLowerCase().replace(/\s+/g, "-");
-    const chapterNumber = chapterNumberFromFilename(target.filename);
     $link.attr("href", `${target.filename}#${anchor}`);
-    const prefix = `${chapterLabel} ${chapterNumber}. ${target.title}`;
+    const prefix = `${chapterDisplayLabel(target, versionChapters, chapterLabel)}. ${target.title}`;
     $link.text(
       linkText.trim() === target.title.trim() ? prefix : `${prefix}: ${linkText}`,
     );
@@ -741,7 +770,8 @@ function collectFigureNumbers(html) {
     const $figure = $(el);
     const id = $figure.attr("id");
     const captionText = $figure.find("figcaption").first().text();
-    const match = /^Figure\s+([\d.]+):/.exec(captionText);
+    // An appendix's figures are lettered, e.g. "Figure A.1".
+    const match = /^Figure\s+([A-Z\d][\d.]*):/.exec(captionText);
     if (id && match) {
       numbers[id] = match[1];
     }
@@ -908,6 +938,8 @@ module.exports = {
   buildAudioManifestScript,
   removeDivsWithAnyClass,
   chapterNumberFromFilename,
+  chapterDisplayNumber,
+  chapterDisplayLabel,
   rewriteBookLinks,
   prefixFigureNumbers,
   collectFigureNumbers,

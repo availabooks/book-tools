@@ -319,7 +319,7 @@ const MUSE_SIM_SETUPS = {
 
   "ch4-business-day": {
     title: "Run the Business Day",
-    chapter: "Chapter 4: Run Your Small Business with Muse",
+    chapter: "Chapter 4: Running the Business of Life",
     tagline: "Run one full day of a small bakery with Muse: morning briefing, approvals, numbers, and one improvement.",
     checklist: [
       "Review the morning follow up",
@@ -810,7 +810,7 @@ const MUSE_SIM_INDEX = [
   { id: "ch2-website-job", title: "A Job on a Website", chapter: "Chapter 2: Automate the Boring Stuff", ready: true },
   { id: "ch3-scope-build", title: "Scope It and Build It", chapter: "Chapter 3: Build and Ship Your App", ready: true },
   { id: "ch3-share-ship", title: "Share It and Ship Again", chapter: "Chapter 3: Build and Ship Your App", ready: true },
-  { id: "ch4-business-day", title: "Run the Business Day", chapter: "Chapter 4: Run Your Small Business with Muse", ready: true }
+  { id: "ch4-business-day", title: "Run the Business Day", chapter: "Chapter 4: Running the Business of Life", ready: true }
 ];
 if (typeof window !== "undefined") {
   window.MUSE_SIMULATOR_SETUPS = MUSE_SIM_INDEX.map(e => {
