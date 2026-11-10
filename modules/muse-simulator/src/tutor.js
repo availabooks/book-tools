@@ -137,14 +137,28 @@ export function createAdapter() {
                         await actions.type({ text }, ctx)
                         return
                     }
-                    if (kind === "nav" && state && !state.drawer) {
-                        state.drawer = true
+                    if (kind === "nav" && state && !state.menu) {
+                        state.menu = true
+                        state.drawer = false
+                        element._render()
+                    }
+                    // The Connected tab has no Connect buttons. Show the list the lesson is pointing at.
+                    if (kind === "button" && state && state.connTab && state.connTab !== "available") {
+                        state.connTab = "available"
                         element._render()
                     }
                     let node = element.nextControl()
-                    const inDrawer = Boolean(node && node.closest && node.closest(".drawer"))
-                    if (state && state.drawer && kind !== "drawer" && !inDrawer) {
+                    const inPanel = Boolean(node && node.closest && node.closest(".drawer, .menusheet"))
+                    if (state && (state.drawer || state.menu) && kind !== "drawer" && kind !== "menu" && !inPanel) {
                         state.drawer = false
+                        state.menu = false
+                        element._render()
+                        node = element.nextControl()
+                    }
+                    // The avatar and composer only exist on Chat. Go back there to reach them.
+                    if (!node && state && state.view !== "chat" && kind !== "tab") {
+                        state.view = "chat"
+                        state.menu = false
                         element._render()
                         node = element.nextControl()
                     }
