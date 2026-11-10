@@ -119,7 +119,7 @@ describe("tutor control", () => {
         const inst = await createAdapter().attach(el)
         assert.match(el.shadowRoot.textContent, /Data controls/)
         await inst.actions.do({}, ctx())
-        assert.ok(el.shadowRoot.querySelector(".drawer"))
+        assert.ok(el.shadowRoot.querySelector(".menusheet"))
         await inst.actions.do({}, ctx())
         assert.equal(el.lessonState().view, "settings")
         await inst.actions.do({}, ctx())
@@ -147,6 +147,70 @@ describe("tutor control", () => {
         await inst.actions.setup({ id: "connect-email" }, ctx())
         assert.equal(el.lessonState().setup, "ch2-connect-email")
         assert.equal(el.lessonState().title, "Connect Email")
+        el.remove()
+    })
+})
+
+describe("phone behavior", () => {
+    /**
+     * Types a line in the composer and presses Send.
+     * @param {HTMLElement} el
+     * @param {string} text
+     */
+    async function send(el, text) {
+        const before = el.lessonState().step
+        el.shadowRoot.querySelector("#composer-input").value = text
+        el.shadowRoot.querySelector('[data-action="send"]').click()
+        await el.settled(before)
+    }
+    const said = (el) => el._s.messages.filter((m) => m.from === "user").map((m) => m.text)
+
+    it("has the six bottom buttons of the real app and a Menu sheet", async () => {
+        const el = await phone("ch1-first-five-minutes")
+        assert.equal(el.shadowRoot.querySelectorAll("nav.tabbar button").length, 6)
+        el.shadowRoot.querySelector('[data-action="open-menu"]').click()
+        assert.match(el.shadowRoot.querySelector(".menusheet").textContent, /Create a space/)
+        assert.ok(el.shadowRoot.querySelector('[data-action="drawer-nav"][data-id="settings"]'))
+        el.remove()
+    })
+
+    it("does not turn a stray letter into the scripted hello", async () => {
+        const el = await phone("ch1-first-five-minutes")
+        await send(el, "e")
+        assert.equal(el.lessonState().step, 0)
+        assert.deepEqual(said(el), ["e"])
+        el.remove()
+    })
+
+    it("posts a typed wrong answer and shows the step's hint", async () => {
+        const el = await phone("ch3-scope-build")
+        await send(el, "Build Pantry Planner")
+        await send(el, "Anyone who cooks")
+        assert.equal(el.lessonState().step, 1)
+        assert.equal(said(el).length, 2)
+        assert.equal(said(el)[1], "Anyone who cooks")
+        assert.match(el._s.messages.map((m) => m.text || "").join("\n"), /Vague audiences make vague apps/)
+        el.remove()
+    })
+
+    it("does not leave a permission card with no buttons when the wrong choice is tapped", async () => {
+        const el = await phone("ch2-connect-email")
+        const inst = await createAdapter().attach(el)
+        await inst.actions.do({}, ctx())
+        await inst.actions.do({}, ctx())
+        el.shadowRoot.querySelector('[data-action="decision"][data-want="deny"]').click()
+        assert.ok(el.shadowRoot.querySelector('[data-action="decision"][data-want="allow"]'))
+        assert.equal(el.lessonState().step, 2)
+        await inst.actions.do({}, ctx())
+        assert.equal(el.lessonState().done, true)
+        el.remove()
+    })
+
+    it("keeps half-typed text when the phone redraws", async () => {
+        const el = await phone("ch1-first-five-minutes")
+        el.shadowRoot.querySelector("#composer-input").value = "half typed"
+        el._render()
+        assert.equal(el.shadowRoot.querySelector("#composer-input").value, "half typed")
         el.remove()
     })
 })

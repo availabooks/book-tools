@@ -51,6 +51,9 @@ export function normalizeBeat(raw) {
         beat.expect = { kind: "decision", card: String(raw.deny), want: "deny" }
     } else if (raw.idea && typeof raw.idea === "object") {
         beat.expect = { kind: "idea", id: String(raw.idea.id || ""), want: String(raw.idea.want || "accept") }
+    } else if (raw.menu) {
+        beat.expect = { kind: "menu" }
+        beat.target = "menu-tab"
     } else if (raw.drawer) {
         beat.expect = { kind: "drawer" }
         beat.target = "menu"
