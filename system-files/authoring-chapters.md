@@ -8,7 +8,7 @@ some conventions but that one is scoped to the one-time import pipeline.
 
 Chapter markdown is **Pandoc markdown with a small set of house conventions**,
 authored either by hand or through the "Availabooks" chapter editor (a WYSIWYG panel
-in the `tools/author-tools` VS Code extension). Where a convention below has a sharp
+in the `tools/author/vscode` extension). Where a convention below has a sharp
 edge if hand-typed, that's called out explicitly — prefer the editor for those.
 
 ## The book folder
@@ -602,7 +602,12 @@ numbers are known.
 ## Building and previewing
 
 Use the "Availabooks" panel's **Build Preview** (or the Command Palette equivalent)
-after saving chapter edits — it doesn't auto-rebuild on save. **pandoc-crossref must
+after saving chapter edits — it doesn't auto-rebuild on save. From a terminal (or an
+AI agent without VS Code), the `availabooks` CLI in `tools/author/cli` does the same:
+`availabooks check` lints for the silent breakages described above (unknown
+`.book-link` ids, dangling `[@fig:...]` references, malformed `{#fig:...}` ids,
+unpaired footnotes, missing images), `availabooks render <chapter>` prints one
+chapter as built, and `availabooks build` builds the whole site. **pandoc-crossref must
 be installed and on PATH, matching your pandoc version exactly** (release binaries
 are pinned to a specific pandoc + pandoc-types version — see
 [pandoc-crossref's releases](https://github.com/lierdakil/pandoc-crossref/releases)),

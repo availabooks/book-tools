@@ -1,7 +1,7 @@
 // availaTutor — narrated, hands-on lessons that run inside a tool on the page.
 //
 // A lesson (written in a chapter as a `::: {.tutor}` div, see
-// author-tools/html.js's injectTutorLessons) is a list of steps. Each step has
+// author/core/html.js's injectTutorLessons) is a list of steps. Each step has
 // a `say` line (narrated by an MP3 made at build time) and optionally one
 // action for the tool to perform: type, point, run, ... A fake cursor moves
 // to where the action happens, really clicks real buttons, and the tool is

@@ -16,7 +16,7 @@ possible future "obfuscate stable" step — not currently wired up, so `dev/`
 and `stable/` differ only in *what's been promoted*, not in how the code
 looks.)
 
-This is the developer-facing counterpart to `author-tools/`: where that
+This is the developer-facing counterpart to `author/vscode/`: where that
 extension deliberately can't reach `tools/system-files/`, this one is only
 about `tools/system-files/`.
 
@@ -24,7 +24,7 @@ about `tools/system-files/`.
 
 - The Availabooks monorepo open as (or inside) your VS Code workspace — this
   extension walks up from your workspace folder(s) looking for
-  `tools/system-files/dev/`. Unlike `author-tools`, there's no
+  `tools/system-files/dev/`. Unlike the author extension, there's no
   single-book-folder mode: `tools/system-files/` is shared across the whole
   repo, not book-specific.
 - **[Wrangler](https://developers.cloudflare.com/workers/wrangler/)** must be
@@ -59,7 +59,7 @@ Click the **Availabooks Dev** icon in the activity bar to open the panel:
   live `stable/` channel as it is. Promoting into `stable/` and deploying it
   stays this command (or a manual run of
   [Deploy system files](../.github/workflows/deploy.yml)).
-- **Build** — packages `author-tools/`, `developer-tools/`, or
+- **Build** — packages `author/vscode/`, `developer-tools/`, or
   `blogger-tools/` itself into a `.vsix` and installs it. Author and Blogger
   Tools are uninstalled first so the new build installs clean; if VS Code
   asks for a reload, reload and install the `.vsix` (or rebuild).

@@ -176,7 +176,7 @@
 
     /**
      * The chapter's feedback blocks, in document order — the same elements
-     * tools/author-tools/html.js's injectChapterAudio marks with
+     * tools/author/core/html.js's injectChapterAudio marks with
      * data-audio-id on audio books: every direct child of the post-body
      * except footnotes, with a top-level ul/ol split into its own li's.
      * Worked out here from the DOM so feedback doesn't depend on the

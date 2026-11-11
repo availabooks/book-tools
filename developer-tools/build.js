@@ -2,9 +2,12 @@ const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
 
+// packageCommand defaults to `npx vsce package`. The author extension has its
+// own script because it depends on ../core through a file: link, which vsce
+// can't package as a symlink (see author/vscode/package.json's "package").
 const EXTENSIONS = {
   developer: { dir: "developer-tools", label: "Availabooks Developer Tools" },
-  author: { dir: "author-tools", label: "Availabooks Author Tools" },
+  author: { dir: "author/vscode", label: "Availabooks Author Tools", packageCommand: "npm run package" },
   blogger: { dir: "blogger-tools", label: "Availabooks Blogger Tools" },
 };
 
@@ -89,7 +92,7 @@ async function buildExtensionVsix(repoRoot, target, log) {
   // version installs into its own folder.
   bumpPatchVersion(cwd, log);
   await runCommand("npm install", cwd, log);
-  await runCommand("npx vsce package", cwd, log);
+  await runCommand(info.packageCommand || "npx vsce package", cwd, log);
   log(`\n${info.label} packaged. Check tools/${info.dir}/ for the generated .vsix.`);
 
   const { name, version } = JSON.parse(fs.readFileSync(path.join(cwd, "package.json"), "utf8"));

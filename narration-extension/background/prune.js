@@ -8,7 +8,7 @@ const SITE_ORIGIN = "https://availabooks.com";
 const APP_ORIGIN = "https://app.availabooks.com";
 
 // <script type="application/json" id="audio-manifest">[...]</script> — see
-// tools/author-tools/html.js's injectChapterAudio. Regex rather than
+// tools/author/core/html.js's injectChapterAudio. Regex rather than
 // DOMParser since this runs in the background service worker, which has no
 // document/DOMParser available.
 const MANIFEST_PATTERN = /<script[^>]*id=["']audio-manifest["'][^>]*>([\s\S]*?)<\/script>/i;

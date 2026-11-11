@@ -3,7 +3,7 @@ const path = require("path");
 
 const { kvGetJson, kvPutJson, listPagesProjectHosts } = require("./wrangler");
 
-// Same shape as author-tools/bookScaffold.js's SLUG_PATTERN and
+// Same shape as author/core/bookScaffold.js's SLUG_PATTERN and
 // staticDeploy.js's PROJECT_NAME_PATTERN — this is config.json's appSlug,
 // which is what the router (router/src/worker.js) matches against.
 const SLUG_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;

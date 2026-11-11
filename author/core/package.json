@@ -1,0 +1,17 @@
+{
+  "name": "availabooks-author-core",
+  "version": "0.0.1",
+  "description": "Build, preview, and deploy logic for Availabooks books, shared by the VS Code extension (../vscode) and the CLI (../cli). Plain Node — no editor dependencies.",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0",
+    "entities": "^5.0.0",
+    "jimp": "^1.6.1",
+    "js-yaml": "^4.1.0",
+    "pagefind": "^1.5.2"
+  }
+}

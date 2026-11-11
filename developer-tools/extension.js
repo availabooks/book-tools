@@ -251,7 +251,7 @@ async function pickBookToAuthorize(repoRoot, alreadyAuthorized) {
 /**
  * Command Palette flow for managing which book slugs the router (see
  * router/src/worker.js) proxies to production — a QuickPick loop, same
- * shape as author-tools' "Manage publish access" flow: pick "Authorize a
+ * shape as the author extension's "Manage publish access" flow: pick "Authorize a
  * book…" to add one, "Refresh catalog details" to re-copy every authorized
  * book's landing-page details from its config.json, or pick an existing
  * entry to revoke it.
@@ -482,7 +482,7 @@ class DeveloperToolsController {
   }
 
   /**
-   * Packages the developer-tools, author-tools, or blogger-tools extension into a .vsix.
+   * Packages the developer-tools, author/vscode, or blogger-tools extension into a .vsix.
    * @param {'developer'|'author'|'blogger'} target
    */
   runBuild(target) {

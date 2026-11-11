@@ -37,7 +37,7 @@ or a `CORS_ORIGINS` change.
     player works too.
   - Don't prune until you've published: prune only keeps clips that
     *published* chapters use.
-- Source: `tools/author-tools/narration.js`. Its text rules are a port of
+- Source: `tools/author/core/narration.js`. Its text rules are a port of
   `content/extract.js`, so keep the two in sync.
 
 ## Status
@@ -129,11 +129,11 @@ clips**, review the list, then confirm the delete. See
   `background/upload.js`.
 - **No chapter-id/paragraph-number bookkeeping.** Paragraph ids are stable
   content hashes already baked into the page (`#audio-manifest`,
-  `tools/author-tools/html.js`'s `paragraphHashId`), so the extension just
+  `tools/author/core/html.js`'s `paragraphHashId`), so the extension just
   reads and reuses them — no guessing at numbering or hostname→slug maps.
 - **Auth is just the browser's existing cookie.** `credentials: "include"`
   on the upload fetch is sufficient; there's no sign-in flow to build into
-  the extension (contrast `tools/author-tools/authClient.js`'s VS Code
+  the extension (contrast `tools/author/core/authClient.js`'s VS Code
   magic-link flow, which exists only because a VS Code extension has no
   browser cookie jar to inherit from).
 - **Resumability is just persisted per-item state**, not a scheduling

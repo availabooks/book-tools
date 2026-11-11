@@ -1,6 +1,6 @@
 // Runs on https://availabooks.com/* chapter pages. Reads the same
 // #audio-manifest tag audio-player.js consumes (see
-// tools/author-tools/html.js's injectChapterAudio/paragraphHashId) and
+// tools/author/core/html.js's injectChapterAudio/paragraphHashId) and
 // returns each narratable element's stable id + text. Does not scrape the
 // DOM to build the list itself — the manifest is the authoritative,
 // ordered list per CHROME_EXTENSION_AUDIO_INTEGRATION.md, and covers more
