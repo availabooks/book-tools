@@ -1,9 +1,15 @@
 // Synced storage: a small key/value store for reader state (skills a reader
-// marked as known, font zoom, and whatever comes next). Free readers keep it
-// in this browser's localStorage. When a signed-in reader's account holds the
-// "sync" entitlement, the same values mirror to the Pro app's /api/state
-// (R2: users/{id}/state/{key}.json) so they follow the login to other
-// browsers and devices.
+// marked as known, font zoom, and whatever comes next). Signed-out readers keep
+// it in this browser's localStorage. When a signed-in reader's account holds
+// the "sync" entitlement, the same values mirror to an account copy so they
+// follow the login to other browsers and devices:
+//   - free (Google) accounts: their Teather folder, through the app's hidden
+//     /teather-bridge iframe (app/public/teather-bridge.js), which is already
+//     signed in to Teather. Values the app kept for them before (R2) are moved
+//     over the first time, then removed from the app.
+//   - AvailaBooks accounts, or when the bridge can't be used (a site outside
+//     availabooks.com, or Teather signed in as someone else): the Pro app's
+//     /api/state (R2: users/{id}/state/{key}.json).
 //
 //     const store = syncedStorage.define("learner-known:js", {
 //         initial: () => [],
@@ -34,6 +40,8 @@
     const KEY_PATTERN = /^[a-z][a-z0-9-]*(:[_a-zA-Z0-9][_a-zA-Z0-9-]*)*$/
     const BATCH_MAX = 25                        // app/src/state/user-state.ts STATE_BATCH_MAX
     const MERGES = ["union", "newest", "account"]
+    const BRIDGE = "availabooks-state"          // app/public/teather-bridge.js
+    const BRIDGE_TIMEOUT_MS = 8000
 
     const stores = new Map()                    // key -> record
     let userId = null                           // whose copy is active, or null for anonymous
@@ -41,6 +49,10 @@
     let pushTimer = null
     const pullKeys = new Set()
     let pullScheduled = false
+    let backend = Promise.resolve("http")       // where the account copy lives: "http" (the app) or "teather"
+    let backendKind = "http"                    // the same, once known
+    let bridge = null                           // the hidden /teather-bridge iframe, once opened
+    const movingFromApp = new Set()             // keys just found in the app's copy, to be moved to Teather
 
     // ---- browser storage (every access guarded: private windows, blocked storage) ----
 
@@ -229,12 +241,25 @@
 
     // ---- talking to the Pro app ----
 
+    function appUrl() {
+        return (window.globals && window.globals.appUrl) || "https://app.availabooks.com"
+    }
+
     function stateUrl(path = "") {
-        const appUrl = (window.globals && window.globals.appUrl) || "https://app.availabooks.com"
-        return `${appUrl}/api/state${path}`
+        return `${appUrl()}/api/state${path}`
     }
 
     async function fetchStates(keys) {
+        return (await backend) === "teather" ? fetchFromTeather(keys) : fetchFromApp(keys)
+    }
+
+    async function postBatch(items, keepalive) {
+        if ((await backend) !== "teather") return postToApp(items, keepalive)
+        const reply = await askBridge("set", { items: items.map(({ key, value }) => ({ key, value })) })
+        return reply.results || []
+    }
+
+    async function fetchFromApp(keys) {
         const response = await fetch(stateUrl(`?keys=${keys.map(encodeURIComponent).join(",")}`), {
             credentials: "include",
             headers: { Accept: "application/json" },
@@ -245,7 +270,7 @@
 
     // text/plain keeps this a CORS "simple" request: browsers won't reliably
     // preflight a keepalive fetch, and the server's Origin check still guards it.
-    async function postBatch(items, keepalive) {
+    async function postToApp(items, keepalive) {
         const response = await fetch(stateUrl("/batch"), {
             method: "POST",
             credentials: "include",
@@ -255,6 +280,112 @@
         })
         if (!response.ok) throw new Error(`POST /api/state/batch ${response.status}`)
         return (await response.json()).results || []
+    }
+
+    /** Removes the app's copy of a key once it has moved to Teather. */
+    function removeFromApp(key) {
+        fetch(stateUrl(`/${encodeURIComponent(key)}`), { method: "DELETE", credentials: "include" })
+            .catch(() => {}) // it stays in the app until a later move; nothing reads it there meanwhile
+    }
+
+    // ---- talking to Teather, through the app's bridge iframe ----
+
+    function openBridge() {
+        if (bridge) return bridge
+        const url = `${appUrl()}/teather-bridge`
+        const frame = document.createElement("iframe")
+        frame.src = url
+        frame.hidden = true
+        frame.tabIndex = -1
+        frame.title = "AvailaBooks sync"
+        frame.setAttribute("aria-hidden", "true")
+        const loaded = new Promise((resolve, reject) => {
+            frame.addEventListener("load", resolve, { once: true })
+            setTimeout(() => reject(new Error("synced-storage: the Teather bridge didn't load")), BRIDGE_TIMEOUT_MS)
+        })
+        loaded.catch(() => {})
+        bridge = { frame, origin: new URL(url).origin, loaded, pending: new Map(), nextId: 1 }
+        ;(document.body || document.documentElement).appendChild(frame)
+        return bridge
+    }
+
+    async function askBridge(op, fields = {}) {
+        const b = openBridge()
+        await b.loaded
+        return new Promise((resolve, reject) => {
+            const id = b.nextId++
+            const timer = setTimeout(() => {
+                b.pending.delete(id)
+                reject(new Error("synced-storage: the Teather bridge didn't answer"))
+            }, BRIDGE_TIMEOUT_MS)
+            b.pending.set(id, (reply) => {
+                clearTimeout(timer)
+                if (reply.ok) resolve(reply)
+                else reject(new Error(`synced-storage: Teather bridge: ${reply.error}`))
+            })
+            b.frame.contentWindow.postMessage({ bridge: BRIDGE, id, op, ...fields }, b.origin)
+        })
+    }
+
+    window.addEventListener("message", (event) => {
+        const message = event.data
+        if (!bridge || event.origin !== bridge.origin || !message || message.bridge !== BRIDGE) return
+        if (message.type === "change") {
+            // another device or tab changed a key in the reader's Teather folder
+            const record = stores.get(message.key)
+            if (record && mirrored(record) && backendKind === "teather") {
+                const account = message.value === null ? null : { value: message.value, updatedAt: message.updatedAt }
+                if (adopt(record, account)) schedulePush(record.debounceMs)
+            }
+            return
+        }
+        const done = bridge.pending.get(message.id)
+        if (done) {
+            bridge.pending.delete(message.id)
+            done(message)
+        }
+    })
+
+    /**
+     * Where this reader's account copy lives: Teather for a free (Google) account whose Teather sign-in on the
+     * app is the same person, otherwise the app.
+     */
+    async function chooseBackend(user) {
+        if (user.accountType !== "google" || !user.email) return "http"
+        // only availabooks.com pages share the app's Teather sign-in (and may frame the bridge)
+        if (!/(^|\.)availabooks\.com$/.test(window.location.hostname)) return "http"
+        try {
+            const hello = await askBridge("hello")
+            if (hello.email && hello.email === String(user.email).toLowerCase()) return "teather"
+        } catch (error) {
+            console.warn("synced-storage: keeping reader state in the app; Teather can't be reached here", error)
+        }
+        return "http"
+    }
+
+    /**
+     * Loads keys from Teather. A key Teather doesn't have yet is looked up once in the app's copy (R2), so a
+     * reader's earlier settings move over; pull() then sends those to Teather and removes them from the app.
+     */
+    async function fetchFromTeather(keys) {
+        const items = (await askBridge("get", { keys })).items || {}
+        const meta = readMeta()
+        const unchecked = keys.filter((key) => !items[key] && !(meta[key] && meta[key].appChecked))
+        if (unchecked.length) {
+            try {
+                const old = await fetchFromApp(unchecked)
+                for (const key of unchecked) {
+                    if (old[key]) {
+                        items[key] = old[key]
+                        movingFromApp.add(key)
+                    }
+                    updateMeta(key, { appChecked: true })
+                }
+            } catch (error) {
+                // the app couldn't be reached: look again on a later page
+            }
+        }
+        return items
     }
 
     // ---- pulling the account copy (sign-in, page load, stores defined later) ----
@@ -284,7 +415,14 @@
         for (const key of keys) {
             const record = stores.get(key)
             if (!record) continue
-            if (items && userId === forUser) needsPush = adopt(record, items[key] || null) || needsPush
+            if (items && userId === forUser) {
+                needsPush = adopt(record, items[key] || null) || needsPush
+                if (movingFromApp.delete(key)) {
+                    // the value came from the app's copy: send it to Teather, then remove it from the app
+                    updateMeta(key, { dirty: true, moveFromApp: true })
+                    needsPush = true
+                }
+            }
             settle(record)
         }
         if (needsPush) schedulePush(0)
@@ -384,7 +522,11 @@
         if (result.ok) {
             // edited again while the request was out: stays dirty for the next push
             const entry = readMeta()[result.key] || {}
-            updateMeta(result.key, { etag: result.etag, dirty: entry.updatedAt !== sent.updatedAt })
+            updateMeta(result.key, { etag: result.etag ?? null, dirty: entry.updatedAt !== sent.updatedAt })
+            if (entry.moveFromApp && backendKind === "teather") {
+                updateMeta(result.key, { moveFromApp: false })
+                removeFromApp(result.key)
+            }
             return false
         }
         if (result.conflict) {
@@ -458,6 +600,12 @@
             userId = next
             for (const record of stores.values()) notify(record, loadValue(record))
         }
+
+        // pulls and pushes wait for this; it opens the Teather bridge only for free (Google) accounts
+        backend = (next ? chooseBackend(user) : Promise.resolve("http")).then((kind) => {
+            if (userId === next) backendKind = kind
+            return kind
+        })
 
         for (const record of stores.values()) {
             if (mirrored(record) && (previous !== next || firstAnswer)) queuePull(record.key)

@@ -3,7 +3,9 @@
 Book pages keep small bits of per-reader state: the skills a reader marked as known, their font zoom, and whatever comes next. Store these with `window.syncedStorage` (`dev/synced-storage.js`), not `localStorage` directly.
 
 - **Free readers:** values stay in this browser's `localStorage`.
-- **Signed-in readers with the `sync` entitlement:** the same values are also saved to their account, so they follow the login to other browsers and devices. The account copy lives in the Pro app at `/api/state`, which stores `users/{id}/state/{key}.json` in R2.
+- **Signed-in readers with the `sync` entitlement:** the same values are also saved to their account, so they follow the login to other browsers and devices. Where the account copy lives depends on the account:
+  - **Free (Google) accounts:** in the reader's own Teather folder (`state.json` in their Google Drive). Book pages on availabooks.com addresses reach it through a hidden iframe, `https://app.availabooks.com/teather-bridge`, which is already signed in to Teather. Values kept in the app before are moved over the first time and then removed from the app.
+  - **AvailaBooks accounts, and pages where the bridge can't be used** (a book outside availabooks.com, or Teather signed in as someone else): in the Pro app at `/api/state`, which stores `users/{id}/state/{key}.json` in R2.
 
 A new feature needs no server change. Define a store and use it.
 
