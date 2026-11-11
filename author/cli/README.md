@@ -23,6 +23,24 @@ links `../core`, so edits there take effect immediately.)
 pandoc-crossref (which must be built for your exact pandoc version), git, and
 — only for staging/publishing and audio — wrangler and edge-tts.
 
+## Install without npm (single file)
+
+To put the CLI on a machine that has Node but no copy of the repo (and
+without running `npm install` there), build one self-contained file:
+
+```bash
+npm install          # once, here
+npm run bundle       # writes dist/availabooks.cjs (about 4 MB)
+```
+
+Copy `dist/availabooks.cjs` to the other machine and run it with
+`node availabooks.cjs <command>` — or save it as `availabooks` somewhere on
+the PATH with a wrapper like `exec node /path/to/availabooks.cjs "$@"`. It
+still needs pandoc, pandoc-crossref and git on that machine. The Pagefind
+search indexer is downloaded the first time a book is built (about 20 MB, cached
+in `~/.availabooks/`), so that first build needs internet access. Rebuild the
+bundle after changing `../core` or this folder.
+
 ## Commands
 
 | Command | What it does |
