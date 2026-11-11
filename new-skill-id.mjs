@@ -2,7 +2,7 @@
 // Prints new random skill ids for a book's skills.yaml: three characters, a
 // lowercase letter then two lowercase letters or digits, never one already in
 // the book's skills.yaml, reserved, or used as a class anywhere in the repo
-// (see tools/author-tools/skills.js).
+// (see tools/author/core/skills.js).
 //
 //   node tools/new-skill-id.mjs <book> [count]
 //   node tools/new-skill-id.mjs <book> [count] --append    also adds stub entries to skills.yaml
@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url"
 
 const require = createRequire(import.meta.url)
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-const { SKILLS_FILE, loadSkills, classesInRepo, newSkillIds } = require(path.join(repoRoot, "tools", "author-tools", "skills.js"))
+const { SKILLS_FILE, loadSkills, classesInRepo, newSkillIds } = require(path.join(repoRoot, "tools", "author", "core", "skills.js"))
 
 const args = process.argv.slice(2)
 const append = args.includes("--append")

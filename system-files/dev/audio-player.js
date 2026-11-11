@@ -1,5 +1,5 @@
 // Chapter audio narration: plays per-paragraph clips declared in the page's
-// #audio-manifest script tag (see tools/author-tools/html.js's
+// #audio-manifest script tag (see tools/author/core/html.js's
 // injectChapterAudio), highlighting whichever paragraph is currently playing
 // and auto-advancing to the next clip. The manifest lists every narratable
 // paragraph in the chapter, not just narrated ones — clips are uploaded

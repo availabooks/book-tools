@@ -2,7 +2,7 @@
 // start of a chat, saying where their code runs, how code should be written
 // for them, and what they know so far. It's built for any point on the page
 // from the book's skills (book.json's "skills", from the book's skills.yaml;
-// see tools/author-tools/skills.js): everything taught in earlier chapters,
+// see tools/author/core/skills.js): everything taught in earlier chapters,
 // everything tagged so far in this one, and anything the reader has marked as
 // already known.
 //

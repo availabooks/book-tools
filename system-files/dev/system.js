@@ -275,7 +275,7 @@ function updateLoginButton() {
 
 /**
  * Lazily imports and initializes this page's Pagefind search bundle (see
- * tools/author-tools/pagefindIndex.js, which builds one per book version
+ * tools/author/core/pagefindIndex.js, which builds one per book version
  * into <versionOutDir>/pagefind/). The URL is built from location.href, not
  * a bare relative specifier, because system.js itself is a classic (non-
  * module) script loaded from a shared origin (availabooks-system.pages.dev,
