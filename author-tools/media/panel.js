@@ -266,7 +266,7 @@ function AccountRow() {
       { class: "account-row" },
       signedInEmail.val
         ? span({ class: "choice-hint" }, `Signed in as ${signedInEmail.val}`)
-        : span({ class: "choice-hint" }, "Not signed in"),
+        : span({ class: "choice-hint" }, "Not signed in (needs an AvailaBooks account)"),
       signedInEmail.val
         ? ghostButton("Sign out", () => vscode.postMessage({ type: "signOut" }))
         : ghostButton("Sign in", () => vscode.postMessage({ type: "signIn" })),

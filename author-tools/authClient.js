@@ -11,10 +11,12 @@ const SESSION_NAME_KEY = "availabooks.sessionName";
 const SESSION_SUPERUSER_KEY = "availabooks.sessionSuperuser";
 const REQUEST_TIMEOUT_MS = 30000;
 
-// The account session cookie `app` sets after a Teather (Google) sign-in
+// The account session cookie `app` sets after sign-in
 // (ACCOUNT_SESSION_COOKIE in app/src/auth/account-session.ts). Sign-in happens
 // in the browser; app/src/auth/cli-login.tsx hands the cookie back to this
-// extension through a one-time code. The older names are still accepted so a
+// extension through a one-time code. Author Tools take only an AvailaBooks
+// account (email and password): that sign-in page offers no Google option,
+// and the app refuses to hand over a Google account's session. The older names are still accepted so a
 // stored session from before the switch is recognised (and then rejected by
 // the server, which prompts a fresh sign-in).
 const ACCOUNT_SESSION_COOKIE = "availabooks-session";
@@ -187,7 +189,7 @@ function isSuperuser() {
 
 /**
  * Waits on a loopback port for the browser to come back from `app`'s CLI sign-in
- * (`/api/auth/cli/login` → `/login` → Sign in with Google → `/api/auth/cli/complete`),
+ * (`/api/auth/cli/login` → `/login` → AvailaBooks account sign-in → `/api/auth/cli/complete`),
  * which redirects to `http://127.0.0.1:<port>/callback?code=…&state=…`.
  * @param {string} state - Random value the callback must echo.
  * @returns {Promise<{ port: number, code: Promise<string>, close: () => void }>}
@@ -232,8 +234,8 @@ function listenForCallback(state) {
 }
 
 /**
- * Signs in through the browser: opens AvailaBooks' sign-in page (Sign in with
- * Google, through Teather), waits for it to hand back a one-time code on a
+ * Signs in through the browser: opens AvailaBooks' sign-in page (an
+ * AvailaBooks account, email and password), waits for it to hand back a one-time code on a
  * loopback port, and exchanges that for the session cookie, which is stored in
  * SecretStorage.
  * @param {(text: string) => void} [log]
@@ -334,12 +336,29 @@ async function apiRequest(path, options = {}, log) {
 }
 
 /**
+ * Whether a `GET /api/auth/me` user is an AvailaBooks (email and password)
+ * account — the only kind Author Tools accept. Google accounts and course-only
+ * (Voshi) sessions are not.
+ * @param {{ accountType?: string }} user
+ */
+function isAvailabooksAccount(user) {
+  return user.accountType === "availabooks";
+}
+
+/**
  * Caches the parts of a `GET /api/auth/me` user that this extension keeps
  * around — { firstName, lastName } and the superuser flag — and returns the
  * name.
- * @param {{ firstName?: string, lastName?: string, superuser?: boolean }} user
+ * Signs out (and throws) when the account isn't an AvailaBooks account.
+ * @param {{ firstName?: string, lastName?: string, superuser?: boolean, accountType?: string }} user
  */
 async function cacheProfile(user) {
+  if (!isAvailabooksAccount(user)) {
+    await signOut();
+    throw new Error(
+      "AvailaBooks Author Tools need an AvailaBooks account (email and password), not a Google account. Sign in again with an AvailaBooks account.",
+    );
+  }
   const name = { firstName: user.firstName || null, lastName: user.lastName || null };
   if (user.email) {
     await extensionContext.globalState.update(SESSION_EMAIL_KEY, user.email);
@@ -369,7 +388,8 @@ async function getProfile(log) {
  * prompting — unlike getProfile, an expired session or network failure is
  * silently ignored instead of starting sign-in. Run at startup so the
  * superuser flag stays current (e.g. for sessions from before the server
- * reported it). Resolves true when the cached profile was updated.
+ * reported it). A session that isn't an AvailaBooks account is signed out.
+ * Resolves true when the cached profile was updated or cleared.
  */
 async function refreshProfileQuietly() {
   const session = await getStoredSession();
@@ -384,6 +404,12 @@ async function refreshProfileQuietly() {
     }
     if (result.status < 200 || result.status >= 300 || !result.json.user) {
       return false;
+    }
+    if (!isAvailabooksAccount(result.json.user)) {
+      // A Google session stored before Author Tools required an AvailaBooks
+      // account: drop it, so the next action asks for an AvailaBooks sign-in.
+      await signOut();
+      return true;
     }
     await cacheProfile(result.json.user);
     return true;
