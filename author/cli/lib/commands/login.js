@@ -82,11 +82,12 @@ async function runBackgroundChild(flags) {
 
 module.exports = {
   name: "login",
-  summary: "Sign in to Availabooks through the browser (Google).",
+  summary: "Sign in to Availabooks through the browser (AvailaBooks account).",
   usage: `availabooks login [--no-wait] [--no-browser]
 
-Prints a sign-in URL and opens it in the default browser. After signing in
-with Google, the browser hands the session back to this machine on a
+Prints a sign-in URL and opens it in the default browser. Sign in with an
+AvailaBooks account (email and password); Google accounts are not accepted.
+After signing in, the browser hands the session back to this machine on a
 127.0.0.1 port, so the browser has to run on the same machine as the CLI.
 
   --no-wait     Print the URL and exit immediately; sign-in finishes in the

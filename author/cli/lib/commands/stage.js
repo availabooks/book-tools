@@ -3,7 +3,7 @@ const { initAuth, resolveBook, resolveTarget, translateAuthError } = require("..
 
 module.exports = {
   name: "stage",
-  summary: "Build a branch and put it online as an unlisted preview URL.",
+  summary: "Build a branch and put it online as an unlisted preview URL (the usual way to review changes).",
   usage: `availabooks stage [--branch mine|manuscript|draft-<name>] [--book <path>]
 
 Builds the branch (like \`availabooks build\`) and uploads it to the book's

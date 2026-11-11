@@ -53,9 +53,9 @@ editors (edit the markdown and JSON files directly instead).
 | `guide [topic]` | The chapter-writing conventions from `tools/system-files/authoring-chapters.md`, by topic. | — |
 | `check [chapter...]` | Lints for mistakes that build "fine" but leave a broken page: unknown `.book-link`/`.figure-link` targets, dangling `[@fig:...]` refs, malformed `{#fig:...}` ids, unpaired footnotes, missing images, stray `# H1`s, config.json ids that match no file, invalid assessment JSON. | — |
 | `render <chapter>` | One chapter as built, as plain text (or `--html`). No sign-in, no branch switching. | — |
-| `build [--branch ...]` | The whole site, into `<repo>/local/`. | Build Preview |
+| `stage [--branch ...]` | **The usual way to look at changes.** Builds and uploads an unlisted `*.pages.dev` preview; prints the URL. | Stage Preview Online |
+| `build [--branch ...]` | The whole site, into `<repo>/local/`, for a local preview when you can't stage. | Build Preview |
 | `serve [--branch ...]` | Serves a built preview at `http://127.0.0.1:<port>`. | Open Preview Locally |
-| `stage [--branch ...]` | Builds and uploads an unlisted `*.pages.dev` preview; prints the URL. | Stage Preview Online |
 | `publish [--share]` | Publishes the manuscript to availabooks.com/`<slug>`. | Publish Manuscript to Web |
 | `publish-interviews` | Publishes `interviews/` to EPIC. | Publish Interviews to EPIC |
 | `draft list\|save\|merge\|discard` | The draft/manuscript workflow. `merge` takes `--on-conflict draft\|manuscript\|abort`. | Save / Merge / Discard Draft |
@@ -70,7 +70,7 @@ editors (edit the markdown and JSON files directly instead).
 | `init --title <t>` | Turns a freshly cloned empty repo into a new book. | Initialize New Book |
 | `add <repo>` | Clones a book into `./books/` and sets it up. | Add Book |
 | `admin new-book\|invite\|repo` | Superuser tools (need `gh`). | Availabooks Admin |
-| `login [--no-wait] [--no-browser]` | Sign in with Google in the browser. | Sign In |
+| `login [--no-wait] [--no-browser]` | Sign in with an AvailaBooks account (email and password) in the browser. | Sign In |
 | `whoami` / `logout` | Show or forget the session. | Sign Out |
 
 `availabooks <command> --help` has the details for each. Put the command first
@@ -110,9 +110,12 @@ wait on a blocking command:
 
 ```bash
 availabooks login --no-wait --json   # prints {"url": ...} and exits at once
-# ...open the URL and sign in with Google...
+# ...open the URL and sign in with an AvailaBooks account (email and password)...
 availabooks whoami                   # exit 0 once signed in, 4 until then
 ```
+
+Only an AvailaBooks account works; Google sign-in is no longer offered, and a
+Google session saved before that change is signed out the next time the CLI checks it.
 
 The session lives in `~/.config/availabooks/session.json` (mode 0600; set
 `AVAILABOOKS_CONFIG_DIR` to move it), separate from the VS Code extension's.

@@ -2,7 +2,7 @@
   "name": "availabooks-author-tools",
   "displayName": "Availabooks Author Tools",
   "description": "Build and deploy Availabooks chapters/assessments to Cloudflare Pages without Python or API access",
-  "version": "0.0.12",
+  "version": "0.0.14",
   "publisher": "Availabookscom",
   "private": true,
   "repository": {

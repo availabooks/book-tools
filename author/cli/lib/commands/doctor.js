@@ -82,7 +82,10 @@ Exits with code 3 if anything required is missing.`,
     } else {
       const verified = await authClient.refreshProfileQuietly();
       name = authClient.signedInName();
-      add("sign-in", verified ? "ok" : "warn", `${authClient.signedInEmail()}${verified ? "" : " (couldn't confirm with the server)"}`,
+      if (!authClient.signedInEmail()) {
+        // The refresh signed out a stored Google session.
+        add("sign-in", "warn", "Signed out: this session was a Google account. The author tools need an AvailaBooks account (email and password).", "availabooks login");
+      } else add("sign-in", verified ? "ok" : "warn", `${authClient.signedInEmail()}${verified ? "" : " (couldn't confirm with the server)"}`,
         verified ? undefined : "If commands fail with a sign-in error, run `availabooks login`.");
     }
 

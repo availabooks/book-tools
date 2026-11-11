@@ -79,7 +79,9 @@ no manual `git clone` needed either way:
   workspace's `books/` folder.
 
 Either way, once it's cloned: click **Initialize New Book** (or, via "Add
-Book…", you're taken straight into the same prompt), sign in if prompted,
+Book…", you're taken straight into the same prompt), sign in if prompted
+(Author Tools need an AvailaBooks account, email and password; a Google
+sign-in isn't accepted),
 and enter the book's title. Its slug is always the repo's own name (the
 folder it's cloned into) — not something you type separately, so there's
 exactly one name to keep straight for a book. This scaffolds `config.json`,

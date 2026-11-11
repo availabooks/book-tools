@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Source for system files. Vite bundles each module into ../system-files/dev/.",
   "scripts": {
+    "dev": "node scripts/dev.js",
     "build": "node scripts/build.js",
     "test": "node --test \"*/test/*.test.mjs\""
   },

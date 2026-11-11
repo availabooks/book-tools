@@ -1,7 +1,7 @@
 /* =====================================================================
    Muse phone simulator for the Hire Your First Agent book.
    One element:  <muse-simulator setup="ch1-first-five-minutes"></muse-simulator>
-   Attributes:   setup, theme ("light" | "dark" | "auto"), guide ("panel" | "external")
+   Attributes:   setup, theme ("light" | "dark" | "auto")
    Events:       muse-simulator-complete, muse-simulator-step
    The phone is always free to use. A lesson script (a catalog setup, or beats
    the tutor installs) is what Muse follows when a move matches. The tutor
@@ -26,7 +26,7 @@ const CONNECT_GMAIL_INTRO = [
 const CONNECT_GMAIL_OPEN = [
   {
     expect: { kind: "button", id: "open-connectors" }, target: "btn-open-connectors", check: 0,
-    guide: { screen: "connectors", text: "These are the services you can link. Nothing is connected yet. Tap Connect on Gmail." },
+    guide: { screen: "connectors", text: "These are the services you can link. Nothing is connected yet. Tap View on Gmail." },
     say: []
   },
   {
@@ -95,13 +95,13 @@ const MUSE_SIM_SETUPS = {
         log: "Connected Gmail during the first run",
         say: [
           { from: "agent", text: "Gmail is connected. Notice how short that was: a hello, a name, and one connection. No questionnaire, no profile form." },
-          { from: "agent", text: "One last first run moment: open the sidebar with the menu button at the top left and look at the name on top. That is where your tabs and your side chats live." }
+          { from: "agent", text: "One last first run moment: open the sidebar with the button at the top left. That is where your main chat and your side chats live." }
         ]
       },
       {
         expect: { kind: "drawer" }, target: "menu", check: 3,
         say: [
-          { from: "agent", text: "There it is. First run complete: a hello, a name, and one connection. That is the whole onboarding. Your first real setup is next." },
+          { from: "agent", text: "There it is: your main chat and your side chats. First run complete: a hello, a name, and one connection. That is the whole onboarding. Your first real setup is next." },
           { from: "agent", card: { type: "sent", title: "First run complete", body: "Named your agent · Gmail connected · Sidebar visited", label: "Onboarding" } }
         ]
       }
@@ -460,7 +460,7 @@ const MUSE_SIM_SETUPS = {
   ],
   steps: [
     {
-      expect: { kind: "drawer" }, target: "menu", check: 0,
+      expect: { kind: "menu" }, target: "menu-tab", check: 0,
       say: []
     },
     {
@@ -829,228 +829,231 @@ const MUSE_SIM_CSS = `
 }
 :host(.is-tutor-locked) .phone { pointer-events: none; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+button { font: inherit; color: inherit; }
 .sim {
-  --bg: #f4f4f2; --surface: #ffffff; --surface2: #ececea; --ink: #1b1b1e; --muted: #6d6d73;
-  --line: #dededa; --user: #2f6fed; --userink: #ffffff; --accent: #2f6fed;
-  --allow: #173a7a; --deny: #ffffff; --good: #177245; --warn: #b45309;
+  /* Tokens read from the live muse.ai mobile UI (light). Dark values are estimates. */
+  --bg: #fcfcfc; --surface: #ffffff; --surface2: #f3f4f5; --ink: #111112; --muted: rgba(0,4,9,.59);
+  --line: rgba(0,0,0,.1); --agent: #e9eaeb; --user: #d9c4b8; --userink: #111112; --accent: #0064d4;
+  --allow: #111112; --allowink: #ffffff; --good: #177245; --warn: #b45309; --danger: #d92d3a;
+  --glass: rgba(255,255,255,.76);
   --shadow: 0 10px 34px rgba(20,20,30,.16);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --sheet-shadow: 0 6px 16px rgba(17,17,18,.16), 0 8px 32px rgba(17,17,18,.12);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   color: var(--ink);
 }
 .sim.dark {
-  --bg: #0f0f13; --surface: #1d1d24; --surface2: #26262f; --ink: #f2f2f5; --muted: #a3a3ad;
-  --line: #30303a; --user: #3b78f0; --accent: #7aa5ff; --allow: #7aa5ff; --deny: #26262f;
-  --good: #4cc38a; --warn: #f5b26b; --shadow: 0 10px 34px rgba(0,0,0,.5);
+  --bg: #121214; --surface: #1c1c20; --surface2: #222227; --ink: #f2f2f4; --muted: rgba(235,238,245,.6);
+  --line: rgba(255,255,255,.12); --agent: #26262b; --user: #5e4c41; --userink: #f6efe9; --accent: #5aa2ff;
+  --allow: #f2f2f4; --allowink: #111112; --good: #4cc38a; --warn: #f5b26b; --danger: #ff6b76;
+  --glass: rgba(28,28,32,.76); --shadow: 0 10px 34px rgba(0,0,0,.5);
 }
-.setupbar { display: flex; align-items: center; gap: 8px; padding: 8px 4px; font-size: 13px; color: var(--muted); }
-.setupbar .st { font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.setupbar .sp { margin-left: auto; white-space: nowrap; }
-.setupbar button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 5px 11px; font-size: 12.5px; cursor: pointer; min-height: 32px; }
 .phone { position: relative; background: var(--bg); border: 1px solid var(--line); border-radius: 28px; overflow: hidden; box-shadow: var(--shadow); width: 100%; height: var(--muse-sim-height, max(667px, min(90dvh, calc(90vw * 667 / 375)))); display: flex; flex-direction: column; }
 @media (max-width: 480px) { .phone { border-radius: 18px; } }
-header.app { display: flex; align-items: center; gap: 10px; padding: 12px 14px 8px; }
-header.app .burger { font-size: 19px; color: var(--muted); padding: 4px; }
-header.app .who { margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: none; cursor: pointer; color: var(--ink); padding: 2px 8px; border-radius: 14px; }
-header.app .avatar { width: 36px; height: 36px; border-radius: 50%; background: linear-gradient(145deg, #f3d9a4, #dfae62); display: flex; align-items: center; justify-content: center; font-size: 19px; border: 2px solid var(--surface); box-shadow: 0 1px 4px rgba(0,0,0,.18); }
-header.app .aname { font-size: 12.5px; font-weight: 600; }
-header.app .dots { font-size: 19px; color: var(--muted); padding: 4px; }
-.checkbar { display: flex; gap: 6px; padding: 4px 12px 9px; overflow-x: auto; scrollbar-width: none; }
-.checkbar::-webkit-scrollbar { display: none; }
-.check { flex: 0 0 auto; font-size: 11.5px; padding: 5px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: var(--surface); }
-.check.done { color: var(--good); border-color: var(--good); font-weight: 600; }
-.check.now { color: var(--ink); border-color: var(--accent); font-weight: 600; }
-main.screen { flex: 1; overflow-y: auto; padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 9px; }
-.guide { background: #fff7dd; color: #5c4a12; border: 1px solid #ecd27c; border-radius: 14px; padding: 10px 12px; font-size: 13.5px; line-height: 1.45; }
-.sim.dark .guide { background: #33300f; color: #f0df9a; border-color: #6b5f1e; }
-.msg { max-width: 86%; padding: 9px 12px; border-radius: 18px; font-size: 14.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-.msg.agent { align-self: flex-start; background: var(--surface); border: 1px solid var(--line); border-bottom-left-radius: 6px; }
-.sim.dark .msg.agent { background: transparent; border: none; border-radius: 0; padding: 2px 2px; max-width: 96%; font-size: 15px; }
-.sim.dark .typing { background: var(--surface2); border: none; }
-header.app .burgerbtn { width: 38px; height: 38px; border-radius: 50%; background: var(--surface2); display: flex; align-items: center; justify-content: center; font-size: 17px; color: var(--ink); flex: 0 0 auto; border: none; cursor: pointer; }
-header.app .invite { background: var(--surface2); color: var(--ink); font-size: 13px; font-weight: 600; border-radius: 999px; padding: 8px 15px; flex: 0 0 auto; }
-header.app .astatus { font-size: 11px; color: var(--muted); background: var(--surface2); border-radius: 999px; padding: 2px 9px; }
-nav.tabbar button svg { width: 24px; height: 24px; }
-nav.tabbar button { opacity: .62; }
-nav.tabbar button.on { opacity: 1; }
-.composer .inputrow { background: var(--surface2); border-radius: 999px; padding: 4px; }
-.composer .inputrow input { background: transparent; border: none; min-height: 40px; }
-.composer .plus { width: 38px; height: 38px; border-radius: 50%; border: none; background: transparent; color: var(--ink); font-size: 21px; cursor: pointer; flex: 0 0 auto; }
-.composer .mic { background: transparent; border: none; }
-.composer { background: var(--bg); border-top: none; padding: 6px 10px 8px; }
-.msg.user { align-self: flex-end; background: var(--user); color: var(--userink); border-bottom-right-radius: 6px; }
-.msg.sys { align-self: center; background: none; color: var(--muted); font-size: 12.5px; text-align: center; }
-.typing { align-self: flex-start; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 12px 14px; display: flex; gap: 5px; }
+svg.i { width: 22px; height: 22px; flex: 0 0 auto; }
+
+/* header: floating round buttons and the agent avatar, chat only */
+header.app { position: absolute; top: 0; left: 0; right: 0; z-index: 4; display: flex; align-items: flex-start; justify-content: space-between; padding: 10px 12px 0; pointer-events: none; }
+header.app > * { pointer-events: auto; }
+header.app .rcol { display: flex; gap: 8px; }
+.rbtn { position: relative; width: 36px; height: 36px; border-radius: 50%; border: none; background: var(--glass); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.rbtn svg.i { width: 20px; height: 20px; }
+.rbtn .dot { position: absolute; top: 2px; right: 2px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg); }
+header.app .who { position: absolute; left: 50%; top: 6px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 3px; background: none; border: none; cursor: pointer; padding: 0; color: var(--ink); }
+header.app .avatar { width: 52px; height: 52px; border-radius: 50%; background: linear-gradient(145deg, #f3d9a4, #dfae62); display: flex; align-items: center; justify-content: center; font-size: 28px; border: 2px solid var(--surface); box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+header.app .aname { font-size: 12px; font-weight: 500; background: var(--glass); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-radius: 999px; padding: 2px 9px; }
+header.app .astatus { font-size: 11px; color: var(--muted); }
+
+main.screen { flex: 1; overflow-y: auto; padding: 14px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+main.screen.is-chat { padding-top: 78px; }
+.screenhead { font-size: 34px; font-weight: 600; letter-spacing: -.02em; margin: 2px 2px 4px; line-height: 1.1; }
+.headrow { display: flex; align-items: center; justify-content: space-between; }
+.headrow .screenhead { margin-bottom: 0; }
+.headrow .acts { display: flex; gap: 8px; }
+.roundbtn { width: 38px; height: 38px; border-radius: 50%; border: none; background: var(--surface2); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 20px; line-height: 1; }
+.roundbtn.blue { background: var(--accent); color: #fff; }
+.roundbtn svg.i { width: 20px; height: 20px; }
+
+/* chat */
+.msg { max-width: 86%; padding: 11px 15px; min-height: 44px; border-radius: 22px; font-size: 16px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; position: relative; }
+.msg.agent { align-self: flex-start; background: var(--agent); border-radius: 6px 22px 22px 6px; max-width: 94%; }
+.msg.user { align-self: flex-end; background: var(--user); color: var(--userink); border-radius: 22px 6px 6px 22px; }
+.msg.user.hasreact { margin-bottom: 10px; }
+.msg.sys { align-self: center; background: none; color: var(--muted); font-size: 13px; text-align: center; }
+.react { position: absolute; left: -4px; bottom: -12px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; font-size: 12px; line-height: 1; padding: 3px 6px; box-shadow: var(--shadow); }
+.typing { align-self: flex-start; background: var(--agent); border-radius: 6px 22px 22px 6px; padding: 15px 16px; display: flex; gap: 5px; }
 .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: tb 1s infinite; }
 .typing i:nth-child(2) { animation-delay: .18s; } .typing i:nth-child(3) { animation-delay: .36s; }
 @keyframes tb { 0%, 60%, 100% { transform: translateY(0); opacity: .5; } 30% { transform: translateY(-4px); opacity: 1; } }
-.card { align-self: stretch; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-.card h4 { margin: 0; font-size: 14px; }
-.card .sub { font-size: 13px; color: var(--muted); line-height: 1.45; }
-.card .rows { display: flex; flex-direction: column; gap: 5px; }
-.card .row { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; }
-.card .row .k { color: var(--muted); } .card .row .v { font-weight: 600; text-align: right; }
-.card .note { font-size: 12.5px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 8px; line-height: 1.45; }
-.card .btnrow { display: flex; gap: 8px; }
-.btn { flex: 1; min-height: 46px; border-radius: 12px; border: 1px solid var(--line); background: var(--deny); color: var(--ink); font-size: 14.5px; font-weight: 600; cursor: pointer; padding: 10px; }
-.btn.primary { background: var(--allow); color: #fff; border-color: var(--allow); }
-.sim.dark .btn.primary { color: #0d1526; }
-.btn.small { flex: 0 0 auto; min-height: 40px; padding: 8px 14px; font-size: 13.5px; }
+.card { align-self: stretch; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 14px; display: flex; flex-direction: column; gap: 9px; }
+.card h4 { margin: 0; font-size: 16px; font-weight: 600; }
+.card .sub { font-size: 14px; color: var(--muted); line-height: 1.5; }
+.card .rows { display: flex; flex-direction: column; gap: 6px; }
+.card .row { display: flex; justify-content: space-between; gap: 12px; font-size: 14.5px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.card .row:last-child { border-bottom: none; }
+.card .row .k { color: var(--muted); } .card .row .v { font-weight: 500; text-align: right; }
+.card .note { font-size: 13px; color: var(--muted); line-height: 1.45; }
+.card .btnrow, .idea .btnrow { display: flex; gap: 8px; }
+.btn { flex: 1; min-height: 46px; border-radius: 24px; border: none; background: var(--surface2); color: var(--ink); font-size: 15px; font-weight: 500; cursor: pointer; padding: 10px 16px; }
+.btn.primary { background: var(--allow); color: var(--allowink); }
+.btn.small { flex: 0 0 auto; min-height: 38px; padding: 8px 16px; font-size: 14px; }
 .btn:active { transform: scale(.98); }
-.resolved { font-size: 13px; font-weight: 700; text-align: center; padding: 6px; }
+.resolved { font-size: 14px; font-weight: 600; text-align: center; padding: 6px; }
 .resolved.ok { color: var(--good); } .resolved.no { color: var(--warn); }
-.labelchip { display: inline-block; font-size: 11px; font-weight: 700; background: var(--surface2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; }
-.emailbody { font-size: 13.5px; line-height: 1.55; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; white-space: pre-wrap; }
-.post { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
-.post .kick { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
-.post h4 { margin: 4px 0 5px; font-size: 15px; }
-.post p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
-.idea { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 7px; }
-.idea .top { display: flex; gap: 9px; align-items: flex-start; }
-.idea .ic { font-size: 21px; } .idea h4 { margin: 0; font-size: 14.5px; line-height: 1.35; }
-.idea p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
-.idea .btnrow { display: flex; gap: 8px; }
-.idea.gone { opacity: .55; }
-.goal { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 11px 12px; display: flex; gap: 10px; align-items: flex-start; }
-.goal .box { width: 19px; height: 19px; border-radius: 50%; border: 2px solid var(--muted); flex: 0 0 auto; margin-top: 1px; display: flex; align-items: center; justify-content: center; color: var(--good); font-size: 12px; font-weight: 800; }
-.goal.done .box { border-color: var(--good); }
-.goal h4 { margin: 0; font-size: 14.5px; } .goal p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
-.bigbtn { width: 100%; min-height: 48px; border-radius: 14px; border: 1.5px dashed var(--accent); background: none; color: var(--accent); font-size: 14.5px; font-weight: 700; cursor: pointer; }
-.lib { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 11px 12px; display: flex; gap: 11px; align-items: center; }
-.lib .ic { font-size: 22px; } .lib h4 { margin: 0; font-size: 14px; } .lib p { margin: 1px 0 0; font-size: 12px; color: var(--muted); }
-.empty { text-align: center; color: var(--muted); font-size: 13.5px; padding: 26px 18px; line-height: 1.55; }
-.conn { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 11px 12px; display: flex; align-items: center; gap: 11px; }
-.conn .ic { font-size: 21px; } .conn h4 { margin: 0; font-size: 14.5px; flex: 1; }
-.conn .state { font-size: 12px; color: var(--good); font-weight: 700; }
-.screenhead { font-size: 17px; font-weight: 700; margin: 4px 2px 0; }
-.composer { border-top: 1px solid var(--line); background: var(--surface); padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px; }
-.chips { display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; padding-bottom: 1px; }
-.chips::-webkit-scrollbar { display: none; }
-.chip { flex: 0 0 auto; border: 1.5px solid var(--accent); color: var(--accent); background: none; border-radius: 999px; padding: 8px 13px; font-size: 13.5px; font-weight: 600; cursor: pointer; min-height: 40px; }
-.inputrow { display: flex; gap: 8px; align-items: center; }
-.inputrow input { flex: 1; min-height: 44px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); padding: 0 15px; font-size: 14.5px; outline: none; min-width: 0; }
-.inputrow .send { width: 44px; height: 44px; border-radius: 50%; border: none; background: var(--user); color: #fff; font-size: 17px; cursor: pointer; flex: 0 0 auto; }
-.inputrow .mic { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); font-size: 16px; cursor: pointer; flex: 0 0 auto; }
-nav.tabbar { display: flex; border-top: 1px solid var(--line); background: var(--surface); padding: 6px 4px calc(8px + env(safe-area-inset-bottom)); }
-nav.tabbar button { flex: 1; background: none; border: none; cursor: pointer; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10.5px; font-weight: 600; padding: 5px 0; border-radius: 12px; min-height: 48px; }
-nav.tabbar button .ti { font-size: 19px; }
-nav.tabbar button.on { color: var(--accent); }
-.sheet { position: absolute; inset: 0; background: rgba(10,10,16,.45); display: none; align-items: flex-end; z-index: 5; }
-.sheet.open { display: flex; }
-.sheet .panel { background: var(--surface); width: 100%; max-height: 88%; overflow-y: auto; border-radius: 20px 20px 0 0; padding: 16px 14px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; animation: up .22s ease; }
-@keyframes up { from { transform: translateY(24px); opacity: .4; } to { transform: none; opacity: 1; } }
-.sheet h3 { margin: 0; font-size: 16px; }
-.sheet .meta { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
-.act { display: flex; gap: 9px; font-size: 13.5px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.act .when { color: var(--muted); font-size: 12px; white-space: nowrap; }
-.donebox { position: absolute; inset: 0; background: rgba(10,10,16,.5); display: none; align-items: center; justify-content: center; z-index: 6; padding: 18px; }
-.donebox.open { display: flex; }
-.donebox .inner { background: var(--surface); border-radius: 20px; padding: 20px 16px; text-align: center; display: flex; flex-direction: column; gap: 9px; max-width: 330px; }
-.donebox .big { font-size: 34px; } .donebox h3 { margin: 0; font-size: 17px; }
-.donebox p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
-.pulse { animation: pl 1.15s ease-in-out infinite; border-radius: 12px; }
-@keyframes pl { 0%, 100% { box-shadow: 0 0 0 0 rgba(47,111,237,.0); } 50% { box-shadow: 0 0 0 4px rgba(47,111,237,.45); } }
-.shake { animation: sh .3s ease; }
-@keyframes sh { 0%, 100% { transform: none; } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
-.unk { text-align: center; padding: 30px 18px; color: var(--muted); font-size: 14px; line-height: 1.6; }
-.guidepanel { background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--accent); border-radius: 16px; padding: 13px 14px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 7px; }
-@media (min-width: 960px) {
-  .sim { display: flex; align-items: flex-start; gap: 16px; }
-  .phone { flex: 0 0 auto; width: min(calc(90vw - 20rem), calc(var(--muse-sim-height, max(90dvh, 667px)) * 375 / 667)); }
-  .guidepanel { flex: 1 1 18rem; margin-bottom: 0; min-width: 16rem; order: 1; }
-}
-.gp-kicker { font-size: 10.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--accent); }
-.gp-title { font-size: 16.5px; font-weight: 700; }
-.gp-tag { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
-.gp-instruct { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-left: 4px solid var(--accent); border-radius: 12px; padding: 10px 12px; font-size: 15px; line-height: 1.5; }
-.gp-instruct .gp-do { display: inline-block; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; background: var(--accent); color: #fff; padding: 2px 9px; border-radius: 999px; margin-bottom: 6px; }
-.gp-nudge { font-size: 13px; color: var(--warn); line-height: 1.45; }
-.gp-list { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.gp-list li { font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: baseline; }
-.gp-list li .mk { width: 15px; flex: 0 0 auto; text-align: center; }
-.gp-list li.done { color: var(--good); font-weight: 600; }
-.gp-list li.now { color: var(--ink); font-weight: 700; }
-.gp-foot { display: flex; align-items: center; justify-content: space-between; border-top: 1px dashed var(--line); padding-top: 9px; font-size: 12.5px; color: var(--muted); }
-.gp-foot button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 6px 12px; font-size: 12.5px; cursor: pointer; min-height: 34px; }
-.gp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.gp-head button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 5px 11px; font-size: 12px; cursor: pointer; min-height: 30px; flex: 0 0 auto; }
-.gp-goalrow { display: flex; align-items: center; gap: 8px; background: var(--surface2); border-radius: 12px; padding: 8px 11px; }
-.gp-goalrow .gp-goal-label { font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--accent); white-space: nowrap; }
-.gp-goalrow .gp-goal-text { font-size: 13.5px; font-weight: 600; flex: 1; line-height: 1.35; }
-.gp-drop { border: none; background: none; color: var(--accent); font-size: 12.5px; font-weight: 700; cursor: pointer; padding: 6px 4px; white-space: nowrap; min-height: 34px; }
-.gp-rest { display: none; }
-.gp-rest.open { display: block; }
-.gp-done { background: #e9f7ee; border: 1px solid #bfe6cc; color: #14532d; border-radius: 12px; padding: 10px 12px; font-size: 13.5px; line-height: 1.5; }
-.sim.dark .gp-done { background: #0f2c1c; border-color: #1e4d31; color: #a7e8bf; }
+.labelchip { display: inline-block; font-size: 12px; font-weight: 500; background: var(--surface2); border-radius: 999px; padding: 3px 10px; }
+.emailbody { font-size: 14.5px; line-height: 1.55; background: var(--surface2); border-radius: 14px; padding: 11px 13px; white-space: pre-wrap; }
+.urlbar { background: var(--surface2); border-radius: 10px; padding: 6px 10px; font-size: 12.5px; color: var(--muted); }
+.seatgrid { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+.seat { min-width: 46px; min-height: 42px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-weight: 600; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0 8px; }
+.seat.taken { opacity: .35; border-style: dashed; cursor: default; }
 
-/* drawer, reactions, stubs, settings */
-.scrim { position: absolute; inset: 0; background: rgba(0,0,0,.45); z-index: 50; }
-.drawer { position: absolute; top: 0; bottom: 0; left: 0; width: 86%; max-width: 322px; background: var(--bg); border-right: 1px solid var(--line); border-radius: 0 22px 22px 0; z-index: 51; box-shadow: 18px 0 40px rgba(0,0,0,.25); padding: 20px 16px 14px; overflow-y: auto; display: flex; flex-direction: column; animation: slidein .18s ease; }
-@keyframes slidein { from { transform: translateX(-16px); opacity: .4; } to { transform: none; opacity: 1; } }
-.d-name { font-size: 23px; font-weight: 700; letter-spacing: -.01em; padding: 0 4px 20px; }
-.d-label { font-size: 11px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 0 4px 4px; display: flex; align-items: center; justify-content: space-between; }
-.d-label svg { width: 19px; height: 19px; color: var(--muted); }
-.d-note { font-size: 13.5px; color: var(--muted); margin: 0 4px 10px; }
-.d-row { display: flex; align-items: center; gap: 13px; width: 100%; text-align: left; border: none; background: none; color: var(--ink); padding: 11px 10px; border-radius: 12px; cursor: pointer; font-size: 16px; min-height: 48px; }
-.d-row:hover { background: var(--surface2); }
-.d-row.on { background: var(--surface2); font-weight: 600; }
-.d-row svg { width: 23px; height: 23px; flex: 0 0 auto; }
-.d-div { border-top: 1px solid var(--line); margin: 16px 0 14px; }
-.d-chat { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: none; background: none; color: var(--ink); padding: 10px; border-radius: 10px; cursor: pointer; font-size: 15.5px; min-height: 44px; }
-.d-chat:hover { background: var(--surface2); }
-.d-chat.on { background: var(--surface2); font-weight: 600; }
-.d-chat .t { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.d-dot { width: 8px; height: 8px; border-radius: 50%; background: #2f7bff; flex: 0 0 auto; }
-.d-bottom { margin-top: auto; padding-top: 14px; display: flex; align-items: center; gap: 10px; }
-.d-circ { width: 42px; height: 42px; border-radius: 50%; border: none; background: var(--surface2); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 18px; flex: 0 0 auto; }
-.d-circ svg { width: 20px; height: 20px; }
-.d-searchpill { flex: 1; display: flex; align-items: center; gap: 8px; background: var(--surface2); color: var(--muted); border: none; border-radius: 999px; padding: 11px 15px; font-size: 14.5px; cursor: pointer; text-align: left; min-height: 42px; }
-.d-searchpill svg { width: 17px; height: 17px; flex: 0 0 auto; }
-.msg.user { position: relative; }
-.msg.user.hasreact { margin-bottom: 9px; }
-.react { position: absolute; left: -4px; bottom: -10px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; font-size: 12px; line-height: 1; padding: 3px 6px; box-shadow: var(--shadow); }
-.setrow { display: flex; align-items: center; gap: 11px; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 8px; cursor: pointer; color: var(--ink); font-size: 14.5px; min-height: 48px; }
-.setrow .ic { font-size: 18px; width: 26px; text-align: center; }
-.setrow .chev { margin-left: auto; color: var(--muted); }
-.subhead { display: flex; align-items: center; gap: 8px; margin: 2px 0 4px; }
-.subhead .back { width: 36px; height: 36px; border-radius: 50%; border: none; background: var(--surface); color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer; flex: 0 0 auto; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
-.subhead h2 { flex: 1; text-align: center; font-size: 17px; font-weight: 700; margin: 0; padding-right: 36px; }
-.dcard { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 14px; }
+/* feed, ideas, goals, library */
+.promptcard { background: var(--surface); border-radius: 20px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08), 0 6px 20px rgba(0,0,0,.06); display: flex; flex-direction: column; gap: 8px; }
+.promptcard .kick { font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+.promptcard p { margin: 0; font-size: 16px; line-height: 1.45; }
+.promptcard .btnrow { display: flex; justify-content: flex-end; gap: 8px; }
+.pillbtn { border: none; border-radius: 999px; background: var(--surface2); color: var(--ink); font-size: 14px; font-weight: 500; padding: 8px 14px; min-height: 36px; cursor: pointer; }
+.pillbtn.blue { background: var(--accent); color: #fff; }
+.post { padding: 14px 2px 6px; display: flex; flex-direction: column; gap: 8px; }
+.post .ph { display: flex; align-items: center; gap: 10px; }
+.post .ph .ic { font-size: 28px; }
+.post .ph h4 { margin: 0; font-size: 16px; font-weight: 600; flex: 1; line-height: 1.3; }
+.post .ph .ago { font-size: 12px; color: var(--muted); }
+.post p { margin: 0; font-size: 15px; line-height: 1.5; }
+.post .acts { display: flex; gap: 14px; font-size: 14px; color: var(--muted); }
+.more { border: none; background: none; color: var(--muted); font-size: 18px; width: 28px; height: 28px; border-radius: 50%; cursor: pointer; line-height: 1; }
+.idea { display: flex; flex-direction: column; gap: 8px; padding: 10px 2px; }
+.idea .top { display: flex; gap: 12px; align-items: flex-start; }
+.idea .ic { font-size: 30px; line-height: 1.1; }
+.idea h4 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.35; }
+.idea p { margin: 3px 0 0; font-size: 14.5px; color: var(--muted); line-height: 1.5; }
+.idea .body { flex: 1; min-width: 0; }
+.idea.gone { opacity: .55; }
+.idea .btnrow { padding-left: 42px; }
+.grouphead { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; color: var(--good); margin: 4px 2px; }
+.grouphead i { width: 9px; height: 9px; border-radius: 50%; background: var(--good); }
+.goal { display: flex; gap: 12px; align-items: flex-start; padding: 12px 2px; }
+.goal .box { width: 20px; height: 20px; border-radius: 5px; border: 1.8px solid var(--ink); flex: 0 0 auto; margin-top: 2px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; }
+.goal.done .box { background: var(--ink); color: var(--bg); }
+.goal h4 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.35; } .goal p { margin: 3px 0 0; font-size: 14px; color: var(--muted); line-height: 1.45; }
+.goal .body { flex: 1; min-width: 0; }
+.bigbtn { align-self: flex-start; min-height: 42px; border-radius: 999px; border: none; background: var(--surface2); color: var(--ink); font-size: 15px; font-weight: 500; padding: 0 18px; cursor: pointer; }
+.recent { font-size: 14px; color: var(--muted); font-weight: 500; margin: 4px 2px 0; }
+.spacecard { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.spacecard .prev { height: 150px; background: var(--surface2); display: flex; align-items: center; justify-content: center; font-size: 54px; }
+.spacecard .meta { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+.spacecard .meta .th { width: 34px; height: 34px; border-radius: 9px; background: var(--surface2); display: flex; align-items: center; justify-content: center; font-size: 19px; }
+.spacecard h4 { margin: 0; font-size: 15px; font-weight: 600; } .spacecard p { margin: 1px 0 0; font-size: 13px; color: var(--muted); }
+.emptystate { text-align: center; padding: 44px 22px; }
+.emptystate .es-ic { width: 58px; height: 58px; border-radius: 50%; background: var(--surface2); display: inline-flex; align-items: center; justify-content: center; font-size: 27px; margin-bottom: 12px; }
+.emptystate h4 { font-size: 17px; margin: 0 0 7px; font-weight: 600; }
+.emptystate p { font-size: 14.5px; color: var(--muted); line-height: 1.55; max-width: 300px; margin: 0 auto; }
+.unk { text-align: center; padding: 30px 18px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+
+/* composer and tab bar */
+.composer { padding: 6px 12px 10px; background: var(--bg); }
+.inputrow { display: flex; gap: 6px; align-items: flex-end; background: var(--surface); border: 1px solid var(--line); border-radius: 24px; padding: 4px 6px 4px 4px; box-shadow: 0 2px 14px rgba(0,0,0,.08); }
+.inputrow textarea { flex: 1; box-sizing: border-box; min-height: 40px; max-height: calc(4 * 1.4em + 20px); resize: none; overflow-y: auto; border: none; background: transparent; color: var(--ink); padding: 10px 6px; font: inherit; font-size: 16px; line-height: 1.4; outline: none; min-width: 0; display: block; }
+.inputrow textarea::placeholder { color: var(--muted); }
+.inputrow .plus { width: 40px; height: 40px; border: none; background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.inputrow .send { width: 40px; height: 40px; border-radius: 50%; border: none; background: transparent; cursor: pointer; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; }
+.inputrow .send { background: var(--ink); color: var(--bg); }
+.inputrow:has(textarea:placeholder-shown) .send { display: none; }
+nav.tabbar { display: flex; background: var(--bg); padding: 0 4px calc(0px + env(safe-area-inset-bottom)); height: 52px; box-shadow: 0 -1px 0 var(--line); }
+nav.tabbar button { flex: 1; background: none; border: none; cursor: pointer; color: var(--ink); display: flex; align-items: center; justify-content: center; opacity: .72; min-height: 48px; }
+nav.tabbar button svg { width: 24px; height: 24px; }
+nav.tabbar button.on { opacity: 1; }
+nav.tabbar button.on svg { stroke-width: 2.4; }
+
+/* sheets (menu, settings, activity, email) */
+.sheet { position: absolute; inset: 0; background: rgba(10,10,16,.32); display: none; align-items: flex-end; z-index: 20; }
+.sheet.open { display: flex; }
+.sheet .panel { position: relative; background: var(--bg); width: 100%; max-height: 90%; min-height: 45%; overflow-y: auto; border-radius: 24px 24px 0 0; padding: 22px 16px calc(24px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; box-shadow: var(--sheet-shadow); animation: up .22s ease; }
+.sheet .panel::before { content: ""; position: absolute; top: 8px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 4px; background: var(--line); }
+.sheet.tall .panel { min-height: 84%; }
+@keyframes up { from { transform: translateY(24px); opacity: .4; } to { transform: none; opacity: 1; } }
+.sheet h3 { margin: 4px 4px 8px; font-size: 17px; font-weight: 600; }
+.sheet .meta { font-size: 14px; color: var(--muted); line-height: 1.5; padding: 0 4px; }
+.sheetclose { position: absolute; top: 12px; right: 12px; z-index: 30; width: 36px; height: 36px; border-radius: 50%; border: none; background: transparent; cursor: pointer; display: none; align-items: center; justify-content: center; color: var(--ink); }
+.sheetclose.show { display: inline-flex; }
+.act { display: flex; gap: 10px; font-size: 14.5px; padding: 10px 4px; border-bottom: 1px solid var(--line); }
+.act .when { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.sheetavatar { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 30; display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none; }
+.sheetavatar .avatar { width: 52px; height: 52px; border-radius: 50%; background: linear-gradient(145deg, #f3d9a4, #dfae62); display: flex; align-items: center; justify-content: center; font-size: 28px; border: 2px solid var(--surface); box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+.sheetavatar .aname { font-size: 12px; font-weight: 500; background: var(--glass); border-radius: 999px; padding: 2px 9px; }
+.slabel { font-size: 13px; color: var(--muted); font-weight: 500; margin: 14px 4px 4px; display: flex; align-items: center; justify-content: space-between; }
+.mrow { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; border: none; background: none; color: var(--ink); padding: 0 8px; min-height: 48px; border-radius: 12px; cursor: pointer; font-size: 16px; font-weight: 500; }
+.mrow:hover { background: var(--surface2); }
+.mrow.on { color: var(--accent); }
+.mrow.hl { background: var(--surface2); }
+.mrow .lab { flex: 1; }
+.mrow .end { color: var(--muted); display: inline-flex; }
+.mrow .sp { font-size: 20px; width: 22px; text-align: center; }
+.mdiv { border-top: 1px solid var(--line); margin: 10px 8px; }
+.subhead { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+.subhead .back { width: 36px; height: 36px; border-radius: 50%; border: none; background: var(--surface2); color: var(--ink); cursor: pointer; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; }
+.subhead h2 { font-size: 17px; font-weight: 600; margin: 0; }
+.dcard { background: var(--surface2); border-radius: 16px; padding: 14px; margin-bottom: 10px; }
 .dcard.group { padding: 0; overflow: hidden; }
 .prow { display: flex; gap: 12px; align-items: flex-start; }
-.prow .pic { width: 28px; height: 28px; flex: 0 0 auto; color: var(--ink); }
-.prow .pic svg { width: 26px; height: 26px; }
-.privacy-title { font-weight: 700; font-size: 15.5px; line-height: 1.3; }
-.privacy-body { margin: 4px 0 0; font-size: 13.5px; color: var(--muted); line-height: 1.45; }
-.textlink { border: none; background: none; color: var(--accent); font: inherit; font-weight: 600; padding: 0; cursor: pointer; }
-.togglerow { display: flex; align-items: center; gap: 12px; width: 100%; background: none; border: none; color: var(--ink); font-size: 16px; font-weight: 600; text-align: left; cursor: pointer; padding: 2px 0; }
-.switch { width: 51px; height: 31px; border-radius: 999px; background: #e3e3e8; position: relative; flex: 0 0 auto; }
+.prow .pic { flex: 0 0 auto; color: var(--ink); }
+.privacy-title { font-weight: 600; font-size: 15px; line-height: 1.3; }
+.privacy-body { margin: 2px 0 0; font-size: 13.5px; color: var(--muted); line-height: 1.45; }
+.textlink { border: none; background: none; color: var(--accent); font: inherit; font-weight: 500; padding: 0; cursor: pointer; }
+.togglerow { display: flex; align-items: center; gap: 12px; width: 100%; background: none; border: none; color: var(--ink); font-size: 16px; font-weight: 500; text-align: left; cursor: pointer; padding: 2px 0; }
+.togglerow > span:first-child { flex: 1; }
+.switch { width: 51px; height: 31px; border-radius: 999px; background: #d3d4d6; position: relative; flex: 0 0 auto; }
 .switch.on { background: #34c759; }
 .switch i { position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.28); }
 .switch.on i { left: 22px; }
-.sim.dark .switch { background: #3a3a44; }
-.fine { margin: 0 8px; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.sim.dark .switch:not(.on) { background: #3a3a44; }
+.fine { margin: 0 8px 12px; font-size: 13px; color: var(--muted); line-height: 1.45; }
 .grouprow { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: none; border: none; border-bottom: 1px solid var(--line); color: var(--ink); font-size: 16px; padding: 15px 14px; cursor: pointer; min-height: 52px; }
 .grouprow:last-child { border-bottom: none; }
-.grouprow .end { margin-left: auto; color: var(--muted); }
-.resetrow { display: block; width: 100%; text-align: left; background: none; border: none; color: #e5484d; font-size: 16.5px; font-weight: 600; padding: 2px 0; cursor: pointer; }
+.grouprow .end { margin-left: auto; color: var(--muted); display: inline-flex; }
+.resetrow { display: block; width: 100%; text-align: left; background: none; border: none; color: var(--danger); font-size: 16px; font-weight: 500; padding: 2px 0; cursor: pointer; }
+.search { display: flex; align-items: center; gap: 8px; background: var(--surface2); border-radius: 999px; padding: 0 14px; min-height: 42px; color: var(--muted); font-size: 15px; margin-bottom: 10px; }
+.seg { display: flex; background: var(--surface2); border-radius: 999px; padding: 3px; margin-bottom: 12px; }
+.seg span { flex: 1; text-align: center; padding: 7px 0; border-radius: 999px; font-size: 14px; font-weight: 500; color: var(--muted); }
+.seg span.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+.featured { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; margin-bottom: 8px; }
+.featured::-webkit-scrollbar { display: none; }
+.fcard { flex: 0 0 132px; background: var(--surface2); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.fcard .fic { width: 40px; height: 40px; border-radius: 10px; background: var(--surface); display: flex; align-items: center; justify-content: center; font-size: 22px; }
+.fcard b { font-size: 14px; } .fcard span { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+.conn { background: var(--surface2); border-radius: 0; padding: 0 12px; display: flex; align-items: center; gap: 12px; min-height: 52px; border-bottom: 1px solid var(--line); }
+.conn:first-of-type { border-radius: 14px 14px 0 0; } .conn:last-child { border-radius: 0 0 14px 14px; border-bottom: none; }
+.conn .ic { font-size: 22px; } .conn h4 { margin: 0; font-size: 15px; font-weight: 500; flex: 1; }
+.conn .state { font-size: 14px; color: var(--muted); font-weight: 500; }
+.conn .link { border: none; background: none; color: var(--accent); font-size: 14px; font-weight: 500; cursor: pointer; padding: 8px 4px; }
 .stubbox { text-align: center; padding: 34px 18px; }
 .stubbox .big { font-size: 40px; margin-bottom: 10px; }
-.stubbox h4 { font-size: 17px; margin-bottom: 8px; }
-.stubbox p { font-size: 14px; color: var(--muted); line-height: 1.55; max-width: 300px; margin: 0 auto 16px; }
-.composer .mic.on { background: #e5484d; color: #fff; }
+.stubbox h4 { font-size: 17px; margin: 0 0 8px; }
+.stubbox p { font-size: 14.5px; color: var(--muted); line-height: 1.55; max-width: 300px; margin: 0 auto 16px; }
+.scrim { position: absolute; inset: 0; background: rgba(0,0,0,.32); z-index: 50; }
+.drawer { position: absolute; top: 0; bottom: 0; left: 0; width: 82%; max-width: 310px; background: var(--bg); z-index: 51; box-shadow: 18px 0 40px rgba(0,0,0,.2); padding: 14px 10px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; animation: slidein .18s ease; }
+.drawer.still, .sheet .panel.still { animation: none; }
+@keyframes slidein { from { transform: translateX(-16px); opacity: .4; } to { transform: none; opacity: 1; } }
+.d-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.d-search { flex: 1; display: flex; align-items: center; gap: 8px; background: var(--surface2); color: var(--muted); border: none; border-radius: 999px; padding: 0 14px; min-height: 40px; font-size: 15px; cursor: pointer; text-align: left; }
+.d-row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: none; background: none; color: var(--ink); padding: 0 10px; border-radius: 12px; cursor: pointer; font-size: 15px; font-weight: 500; min-height: 44px; }
+.d-row:hover { background: var(--surface2); }
+.d-row.on { background: var(--surface2); }
+.d-row .t { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-label { font-size: 14px; color: var(--muted); font-weight: 500; margin: 12px 10px 4px; display: flex; align-items: center; justify-content: space-between; }
+.d-label button { border: none; background: none; cursor: pointer; color: var(--muted); padding: 0; display: inline-flex; }
+.d-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: 0 0 auto; }
+.pulse { animation: pl 1.15s ease-in-out infinite; border-radius: 12px; }
+@keyframes pl { 0%, 100% { box-shadow: 0 0 0 0 rgba(0,100,212,0); } 50% { box-shadow: 0 0 0 4px rgba(0,100,212,.45); } }
 
-.emptystate { text-align: center; padding: 36px 22px; }
-.emptystate .es-ic { width: 58px; height: 58px; border-radius: 50%; background: var(--surface2); display: inline-flex; align-items: center; justify-content: center; font-size: 27px; margin-bottom: 12px; }
-.emptystate .es-kick { display: block; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: 5px; }
-.emptystate h4 { font-size: 16px; margin-bottom: 7px; }
-.emptystate p { font-size: 13.5px; color: var(--muted); line-height: 1.55; max-width: 300px; margin: 0 auto; }
+.sheetscrim { position: absolute; inset: 0; }
+.toast { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 9px 14px; border-radius: 999px; font-size: 13.5px; z-index: 60; max-width: 88%; text-align: center; box-shadow: var(--shadow); }
+/* main.screen is a fixed-height flex column; without this, bubbles shrink below their text height and the overflow paints over the next bubble. */
+main.screen > * { flex-shrink: 0; }
+@media (min-width: 960px) {
+  .sim { display: flex; align-items: flex-start; gap: 16px; }
+  .phone { flex: 0 0 auto; width: min(calc(90vw - 20rem), calc(var(--muse-sim-height, max(90dvh, 667px)) * 375 / 667)); }
+}
 
-.urlbar { background: var(--surface2); border-radius: 8px; padding: 5px 9px; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
-.seatgrid { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
-.seat { min-width: 46px; min-height: 42px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-weight: 700; font-size: 13.5px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0 8px; }
-.seat.taken { opacity: .35; border-style: dashed; cursor: default; }
-
-.msg { white-space: pre-line; }
 `;
 
 
@@ -1061,7 +1064,39 @@ const MUSE_SIM_TAB_ICONS = {
   feed: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h13v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M17 9h2a1 1 0 0 1 1 1v7a2 2 0 0 1-2 2"/><path d="M7 9h7M7 12.5h7M7 16h4.5"/></svg>',
   ideas: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 1 3.4 10.9c-.6.5-.9 1-.9 2.1h-5c0-1.1-.3-1.6-.9-2.1A6 6 0 0 1 12 3z"/><path d="M9.5 19h5M10.5 21.5h3"/></svg>',
   goals: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4.5"/><path d="M8.5 12.4l2.4 2.4 4.6-5"/></svg>',
-  library: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1.6"/><circle cx="16.8" cy="7.3" r="3.8"/><rect x="3.5" y="14.5" width="7.5" height="6" rx="1.6"/><path d="M16.8 13.6l3.4 6.4h-6.8z"/></svg>'
+  library: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1.6"/><circle cx="16.8" cy="7.3" r="3.8"/><rect x="3.5" y="14.5" width="7.5" height="6" rx="1.6"/><path d="M16.8 13.6l3.4 6.4h-6.8z"/></svg>',
+  menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 9.5h14M5 14.5h14"/></svg>'
+};
+
+/* Small line icons for the header, sheets, and settings rows. */
+const _ic = body => `<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const MUSE_SIM_ICONS = {
+  burger: _ic('<path d="M4 7h16M4 12h16M4 17h10"/>'),
+  phone: _ic('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2z"/>'),
+  gift: _ic('<rect x="3.5" y="8" width="17" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12M12 8c-1-3-5-3.5-5-1.2C7 8 9 8 12 8zM12 8c1-3 5-3.5 5-1.2C17 8 15 8 12 8z"/>'),
+  plus: _ic('<path d="M12 5v14M5 12h14"/>'),
+  search: _ic('<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'),
+  close: _ic('<path d="M6 6l12 12M18 6L6 18"/>'),
+  back: _ic('<path d="M14.5 5.5L8 12l6.5 6.5"/>'),
+  chev: _ic('<path d="M9.5 5.5L16 12l-6.5 6.5"/>'),
+  more: _ic('<circle cx="6" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="18" cy="12" r="1" fill="currentColor"/>'),
+  down: _ic('<path d="M6 9.5l6 6 6-6"/>'),
+  heart: _ic('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>'),
+  compose: _ic('<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/>'),
+  bug: _ic('<rect x="8" y="8" width="8" height="11" rx="4"/><path d="M9 8a3 3 0 0 1 6 0M4 12h4M16 12h4M5 18l3-2M19 18l-3-2M5 6l3 2M19 6l-3 2"/>'),
+  sliders: _ic('<path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/>'),
+  gear: _ic('<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/>'),
+  grid: _ic('<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>'),
+  wallet: _ic('<path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3"/><rect x="4" y="8" width="16" height="11" rx="2.5"/><circle cx="16" cy="13.5" r="1" fill="currentColor"/>'),
+  shield: _ic('<path d="M12 3l7 3v6c0 4.2-2.8 7.4-7 9-4.2-1.6-7-4.8-7-9V6z"/><circle cx="12" cy="10" r="1.6"/><path d="M12 12.2V15"/>'),
+  hand: _ic('<path d="M8 12V6.5a1.5 1.5 0 0 1 3 0V11M11 11V5a1.5 1.5 0 0 1 3 0v6M14 11V6.5a1.5 1.5 0 0 1 3 0V14c0 4-2.5 7-6 7-2.5 0-4-1.5-5-3.5L4 14a1.5 1.5 0 0 1 2.6-1.5L8 14"/>'),
+  chat: _ic('<path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.6L3 21l1.9-5.6A8.5 8.5 0 1 1 21 11.5z"/>'),
+  device: _ic('<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>'),
+  lock: _ic('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
+  avatar: _ic('<rect x="7" y="3" width="10" height="18" rx="2.5"/><circle cx="12" cy="10" r="2"/><path d="M9 16a3.2 3.2 0 0 1 6 0"/>'),
+  help: _ic('<circle cx="12" cy="12" r="8.5"/><path d="M9.8 9.6a2.3 2.3 0 0 1 4.4.9c0 1.5-2.2 1.8-2.2 3.2M12 16.6v.1"/>'),
+  legal: _ic('<path d="M12 3l7 3v6c0 4.2-2.8 7.4-7 9-4.2-1.6-7-4.8-7-9V6z"/><path d="M9 12l2.2 2.2L15.5 10"/>'),
+  puzzle: _ic('<path d="M10 4h4v3a1.6 1.6 0 1 0 3 0V4h3v5h-3a1.6 1.6 0 1 0 0 3h3v8H4v-5h3a1.6 1.6 0 1 0 0-3H4V4z"/>')
 };
 
 const MUSE_SIM_INSTRUCT = {
@@ -1069,7 +1104,7 @@ const MUSE_SIM_INSTRUCT = {
     "Tap the chip to say hello back.",
     "Pick a name for your agent. Any of the three works.",
     "Tap Connect Gmail on the card.",
-    "Tap the menu button at the top left and look at the name in the sidebar."
+    "Tap the button at the top left to open the sidebar and see your side chats."
   ],
   "ch2-website-job": [
     "Tap the chip to send Muse onto the theater site.",
@@ -1098,8 +1133,8 @@ const MUSE_SIM_INSTRUCT = {
     "Accept the muffin happy hour idea."
   ],
   "ch1-data-controls": [
-    "Open the menu with the button at the top left.",
-    "Tap the gear at the bottom of the menu. That is Settings.",
+    "Open the menu with the last button on the bottom bar.",
+    "Tap Settings at the bottom of the menu.",
     "Tap Data controls.",
     "Turn off Help improve our AI models."
   ],
@@ -1126,12 +1161,12 @@ const MUSE_SIM_INSTRUCT = {
   ],
   "ch2-connect-email": [
     "Tap Open Connectors on the card in the chat.",
-    "Tap Connect on Gmail.",
+    "Tap View on Gmail.",
     "Read the permission card, then Allow the connection."
   ],
   "ch2-daily-watch": [
     "Tap Open Connectors on the card in the chat.",
-    "Tap Connect on Gmail.",
+    "Tap View on Gmail.",
     "Read the permission card, then Allow the connection.",
     "Pick what the daily watch should look for.",
     "Tap Next morning to see the first report."
@@ -1154,17 +1189,13 @@ const MUSE_SIM_DATA_NOTES = {
     title: "Your privacy",
     body: "In the real app, Learn more opens Meta's explanation of how Muse handles your information. On this practice phone, the switch on this screen is the control that matters."
   },
-  archived: {
-    title: "Archived side chats",
-    body: "Archived side chats are conversations you set aside. This practice phone has none."
-  },
   import: {
     title: "Import memory to Muse",
     body: "Import memory brings notes in from somewhere else. Nothing is imported on this practice phone."
   },
   download: {
-    title: "Download your agent data",
-    body: "In the real app, this downloads a copy of your agent data. This practice phone has nothing to download."
+    title: "Export your information",
+    body: "In the real app, this exports a copy of your information. This practice phone has nothing to export."
   },
   reset: {
     title: "Reset",
@@ -1387,10 +1418,14 @@ class MuseSimulator extends HTMLElement {
       this._onClick(e);
     });
     this.shadowRoot.addEventListener("input", e => {
+      if (e.target && e.target.id === "composer-input") this._growComposer(e.target);
       if (e.isTrusted && this._onUserChange) this._onUserChange();
     });
     this.shadowRoot.addEventListener("keydown", e => {
-      if (e.key === "Enter" && e.target && e.target.id === "composer-input") this._sendTyped();
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.target && e.target.id === "composer-input") {
+        e.preventDefault();
+        this._sendTyped();
+      }
     });
   }
 
@@ -1450,7 +1485,7 @@ class MuseSimulator extends HTMLElement {
       sc, stepIdx: -1, view: "chat", messages: [], checks: new Set(),
       activity: [], resolved: {}, ideaState: {}, guide: null,
       sheet: null, shortened: false, typing: false, done: false, busy: false, nudge: null, goalsOpen: false,
-      drawer: false, stubTitle: "", listening: false, exploreChat: "main", chatStore: null, agentName: null,
+      drawer: false, menu: false, stubTitle: "", exploreChat: "main", chatStore: null, agentName: null,
       improveModels: true, dataNote: "",
       world: sc ? JSON.parse(JSON.stringify(sc.world || {})) : {}
     };
@@ -1459,6 +1494,7 @@ class MuseSimulator extends HTMLElement {
     if (!this._s.world.goals) this._s.world.goals = [];
     if (!this._s.world.library) this._s.world.library = [];
     if (!this._s.world.connectors) this._s.world.connectors = [];
+    this._lastBase = null;
     this._applyTheme();
     this._render();
     if (sc) this._begin();
@@ -1552,6 +1588,7 @@ class MuseSimulator extends HTMLElement {
       case "decision": return expect.card === act.card && expect.want === act.want;
       case "idea": return expect.id === act.id && expect.want === act.want;
       case "drawer": return true;
+      case "menu": return true;
       case "nav": return expect.id === act.id;
       case "setrow": return expect.id === act.id;
       case "toggle": return expect.id === act.id && expect.want === act.want;
@@ -1617,7 +1654,8 @@ class MuseSimulator extends HTMLElement {
     const now = Date.now();
     if (this._lastNudge && now - this._lastNudge < 1600) return;
     this._lastNudge = now;
-    s.nudge = step.nudge || "Not quite. Follow the pulsing highlight in the app: that is the next move in this setup.";
+    s.nudge = step.nudge || "Not quite. Try the next move in this setup.";
+    s.messages.push({ from: "sys", text: s.nudge });
     this._render();
   }
 
@@ -1632,47 +1670,57 @@ class MuseSimulator extends HTMLElement {
     if (action === "dismiss-done") { s.doneSeen = true; s.view = "chat"; this._render(); return; }
     if (action === "close-sheet") { s.sheet = null; s.dataNote = ""; this._render(); return; }
     if (action === "toggle-goals") { s.goalsOpen = !s.goalsOpen; this._render(); return; }
-    if (action === "open-drawer") {
-      s.drawer = true;
+    if (action === "open-drawer" || action === "open-menu") {
+      if (action === "open-drawer") s.drawer = true; else { s.menu = true; s.drawer = false; }
       this._render();
       const stp = this._cur();
-      if (stp && stp.expect && stp.expect.kind === "drawer") this._try({ kind: "drawer" });
+      const kind = action === "open-menu" ? "menu" : "drawer";
+      if (stp && stp.expect && stp.expect.kind === kind) this._try({ kind });
       return;
     }
     if (action === "close-drawer") { s.drawer = false; this._render(); return; }
+    if (action === "close-view") {
+      s.menu = false; s.sheet = null; s.dataNote = "";
+      if (this._isSheetView(s.view)) s.view = "chat";
+      this._render();
+      return;
+    }
     if (action === "drawer-main") { if (this._explore) this._switchChat("main"); return; }
     if (action === "drawer-search") {
       if (!this._explore) return;
-      s.stubTitle = "Search"; s.view = "stub"; s.drawer = false; this._render(); return;
+      s.stubTitle = "Search"; s.view = "stub"; s.drawer = false; s.menu = false; this._render(); return;
     }
     if (action === "drawer-new") {
       if (!this._explore) return;
       const fresh = [{ from: "agent", text: "New chat. What should we take on?" }];
       if (s.chatStore) s.chatStore.main = fresh;
-      s.messages = fresh; s.exploreChat = "main"; s.view = "chat"; s.drawer = false; s.sheet = null; s.typing = false; this._botToken++;
+      s.messages = fresh; s.exploreChat = "main"; s.view = "chat"; s.drawer = false; s.menu = false; s.sheet = null; s.typing = false; this._botToken++;
       this._render(); return;
     }
     if (action === "drawer-chat") { if (this._explore) this._switchChat(t.getAttribute("data-id")); return; }
     if (action === "drawer-nav") {
       if (!this._explore) return;
       const id = t.getAttribute("data-id");
-      s.view = id; s.drawer = false; s.sheet = null; this._render();
-      this._try({ kind: "nav", id });
+      s.view = id; s.drawer = false; s.menu = false; s.sheet = null; this._render();
+      this._try({ kind: "nav", id }).then(ok => {
+        if (!ok && ["chat", "feed", "ideas", "goals", "library"].includes(id)) this._try({ kind: "tab", id });
+      });
       return;
     }
-    if (action === "drawer-status") { if (!this._explore) return; s.drawer = false; s.sheet = "activity"; this._render(); return; }
     if (action === "setrow") {
       const id = t.getAttribute("data-id");
       if (id === "appearance") {
         const cur = (this.getAttribute("theme") || "auto").toLowerCase();
         this.setAttribute("theme", cur === "dark" ? "light" : "dark");
+        this._render();
         this._try({ kind: "setrow", id });
         return;
       }
       if (id === "connectors") s.view = "connectors";
+      else if (id === "general") s.view = "general";
       else if (id === "data") s.view = "data";
       else { s.stubTitle = t.getAttribute("data-title") || "This screen"; s.view = "stub"; }
-      s.sheet = null;
+      s.sheet = null; s.menu = false;
       this._render();
       this._try({ kind: "setrow", id });
       return;
@@ -1705,9 +1753,11 @@ class MuseSimulator extends HTMLElement {
       return;
     }
     if (action === "stub-back") { s.view = "chat"; this._render(); return; }
+    if (action === "toast") { this._toast(t.getAttribute("data-text") || "Not part of this practice phone."); return; }
+    if (action === "conn-tab") { s.connTab = t.getAttribute("data-id") === "connected" ? "connected" : "available"; this._render(); return; }
     if (action === "tab") {
       const id = t.getAttribute("data-id");
-      s.view = id; s.sheet = null;
+      s.view = id; s.sheet = null; s.menu = false;
       this._render();
       this._try({ kind: "tab", id });
       return;
@@ -1729,6 +1779,12 @@ class MuseSimulator extends HTMLElement {
         this._try({ kind: "decision", card, want }).then(ok => { if (ok) this._render(); });
         return;
       }
+      // Choosing the other way on the card the lesson is waiting on would leave it
+      // with no buttons and no way forward, so say what the lesson needs instead.
+      if (exp && exp.kind === "decision" && exp.card === card) {
+        this._nudge({ nudge: "For this lesson, tap " + (exp.want === "allow" ? "Allow" : "Deny") + " on this card." });
+        return;
+      }
       s.resolved[card] = want;
       this._render();
       return;
@@ -1739,6 +1795,10 @@ class MuseSimulator extends HTMLElement {
       const exp = step && step.expect;
       if (exp && exp.kind === "idea" && exp.id === id && exp.want === want) {
         this._try({ kind: "idea", id, want });
+        return;
+      }
+      if (exp && exp.kind === "idea" && exp.id === id) {
+        this._nudge({ nudge: "For this lesson, " + (exp.want === "accept" ? "accept" : "dismiss") + " this one." });
         return;
       }
       s.ideaState[id] = want;
@@ -1756,7 +1816,6 @@ class MuseSimulator extends HTMLElement {
       return;
     }
     if (action === "send") { this._sendTyped(); return; }
-    if (action === "mic") { this._mic(); return; }
   }
 
   /**
@@ -1768,14 +1827,21 @@ class MuseSimulator extends HTMLElement {
     const want = String(text || "").trim().toLowerCase();
     if (!want || !step || !step.expect) return null;
     if (step.expect.kind !== "chip" && step.expect.kind !== "say") return null;
-    if (step.userText && step.userText.trim().toLowerCase() === want) {
+    const squash = t => String(t || "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+    if (step.userText && squash(step.userText) === squash(want)) {
       return { value: step.expect.value || (Array.isArray(step.expect.values) ? step.expect.values[0] : want) };
     }
-    return (step.chips || []).find(c => {
-      const label = String(c.label || "").toLowerCase();
-      const key = String(c.value || "").split("-")[0];
-      return label === want || (key && want.includes(key)) || (label && label.includes(want));
-    }) || null;
+    // A typed line counts as a chip only when it is that chip's own words. A
+    // looser match posts text the reader never wrote.
+    const norm = t => String(t || "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+    return (step.chips || []).find(c => norm(c.label) === norm(want)) || null;
+  }
+
+  /** Sizes the composer to its text; the CSS max-height (4 lines) makes it scroll past that. */
+  _growComposer(input) {
+    input.style.height = "auto";
+    const box = input.offsetHeight - input.clientHeight;
+    input.style.height = input.scrollHeight + box + "px";
   }
 
   _sendTyped() {
@@ -1784,46 +1850,27 @@ class MuseSimulator extends HTMLElement {
     const text = (input.value || "").trim();
     if (!text) return;
     input.value = "";
+    this._growComposer(input);
     const step = this._cur();
     const hit = this._chipMatch(step, text);
-    if (hit) { this._try({ kind: "chip", value: hit.value }); return; }
+    // Only the line the step is waiting for moves the lesson. Another line, even one
+    // of the other chips, is an ordinary message, and the step's hint says what it wants.
+    if (hit && this._matches(step.expect, { kind: "chip", value: hit.value })) { this._try({ kind: "chip", value: hit.value }); return; }
+    if (hit && step && step.expect && step.expect.kind === "chip") {
+      // Show the line, then the hint. Muse does not also chat back, which would read as approval.
+      this._s.messages.push({ from: "user", text });
+      this._s.view = "chat";
+      this._nudge(step);
+      return;
+    }
     this._exploreUserSend(text);
-  }
-
-  _drawerHtml() {
-    const s = this._s;
-    if (!s.drawer) return "";
-    const tabs = [["chat", "Main chat"], ["feed", "Feed"], ["ideas", "Ideas"], ["goals", "Goals"], ["library", "Library"]];
-    const side = MUSE_SIM_EXPLORE_CHATS.filter(c => c.id !== "main");
-    const archiveSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9"/><path d="M10 13h4"/></svg>';
-    const searchSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>';
-    const composeSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
-    return `<div class="scrim" data-action="close-drawer"></div>
-    <aside class="drawer">
-      <div class="d-name">${esc(s.agentName || "Muse")}</div>
-      <div class="d-label">Tabs</div>
-      <div class="d-note">You can reorder with long press</div>
-      ${tabs.map(tn => {
-        const on = tn[0] === "chat" ? (s.view === "chat" && s.exploreChat === "main") : s.view === tn[0];
-        const act = tn[0] === "chat" ? 'data-action="drawer-main"' : `data-action="drawer-nav" data-id="${tn[0]}"`;
-        return `<button class="d-row ${on ? "on" : ""}" ${act}>${MUSE_SIM_TAB_ICONS[tn[0]]}<span>${tn[1]}</span></button>`;
-      }).join("")}
-      <div class="d-div"></div>
-      <div class="d-label">Side chats ${archiveSvg}</div>
-      ${side.map(c => `<button class="d-chat ${s.exploreChat === c.id && s.view === "chat" ? "on" : ""}" data-action="drawer-chat" data-id="${c.id}"><span class="t">${esc(c.title)}</span>${c.id === "inbox" ? '<span class="d-dot"></span>' : ""}</button>`).join("")}
-      <div class="d-bottom">
-        <button class="d-circ" data-action="drawer-nav" data-id="settings" data-target="settings" title="Settings">\u2699\uFE0F</button>
-        <button class="d-searchpill" data-action="drawer-search">${searchSvg}<span>Search</span></button>
-        <button class="d-circ" data-action="drawer-new" title="New chat">${composeSvg}</button>
-      </div>
-    </aside>`;
   }
 
   _switchChat(id) {
     const s = this._s;
     if (!s.chatStore || !s.chatStore[id]) return;
     s.messages = s.chatStore[id];
-    s.exploreChat = id; s.view = "chat"; s.drawer = false; s.sheet = null; s.typing = false;
+    s.exploreChat = id; s.view = "chat"; s.drawer = false; s.menu = false; s.sheet = null; s.typing = false;
     this._botToken++;
     this._render();
   }
@@ -1864,30 +1911,6 @@ class MuseSimulator extends HTMLElement {
     });
   }
 
-  _mic() {
-    const s = this._s;
-    if (!this._explore) {
-      s.nudge = "Voice is not live in a lesson setup. In the real app, the mic is where you dictate or record a voice note. Try it for real in Free Explore, where the mic uses your browser's speech to text.";
-      this._render();
-      return;
-    }
-    if (s.listening) return;
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { this._exploreUserSend("Remind me to water the plants on Friday"); return; }
-    try {
-      const rec = new SR();
-      rec.lang = "en-US"; rec.interimResults = false; rec.maxAlternatives = 1;
-      s.listening = true; this._render();
-      rec.onresult = ev => { s.listening = false; this._exploreUserSend(ev.results[0][0].transcript); };
-      rec.onerror = () => { if (s.listening) { s.listening = false; this._render(); } };
-      rec.onend = () => { if (s.listening) { s.listening = false; this._render(); } };
-      rec.start();
-    } catch (err) {
-      s.listening = false;
-      this._exploreUserSend("Remind me to water the plants on Friday");
-    }
-  }
-
   /* ---------- rendering ---------- */
 
   _instruction(step) {
@@ -1898,26 +1921,31 @@ class MuseSimulator extends HTMLElement {
     return list[s.stepIdx] || step.nudge || "Follow the pulsing highlight in the app.";
   }
 
-  _guidePanelHtml(step) {
-    const s = this._s;
-    const mode = (this.getAttribute("guide") || "panel").toLowerCase();
-    if (mode === "external" || mode === "none") return "";
-    const total = s.sc.checklist.length;
-    const curIdx = s.done ? total : (step && step.check != null ? step.check : (s.sc.checklist.findIndex((_, i) => !s.checks.has(i)) >= 0 ? s.sc.checklist.findIndex((_, i) => !s.checks.has(i)) : 0));
-    const curLabel = s.done ? "All goals complete" : (s.sc.checklist[curIdx] || "");
-    const list = `<div class="gp-rest ${s.goalsOpen ? "open" : ""}"><ul class="gp-list">${s.sc.checklist.map((c, i) =>
-      `<li class="${s.checks.has(i) ? "done" : (step && step.check === i ? "now" : "")}"><span class="mk">${s.checks.has(i) ? "\u2713" : (step && step.check === i ? "\u25B8" : "\u25CB")}</span><span>${esc(c)}</span></li>`).join("")}</ul></div>`;
-    return `<div class="guidepanel">
-      <div class="gp-head"><span class="gp-kicker">${esc(s.sc.chapter)}</span><button data-action="reset">Restart</button></div>
-      <div class="gp-title">${esc(s.sc.title)}</div>
-      ${this._explore
-        ? `<div class="gp-instruct"><span class="gp-do">Free explore</span>Tap anything in the app. Nothing here is graded, and nothing is real.</div>`
-        : `<div class="gp-goalrow"><span class="gp-goal-label">${s.done ? "Done" : "Goal " + (curIdx + 1) + " of " + total}</span><span class="gp-goal-text">${esc(curLabel)}</span><button class="gp-drop" data-action="toggle-goals">${s.goalsOpen ? "\u25B4 Hide" : "\u25BE All goals"}</button></div>
-      ${list}
-      ${s.done ? `<div class="gp-done">\uD83C\uDFC6 <b>Setup complete.</b> ${total} of ${total} goals done. The completion event has been sent to this page.</div>`
-        : `<div class="gp-instruct"><span class="gp-do">Instructions</span>${esc(this._instruction(step) || "")}</div>`}
-      ${s.nudge && !s.done ? `<div class="gp-nudge">Hint: ${esc(s.nudge)}</div>` : ""}`}
-    </div>`;
+  /** Views that open as a bottom sheet over the chat instead of replacing it. */
+  _isSheetView(v) { return v === "settings" || v === "general" || v === "data" || v === "connectors" || v === "stub"; }
+
+  /** The open drawer and sheet panels, keyed by what they show, with their scroll positions. */
+  _overlaysBefore(root) {
+    const out = {};
+    const keys = this._overlayKeys || {};
+    const drawer = root.querySelector(".drawer");
+    if (drawer && keys.drawer) out[keys.drawer] = drawer.scrollTop;
+    const panels = [...root.querySelectorAll(".phone > .sheet.open > .panel")];
+    const order = [keys.top, keys.sheet].filter(Boolean);
+    panels.forEach((p, i) => { if (order[i]) out[order[i]] = p.scrollTop; });
+    return out;
+  }
+
+  _overlaysAfter(root, keys, before) {
+    this._overlayKeys = keys;
+    const still = (el, key) => {
+      if (!el || !key || !(key in before)) return;
+      el.classList.add("still");
+      el.scrollTop = before[key];
+    };
+    still(root.querySelector(".drawer"), keys.drawer);
+    const panels = [...root.querySelectorAll(".phone > .sheet.open > .panel")];
+    [keys.top, keys.sheet].filter(Boolean).forEach((k, i) => still(panels[i], k));
   }
 
   _render() {
@@ -1928,31 +1956,57 @@ class MuseSimulator extends HTMLElement {
       return;
     }
     const step = this._cur();
-    const total = s.sc.checklist.length, doneCount = s.checks.size;
+    // The whole phone is redrawn on every change. Keep what the reader is typing.
+    const oldMain = root.querySelector("main.screen");
+    const oldTop = oldMain ? oldMain.scrollTop : 0;
+    const typed = root.querySelector("#composer-input");
+    const keepText = typed ? typed.value : "";
+    const keepFocus = !!typed && root.activeElement === typed;
+    const sheetView = this._isSheetView(s.view);
+    const base = sheetView ? "chat" : s.view;
+    const overSheet = s.menu || sheetView;
+    // An overlay that was already open must not replay its open animation (the flashing)
+    // or lose its scroll position when the phone is redrawn.
+    const keep = this._overlaysBefore(root);
+    const overlayKeys = { drawer: s.drawer ? "drawer" : "", top: s.menu ? "menu" : (sheetView ? "view:" + s.view : ""), sheet: s.sheet ? "sheet:" + s.sheet : "" };
     root.innerHTML = `<style>${MUSE_SIM_CSS}</style>
     <div class="sim">
-      ${this._guidePanelHtml(step)}
       <div class="phone">
-        <header class="app">
-          <button class="burgerbtn" data-action="open-drawer" data-target="menu" title="Menu">\u2630</button>
-          <button class="who" data-action="button" data-id="open-activity" data-target="avatar" title="Activity, Approvals, Upcoming">
-            <span class="avatar">\uD83E\uDD89</span><span class="aname">${esc(s.agentName || "Muse")}</span>
-            ${s.typing ? '<span class="astatus">is working</span>' : ''}
+        ${base === "chat" ? `<header class="app">
+          <button class="rbtn" data-action="open-drawer" data-target="menu" title="Chats" aria-label="Chats">${MUSE_SIM_ICONS.burger}<span class="dot"></span></button>
+          <button class="who" data-action="button" data-id="open-activity" data-target="avatar" title="Activity, Approvals, Upcoming" aria-label="Activity">
+            <span class="avatar">🦉</span><span class="aname">${esc(s.agentName || "Muse")}</span>
           </button>
-          <span class="invite">Invite</span>
-        </header>
-        <main class="screen">${this._screenHtml(step)}</main>
-        ${s.view === "chat" ? this._composerHtml(step) : ""}
+          <span class="rcol">
+            <button class="rbtn" data-action="toast" data-text="Calls are not part of this practice phone." title="Call" aria-label="Call">${MUSE_SIM_ICONS.phone}</button>
+            <button class="rbtn" data-action="toast" data-text="Invites are not part of this practice phone." title="Invite" aria-label="Invite">${MUSE_SIM_ICONS.gift}</button>
+          </span>
+        </header>` : ""}
+        <main class="screen${base === "chat" ? " is-chat" : ""}" aria-live="polite">${this._screenHtml(step, base)}</main>
+        ${base === "chat" ? this._composerHtml(step) : ""}
         <nav class="tabbar">${["chat", "feed", "ideas", "goals", "library"].map(tab =>
-          `<button data-action="tab" data-id="${tab}" data-target="tab-${tab}" class="${s.view === tab ? "on" : ""}" title="${tab[0].toUpperCase() + tab.slice(1)}">${MUSE_SIM_TAB_ICONS[tab]}</button>`).join("")}
+          `<button data-action="tab" data-id="${tab}" data-target="tab-${tab}" class="${base === tab && !overSheet ? "on" : ""}" title="${tab[0].toUpperCase() + tab.slice(1)}" aria-label="${tab[0].toUpperCase() + tab.slice(1)}"${base === tab && !overSheet ? ' aria-current="page"' : ""}>${MUSE_SIM_TAB_ICONS[tab]}</button>`).join("")}
+          <button data-action="open-menu" data-target="menu-tab" class="${overSheet ? "on" : ""}" title="Menu" aria-label="Menu">${MUSE_SIM_TAB_ICONS.menu}</button>
         </nav>
+        ${s.menu ? this._menuSheetHtml() : (sheetView ? this._viewSheetHtml() : "")}
         ${this._sheetHtml()}
+        ${s.menu || sheetView ? `<div class="sheetavatar"><span class="avatar">🦉</span><span class="aname">${esc(s.agentName || "Muse")}</span></div><button class="sheetclose show" data-action="close-view" title="Close" aria-label="Close">${MUSE_SIM_ICONS.close}</button>` : ""}
         ${this._drawerHtml()}
+        ${s.toast ? `<div class="toast" role="status">${esc(s.toast)}</div>` : ""}
       </div>
     </div>`;
+    this._overlaysAfter(root, overlayKeys, keep);
     this._applyTheme();
+    const input = root.querySelector("#composer-input");
+    if (input && keepText) {
+      input.value = keepText;
+      this._growComposer(input);
+      if (keepFocus) { input.focus(); try { input.setSelectionRange(keepText.length, keepText.length); } catch (e) {} }
+    } else if (input && keepFocus) input.focus();
     const main = root.querySelector("main.screen");
-    if (main) main.scrollTop = main.scrollHeight;
+    // Chat follows the newest message. A tab keeps its place across redraws and starts at the top when opened.
+    if (main) main.scrollTop = base === "chat" ? main.scrollHeight : (this._lastBase === base ? oldTop : 0);
+    this._lastBase = base;
     const sig = [this._setupId, s.stepIdx, [...s.checks].join(","), s.done, this._explore].join("|");
     if (sig !== this._lastSig) {
       this._lastSig = sig;
@@ -1969,17 +2023,123 @@ class MuseSimulator extends HTMLElement {
   }
 
   /**
+   * A short message at the bottom of the phone for controls this practice phone does not build.
+   * @param {string} text
+   */
+  _toast(text) {
+    const s = this._s;
+    s.toast = text;
+    this._render();
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => { if (this._s === s) { s.toast = ""; this._render(); } }, 2600);
+  }
+
+  /** The side chats drawer from the button at the top left of the chat. */
+  _drawerHtml() {
+    const s = this._s;
+    if (!s.drawer) return "";
+    const side = MUSE_SIM_EXPLORE_CHATS.filter(c => c.id !== "main");
+    return `<div class="scrim" data-action="close-drawer"></div>
+    <aside class="drawer" aria-label="Chats">
+      <div class="d-top">
+        <button class="d-search" data-action="drawer-search">${MUSE_SIM_ICONS.search}<span>Search</span></button>
+        <button class="rbtn" data-action="toast" data-text="Chat options are not part of this practice phone." aria-label="More options">${MUSE_SIM_ICONS.more}</button>
+      </div>
+      <button class="d-row ${s.view === "chat" && s.exploreChat === "main" ? "on" : ""}" data-action="drawer-main"><span class="t">Main chat</span></button>
+      <div class="d-label"><span>Side chats ${MUSE_SIM_ICONS.down.replace('class="i"', 'class="i" style="width:16px;height:16px;vertical-align:-3px"')}</span><button data-action="drawer-new" title="New chat" aria-label="New chat">${MUSE_SIM_ICONS.plus}</button></div>
+      ${side.map(c => `<button class="d-row ${s.exploreChat === c.id && s.view === "chat" ? "on" : ""}" data-action="drawer-chat" data-id="${c.id}"><span class="t">${esc(c.title)}</span>${c.id === "inbox" ? '<span class="d-dot"></span>' : ""}</button>`).join("")}
+    </aside>`;
+  }
+
+  /** The Menu tab: a bottom sheet with the tabs, spaces, and Settings. */
+  _menuSheetHtml() {
+    const s = this._s;
+    const tabs = [["chat", "Chat"], ["feed", "Feed"], ["ideas", "Ideas"], ["goals", "Goals"], ["library", "Library"]];
+    return `<div class="sheet open"><div class="sheetscrim" data-action="close-view"></div><div class="panel menusheet" role="dialog" aria-label="Menu">
+      <div class="slabel">Tabs</div>
+      ${tabs.map(tn => {
+        const on = s.view === tn[0];
+        return `<button class="mrow ${on ? "on" : ""}" data-action="drawer-nav" data-id="${tn[0]}"><span class="sp">${MUSE_SIM_TAB_ICONS[tn[0]].replace("<svg ", '<svg class="i" ')}</span><span class="lab">${tn[1]}</span>${tn[0] === "chat" ? "" : `<span class="end">${MUSE_SIM_ICONS.more}</span>`}</button>`;
+      }).join("")}
+      <div class="slabel">Spaces</div>
+      <button class="mrow" data-action="setrow" data-id="space-open" data-title="Family trip"><span class="sp">🧩</span><span class="lab">Family trip</span><span class="end">${MUSE_SIM_ICONS.more}</span></button>
+      <button class="mrow hl" data-action="setrow" data-id="space-create" data-title="Create a space"><span class="sp">${MUSE_SIM_ICONS.compose}</span><span class="lab">Create a space</span></button>
+      <div class="mdiv"></div>
+      <button class="mrow" data-action="setrow" data-id="report" data-title="Report an issue"><span class="sp">${MUSE_SIM_ICONS.bug}</span><span class="lab">Report an issue</span></button>
+      <button class="mrow" data-action="drawer-nav" data-id="settings" data-target="settings"><span class="sp">${MUSE_SIM_ICONS.sliders}</span><span class="lab">Settings</span></button>
+    </div></div>`;
+  }
+
+  /** Settings, Data controls, Connectors, and placeholder screens, all shown as a tall sheet. */
+  _viewSheetHtml() {
+    const s = this._s, v = s.view;
+    let body = "";
+    if (v === "settings") {
+      const rows = [
+        ["general", "sliders", "General", "General"],
+        ["connectors", "grid", "Connectors", ""],
+        ["wallet", "wallet", "Wallet", "Wallet"],
+        ["credentials", "shield", "Secure credentials store", "Secure credentials store"],
+        ["permissions", "hand", "Permissions", "Permissions"],
+        ["channels", "chat", "Messaging channels", "Messaging channels"],
+        ["devices", "device", "Devices", "Devices"],
+        ["data", "lock", "Data controls", "Data controls"],
+        ["voice", "avatar", "Voice and avatar", "Voice and avatar"],
+        ["help", "help", "Help & support", "Help & support"],
+        ["legal", "legal", "Legal info", "Legal info"]
+      ];
+      body = `<h3>Settings</h3>` + rows.map(r =>
+        `<button class="mrow" data-action="setrow" data-id="${r[0]}" data-target="${r[0]}" data-title="${esc(r[3])}"><span class="sp">${MUSE_SIM_ICONS[r[1]]}</span><span class="lab">${esc(r[2])}</span><span class="end">${MUSE_SIM_ICONS.chev}</span></button>`).join("");
+    } else if (v === "general") {
+      const dark = this.shadowRoot.querySelector(".sim") && this.shadowRoot.querySelector(".sim").classList.contains("dark");
+      body = `<div class="subhead"><button class="back" data-action="screen-back" data-id="settings" aria-label="Back">${MUSE_SIM_ICONS.back}</button><h2>General</h2></div>
+        <div class="dcard"><button class="togglerow" data-action="setrow" data-id="appearance" role="switch" aria-checked="${dark ? "true" : "false"}">
+          <span>Dark mode</span><span class="switch${dark ? " on" : ""}" aria-hidden="true"><i></i></span></button></div>`;
+    } else if (v === "data") {
+      body = this._dataHtml();
+    } else if (v === "connectors") {
+      body = this._connectorsHtml();
+    } else {
+      body = `<div class="subhead"><button class="back" data-action="stub-back" aria-label="Back">${MUSE_SIM_ICONS.back}</button><h2>${esc(s.stubTitle || "Screen")}</h2></div>
+        <div class="stubbox"><div class="big">🧩</div><h4>${esc(s.stubTitle || "This screen")}</h4>
+        <p>This screen is not built in the practice phone. In the real app it is fully there. The lessons use Chat, Feed, Ideas, Goals, Library, Connectors, Data controls, and Activity.</p>
+        <button class="bigbtn" data-action="stub-back" style="align-self:center">Back to chat</button></div>`;
+    }
+    return `<div class="sheet open tall"><div class="sheetscrim" data-action="close-view"></div><div class="panel" role="dialog" aria-label="${esc(v === "stub" ? s.stubTitle : v)}">${body}</div></div>`;
+  }
+
+  _connectorsHtml() {
+    const s = this._s;
+    const list = s.world.connectors;
+    const tab = s.connTab === "connected" ? "connected" : "available";
+    const shown = list.filter(c => (c.state === "connected") === (tab === "connected"));
+    const head = `<div class="subhead"><button class="back" data-action="screen-back" data-id="settings" aria-label="Back">${MUSE_SIM_ICONS.back}</button><h2>Connectors</h2></div>
+      <div class="search">${MUSE_SIM_ICONS.search}<span>Search</span></div>
+      <div class="seg" role="tablist"><span class="${tab === "available" ? "on" : ""}" data-action="conn-tab" data-id="available" role="tab">Available</span><span class="${tab === "connected" ? "on" : ""}" data-action="conn-tab" data-id="connected" role="tab">Connected</span></div>`;
+    if (!list.length) return head + this._emptyHtml("🔌", "No connectors in this setup", "In the real app, this is where you connect Gmail, your calendar, and the other services your agent can use.");
+    const featured = tab === "available" ? `<div class="slabel">Featured</div><div class="featured">
+        <div class="fcard"><span class="fic">💳</span><b>Finances</b><span>Securely connect to institutions to access balances.</span></div>
+        <div class="fcard"><span class="fic">💬</span><b>Messenger</b><span>Remember past conversations, keep track of plans.</span></div>
+        <div class="fcard"><span class="fic">❤️</span><b>Health</b><span>Track weight, blood pressure, and sleep.</span></div></div>` : "";
+    const rows = shown.length ? `<div class="slabel"><span>Productivity</span></div><div>${shown.map(c =>
+      `<div class="conn"><span class="ic">${esc(c.icon)}</span><h4>${esc(c.name)}</h4>
+        ${c.state === "connected" ? `<span class="state">Connected</span>`
+          : `<button class="link" data-action="button" data-id="connect-${c.id}" data-target="connect-${c.id}">View</button>`}</div>`).join("")}</div>`
+      : `<div class="emptystate"><h4>Nothing connected yet</h4><p>Connectors you link will show up here.</p></div>`;
+    return head + featured + rows;
+  }
+
+  /**
    * The Data controls screen, including the switch that shares chats for model improvement.
    */
   _dataHtml() {
     const s = this._s;
     const on = !!s.improveModels;
     const name = s.agentName || "Muse";
-    const shield = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.2-2.8 7.4-7 9-4.2-1.6-7-4.8-7-9V6z"/><circle cx="12" cy="10" r="1.6"/><path d="M12 12.2V15"/></svg>';
-    const row = (id, label, end) =>
-      `<button class="grouprow" data-action="data-note" data-id="${id}"><span>${label}</span><span class="end">${end}</span></button>`;
-    return `<div class="subhead"><button class="back" data-action="screen-back" data-id="settings" title="Back">\u2039</button><h2>Data controls</h2></div>
-      <div class="dcard"><div class="prow"><span class="pic">${shield}</span><div>
+    const row = (id, label) =>
+      `<button class="grouprow" data-action="data-note" data-id="${id}"><span>${label}</span><span class="end">${MUSE_SIM_ICONS.chev}</span></button>`;
+    return `<div class="subhead"><button class="back" data-action="screen-back" data-id="settings" title="Back" aria-label="Back">${MUSE_SIM_ICONS.back}</button><h2>Data controls</h2></div>
+      <div class="dcard"><div class="prow"><span class="pic">${MUSE_SIM_ICONS.shield}</span><div>
         <div class="privacy-title">Your privacy is important to us</div>
         <p class="privacy-body">Learn about the steps we take to keep your information private and secure. <button class="textlink" data-action="data-note" data-id="learn">Learn more</button></p>
       </div></div></div>
@@ -1988,88 +2148,68 @@ class MuseSimulator extends HTMLElement {
       </button></div>
       <p class="fine">Allow us to use your interactions with Muse to develop and improve AI at Meta.</p>
       <div class="dcard group">
-        ${row("archived", "Archived side chats", "\u203A")}
-        ${row("import", "Import memory to Muse", "\u203A")}
-        ${row("download", "Download your agent data", "\u2913")}
+        ${row("import", "Import memory")}
+        ${row("download", "Export your information")}
       </div>
       <div class="dcard"><button class="resetrow" data-action="data-note" data-id="reset">Reset ${esc(name)}</button></div>
       <p class="fine">Permanently deletes your Muse data, including chat history, files and active tasks.</p>`;
   }
 
   _emptyHtml(icon, title, body) {
-    return `<div class="emptystate"><span class="es-ic">${icon}</span><span class="es-kick">Intentionally blank</span><h4>${esc(title)}</h4><p>${esc(body)}</p></div>`;
+    return `<div class="emptystate"><span class="es-ic">${icon}</span><h4>${esc(title)}</h4><p>${esc(body)}</p></div>`;
   }
 
-  _screenHtml(step) {
-    const s = this._s, v = s.view;
+  /**
+   * The main area for a tab.
+   * @param {object | null} step
+   * @param {string} v - chat, feed, ideas, goals, or library
+   */
+  _screenHtml(step, v) {
+    const s = this._s;
+    const more = (text) => `<button class="more" data-action="toast" data-text="${esc(text)}" aria-label="More options">${MUSE_SIM_ICONS.more}</button>`;
     if (v === "chat") {
-      if (!s.messages.length && !s.typing) return this._emptyHtml("\uD83E\uDD89", "This chat is empty", "Nothing has happened in this chat yet, on purpose. When a conversation starts, the messages appear right here.");
+      if (!s.messages.length && !s.typing) return this._emptyHtml("🦉", "This chat is empty", "Nothing has happened in this chat yet, on purpose. When a conversation starts, the messages appear right here.");
       return s.messages.map(m => this._msgHtml(m)).join("") +
         (s.typing ? `<div class="typing"><i></i><i></i><i></i></div>` : "");
     }
     if (v === "feed") {
-      return `<div class="screenhead">Feed</div>` +
+      const prompt = `<div class="promptcard"><span class="kick">Your feed prompt</span>
+        <p>Make me a feed about my interests. Keep the tone clear and direct.</p>
+        <div class="btnrow"><button class="pillbtn" data-action="toast" data-text="Editing the feed prompt is not part of this practice phone.">Edit</button><button class="pillbtn blue" data-action="toast" data-text="Generating a feed is not part of this practice phone.">Generate</button></div></div>`;
+      return `<div class="screenhead">Feed</div>` + prompt +
         (s.world.feed.length ? s.world.feed.map(p =>
-          `<div class="post"><div class="kick">${esc(p.kicker)}</div><h4>${esc(p.title)}</h4><p>${esc(p.body)}</p></div>`).join("")
-          : this._emptyHtml("\uD83D\uDCF0", "Nothing on your Feed yet", "This tab starts blank in the simulator. In the real app, short posts your agent writes for you, like morning briefings and finished work, land here."));
+          `<div class="post"><div class="ph"><span class="ic">${esc(p.icon || "📰")}</span><h4>${esc(p.title)}</h4><span class="ago">${esc(p.when || "now")}</span>${more("Post options are not part of this practice phone.")}</div>
+            <p>${esc(p.body)}</p>
+            <div class="acts"><span>${MUSE_SIM_ICONS.heart.replace('class="i"', 'class="i" style="width:18px;height:18px;vertical-align:-4px"')}</span><span>${esc(p.kicker || "")}</span></div></div>`).join("")
+          : this._emptyHtml("📰", "Nothing on your Feed yet", "In the real app, short posts your agent writes for you, like morning briefings and finished work, land here."));
     }
     if (v === "ideas") {
       return `<div class="screenhead">Ideas</div>` +
         (s.world.ideas.length ? s.world.ideas.map(it => {
           const st = s.ideaState[it.id];
-          return `<div class="idea ${st ? "gone" : ""}"><div class="top"><span class="ic">${esc(it.icon)}</span><h4>${esc(it.title)}</h4></div><p>${esc(it.body)}</p>
+          return `<div class="idea ${st ? "gone" : ""}"><div class="top"><span class="ic">${esc(it.icon)}</span><div class="body"><h4>${esc(it.title)}</h4><p>${esc(it.body)}</p></div>${more("Idea options are not part of this practice phone.")}</div>
           ${st ? `<div class="resolved ${st === "accept" ? "ok" : "no"}">${st === "accept" ? "✓ Accepted" : "Dismissed"}</div>`
                : `<div class="btnrow"><button class="btn small" data-action="idea" data-id="${it.id}" data-want="dismiss">Dismiss</button><button class="btn small primary" data-action="idea" data-id="${it.id}" data-want="accept" data-target="idea-${it.id}-accept">Accept</button></div>`}
           </div>`;
-        }).join("") : this._emptyHtml("\uD83D\uDCA1", "No ideas right now", "This tab starts blank in the simulator. In the real app, your agent adds offers here when it spots something it can take on for you."));
+        }).join("") : this._emptyHtml("💡", "No ideas right now", "In the real app, your agent adds offers here when it spots something it can take on for you."));
     }
     if (v === "goals") {
-      return `<div class="screenhead">Goals</div>` +
-        (s.world.goals.length ? s.world.goals.map(g =>
-          `<div class="goal ${g.done ? "done" : ""}"><span class="box">${g.done ? "✓" : ""}</span><div><h4>${esc(g.title)}</h4><p>${esc(g.sub || "")}</p></div></div>`).join("")
-          : this._emptyHtml("\uD83C\uDFAF", "No goals yet", "This screen starts blank in the simulator, the way a brand new account does. Create your first goal below.")) +
+      return `<div class="headrow"><div class="screenhead">Goals</div><span class="acts"><button class="roundbtn" data-action="toast" data-text="Goal options are not part of this practice phone." aria-label="More options">${MUSE_SIM_ICONS.more}</button></span></div>` +
+        (s.world.goals.length ? `<div class="grouphead"><i></i>Tracking</div>` + s.world.goals.map(g =>
+          `<div class="goal ${g.done ? "done" : ""}"><span class="box">${g.done ? "✓" : ""}</span><div class="body"><h4>${esc(g.title)}</h4><p>${esc(g.sub || "")}</p></div>${more("Goal options are not part of this practice phone.")}</div>`).join("")
+          : this._emptyHtml("🎯", "No goals yet", "This screen starts blank, the way a brand new account does. Create your first goal below.")) +
         `<button class="bigbtn" data-action="button" data-id="create-goal" data-target="create-goal">+ Create a goal</button>`;
     }
     if (v === "library") {
-      return `<div class="screenhead">Library</div>` +
+      return `<div class="headrow"><div class="screenhead">Spaces ${MUSE_SIM_ICONS.down.replace('class="i"', 'class="i" style="width:18px;height:18px;vertical-align:2px;color:var(--muted)"')}</div><span class="acts">
+          <button class="roundbtn" data-action="toast" data-text="Space options are not part of this practice phone." aria-label="More options">${MUSE_SIM_ICONS.more}</button>
+          <button class="roundbtn blue" data-action="toast" data-text="Creating a space is not part of this practice phone." aria-label="Create">${MUSE_SIM_ICONS.plus}</button></span></div>` +
+        `<div class="recent">Recent</div>` +
         (s.world.library.length ? s.world.library.map(li =>
-          `<div class="lib"><span class="ic">${esc(li.icon)}</span><div><h4>${esc(li.title)}</h4><p>${esc(li.meta || "")}</p></div></div>`).join("")
-          : this._emptyHtml("\uD83D\uDCDA", "Your Library is empty", "This tab starts blank in the simulator. In the real app, documents, pages, and files your agent makes collect here."));
+          `<div class="spacecard"><div class="prev">${esc(li.icon)}</div><div class="meta"><span class="th">${esc(li.icon)}</span><div><h4>${esc(li.title)}</h4><p>${esc(li.meta || "")}</p></div></div></div>`).join("")
+          : this._emptyHtml("📚", "Your Library is empty", "In the real app, documents, pages, and files your agent makes collect here."));
     }
-    if (v === "settings") {
-      const rows = [
-        ["connectors", "\uD83D\uDD0C", "Connectors", ""],
-        ["wallet", "\uD83D\uDCB3", "Wallet", "Wallet"],
-        ["credentials", "\uD83D\uDD10", "Secure credentials", "Secure credentials"],
-        ["permissions", "\u2705", "Permissions", "Permissions"],
-        ["channels", "\uD83D\uDCAC", "Messaging channels", "Messaging channels"],
-        ["devices", "\uD83D\uDCF1", "Devices", "Devices"],
-        ["notifications", "\uD83D\uDD14", "Notifications", "Notifications"],
-        ["appearance", "\uD83C\uDF17", "Appearance", ""],
-        ["applock", "\uD83D\uDD12", "App lock", "App lock"],
-        ["data", "\uD83D\uDCC2", "Data controls", "Data controls"]
-      ];
-      return `<div class="screenhead">Settings</div>` + rows.map(r =>
-        `<button class="setrow" data-action="setrow" data-id="${r[0]}" data-target="${r[0]}" data-title="${esc(r[3])}"><span class="ic">${r[1]}</span>${esc(r[2])}<span class="chev">\u203A</span></button>`).join("");
-    }
-    if (v === "data") return this._dataHtml();
-    if (v === "stub") {
-      return `<div class="screenhead">${esc(s.stubTitle || "Screen")}</div><div class="stubbox">
-        <div class="big">\uD83E\uDDE9</div><h4>${esc(s.stubTitle || "This screen")}</h4>
-        <p>This screen is a placeholder in the simulator. In the real app it is fully built. Everything the lessons need lives on Chat, Feed, Ideas, Goals, Library, Connectors, and Activity.</p>
-        <button class="bigbtn" data-action="stub-back">Back to chat</button></div>`;
-    }
-    if (v === "connectors") {
-      if (!s.world.connectors.length) return `<div class="screenhead">Connectors</div>` +
-        this._emptyHtml("\uD83D\uDD0C", "No connectors in this setup", "This screen starts blank in the simulator. In the real app, this is where you connect Gmail, your calendar, and the other services your agent can use.");
-      return `<div class="screenhead">Connectors</div>` +
-        s.world.connectors.map(c =>
-          `<div class="conn"><span class="ic">${esc(c.icon)}</span><h4>${esc(c.name)}</h4>
-           ${c.state === "connected" ? `<span class="state">Connected</span>`
-             : `<button class="btn small primary" data-action="button" data-id="connect-${c.id}" data-target="connect-${c.id}">Connect</button>`}
-          </div>`).join("");
-    }
-    return this._emptyHtml("\uD83E\uDDE9", "Nothing on this screen", "The simulator leaves this view blank on purpose. The screens the lessons use are Chat, Feed, Ideas, Goals, Library, Connectors, and Activity.");
+    return this._emptyHtml("🧩", "Nothing on this screen", "The practice phone leaves this view blank on purpose.");
   }
 
   _msgHtml(m) {
@@ -2127,15 +2267,11 @@ class MuseSimulator extends HTMLElement {
   }
 
   _composerHtml(step) {
-    const chips = [];
     return `<div class="composer">
-      ${chips.length ? `<div class="chips">${chips.map(c =>
-        `<button class="chip" data-action="chip" data-value="${esc(c.value)}" data-label="${esc(c.label)}">${esc(c.label)}</button>`).join("")}</div>` : ""}
       <div class="inputrow">
-        <button class="plus" title="Add">+</button>
-        <input id="composer-input" type="text" placeholder="${this._s.listening ? "Listening... speak now" : "Message"}" autocomplete="off">
-        <button class="mic${this._s.listening ? " on" : ""}" data-action="mic" title="Voice">🎙️</button>
-        <button class="send" data-action="send" title="Send">${this._s.typing ? "■" : "↑"}</button>
+        <button class="plus" data-action="toast" data-text="Attachments are not part of this practice phone." title="Add" aria-label="Add">${MUSE_SIM_ICONS.plus}</button>
+        <textarea id="composer-input" rows="1" placeholder="Message" autocomplete="off" aria-label="Message"></textarea>
+        <button class="send" data-action="send" title="Send" aria-label="Send">${this._s.typing ? "\u25A0" : "\u2191"}</button>
       </div>
     </div>`;
   }

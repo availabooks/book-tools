@@ -22,6 +22,10 @@ Exits with code 4 when not signed in.
     // refreshProfileQuietly is false both for an expired session and for a
     // network failure, so report it as "verified" rather than signed out.
     const verified = flags.offline ? null : await authClient.refreshProfileQuietly();
+    // The refresh signs out a stored Google session (only AvailaBooks accounts are accepted).
+    if (!authClient.signedInEmail()) {
+      throw notSignedIn("Signed out: this session was a Google account. The author tools need an AvailaBooks account (email and password).");
+    }
     const data = {
       email: authClient.signedInEmail(),
       name: authClient.signedInName(),

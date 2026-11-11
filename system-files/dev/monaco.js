@@ -173,7 +173,15 @@
                 label.textContent = environments[environment].language.label
                 monacoBar.appendChild(label)
 
-                const wrapBtn = addTool("wrap_text", toggleWrap, "Toggle line wrap")
+                // WCAG 2.1.2: Tab indents inside the editor, so say how to make
+                // Tab leave it. Shown while the editor has keyboard focus.
+                const keyHint = document.createElement("span")
+                keyHint.className = "monaco-keyhint"
+                keyHint.textContent = tabFocusShortcut() + " to make Tab leave the editor"
+                monacoBar.appendChild(keyHint)
+
+                const wrapBtn = addTool("wrap_text", toggleWrap, "Line wrap")
+                wrapBtn.setAttribute("aria-pressed", "true")
                 const fitBtn  = addTool("fit_screen", fitCode, "Fit to content")
                 const copyBtn = addTool("content_copy", copyCode, "Copy code")
                 const resetBtn = addTool("refresh", resetCode, "Reset")
@@ -183,7 +191,8 @@
                 const funcSelect = document.createElement("select")
                 funcSelect.className = "monaco-func-select"
                 funcSelect.title = "Select function to run"
-                funcSelect.style.cssText = "background:#3c3c3c;color:#8b949e;border:1px solid rgba(255,255,255,0.12);border-radius:4px;padding:0 4px;height:24px;font-size:11px;cursor:pointer;margin-right:2px;max-width:140px;"
+                funcSelect.setAttribute("aria-label", "Function to run")
+                funcSelect.style.cssText = "background:#3c3c3c;color:#d1d5db;border:1px solid rgba(255,255,255,0.12);border-radius:4px;padding:0 4px;height:24px;font-size:11px;cursor:pointer;margin-right:2px;max-width:140px;"
                 populateFuncSelect(funcSelect, code)
 
                 monacoBar.appendChild(wrapBtn)
@@ -200,9 +209,14 @@
                 con.className = "console"
                 con.style.display = "none"
 
-                const span = document.createElement("span")
+                con.setAttribute("role", "log")
+                con.setAttribute("aria-label", "Output")
+
+                const span = document.createElement("button")
+                span.type = "button"
                 span.className = "exitButton"
                 span.classList.add("material-symbols-outlined")
+                span.setAttribute("aria-label", "Clear output")
                 span.appendChild(document.createTextNode("close"))
                 span.addEventListener("click", clearConsole)
                 con.appendChild(span)
@@ -227,6 +241,7 @@
                     fontFamily: "'Cascadia Code', 'Fira Code', Consolas, 'Courier New', monospace",
                     fontLigatures: false,
                     wordWrap: "on",
+                    ariaLabel: `${environments[environment].language.label} code editor. Press ${tabFocusShortcut()} to make the Tab key move focus out of the editor.`,
                     //automaticLayout: true,
                 });
                 const editor = codeEditors["code" + x]  
@@ -258,12 +273,19 @@
 
 
         function addTool(label, fn, title) {
-            const tool = document.createElement("span")
+            const tool = document.createElement("button")
+            tool.type = "button"
             tool.className = "monaco-tool material-symbols-outlined"
             tool.title = title || label
+            tool.setAttribute("aria-label", title || label)
             tool.appendChild(document.createTextNode(label))
             tool.addEventListener("click", fn)
             return tool
+        }
+
+        // Monaco's built-in toggle for "Tab moves focus" (editor.action.toggleTabFocusMode).
+        function tabFocusShortcut() {
+            return /Mac|iPhone|iPad/.test(navigator.platform) ? "Ctrl+Shift+M" : "Ctrl+M"
         }
 
         function extractFunctions(code) {
@@ -308,6 +330,7 @@
             const next = current === "off" ? "on" : "off"
             editor.updateOptions({ wordWrap: next })
             evt.target.classList.toggle("active", next === "on")
+            evt.target.setAttribute("aria-pressed", String(next === "on"))
         }
 
         function fitCode(evt) {

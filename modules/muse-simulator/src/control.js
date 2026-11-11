@@ -120,6 +120,7 @@ MuseSimulator.prototype.nextControl = function () {
         return root.querySelector(`[data-action="idea"][data-id="${cssAttr(exp.id)}"][data-want="${cssAttr(exp.want)}"]`)
     }
     if (exp.kind === "drawer") return root.querySelector(`[data-action="open-drawer"]`)
+    if (exp.kind === "menu") return root.querySelector(`[data-action="open-menu"]`)
     if (exp.kind === "nav") return root.querySelector(`[data-action="drawer-nav"][data-id="${cssAttr(exp.id)}"]`)
     if (exp.kind === "setrow") return root.querySelector(`[data-action="setrow"][data-id="${cssAttr(exp.id)}"]`)
     if (exp.kind === "toggle") return root.querySelector(`[data-action="toggle"][data-id="${cssAttr(exp.id)}"]`)
@@ -181,6 +182,8 @@ MuseSimulator.prototype.capture = function () {
         nudge: s.nudge ?? null,
         goalsOpen: !!s.goalsOpen,
         drawer: !!s.drawer,
+        menu: !!s.menu,
+        connTab: s.connTab || "available",
         stubTitle: s.stubTitle || "",
         exploreChat: s.exploreChat || "main",
         agentName: s.agentName ?? null,
@@ -225,8 +228,9 @@ MuseSimulator.prototype.applyCapture = function (state) {
         nudge: data.nudge,
         goalsOpen: data.goalsOpen,
         drawer: data.drawer,
+        menu: !!data.menu,
+        connTab: data.connTab || "available",
         stubTitle: data.stubTitle,
-        listening: false,
         exploreChat: data.exploreChat,
         chatStore: data.chatStore,
         agentName: data.agentName,

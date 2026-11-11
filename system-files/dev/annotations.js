@@ -792,7 +792,27 @@
     }
 
     function hideToolbar() {
-        if (toolbar) { toolbar.hidden = true }
+        if (!toolbar || toolbar.hidden) { return }
+        const focusWasInside = toolbar.contains(document.activeElement)
+        toolbar.hidden = true
+        if (focusWasInside && toolbarReturnFocus && document.contains(toolbarReturnFocus)) {
+            toolbarReturnFocus.focus({ preventScroll: true })
+        }
+        toolbarReturnFocus = null
+    }
+
+    // Where focus was before Tab moved it into the selection toolbar.
+    let toolbarReturnFocus = null
+    // Tells screen-reader users the toolbar is there; it sits at the end of <body>.
+    let toolbarAnnouncer = null
+
+    function announceToolbar() {
+        if (!toolbarAnnouncer) {
+            toolbarAnnouncer = element("div", { class: "sr-only", role: "status" })
+            document.body.appendChild(toolbarAnnouncer)
+        }
+        toolbarAnnouncer.textContent = ""
+        setTimeout(() => { toolbarAnnouncer.textContent = "Highlight and note options available. Press Tab to reach them." }, 50)
     }
 
     function showToolbar() {
@@ -840,7 +860,7 @@
                     hideToolbar()
                     openPanel({ draft: offsets })
                 },
-            }, [element("span", { class: "material-symbols-outlined", text: "edit_note" }), element("span", { text: "Note" })]))
+            }, [element("span", { class: "material-symbols-outlined", "aria-hidden": "true", text: "edit_note" }), element("span", { text: "Note" })]))
         }
         // Book feedback (feedback.js) needs no sign-in, so it's offered either way.
         if (typeof window.openSelectionFeedback === "function") {
@@ -852,7 +872,7 @@
                     hideToolbar()
                     window.openSelectionFeedback()
                 },
-            }, [element("span", { class: "material-symbols-outlined", text: "rate_review" }), element("span", { text: "Feedback" })]))
+            }, [element("span", { class: "material-symbols-outlined", "aria-hidden": "true", text: "rate_review" }), element("span", { text: "Feedback" })]))
         }
         const rect = range.getBoundingClientRect()
         toolbar.hidden = false
@@ -865,7 +885,26 @@
     function bindSelection() {
         const later = () => setTimeout(showToolbar, 0)
         document.addEventListener("mouseup", later)
-        document.addEventListener("keyup", (event) => { if (event.shiftKey || event.key === "Shift") { later() } })
+        document.addEventListener("keyup", (event) => {
+            if (event.shiftKey || event.key === "Shift") {
+                setTimeout(() => {
+                    const wasHidden = !toolbar || toolbar.hidden
+                    showToolbar()
+                    if (wasHidden && toolbar && !toolbar.hidden) { announceToolbar() }
+                }, 0)
+            }
+        })
+        // Keyboard users (caret browsing or a screen reader) reach the toolbar
+        // with Tab right after selecting text, since it lives at the end of <body>.
+        document.addEventListener("keydown", (event) => {
+            if (event.key !== "Tab" || event.shiftKey || !toolbar || toolbar.hidden) { return }
+            if (toolbar.contains(document.activeElement)) { return }
+            const first = toolbar.querySelector("button, select")
+            if (!first) { return }
+            event.preventDefault()
+            toolbarReturnFocus = document.activeElement
+            first.focus()
+        })
         document.addEventListener("touchend", later)
         document.addEventListener("mousedown", (event) => {
             if (toolbar && !toolbar.contains(event.target)) { hideToolbar() }
@@ -878,7 +917,9 @@
             if (!selection || selection.isCollapsed) { hideToolbar() }
         })
         document.addEventListener("keydown", (event) => {
-            if (event.key === "Escape") { hideToolbar() }
+            if (event.key !== "Escape") { return }
+            if (toolbar && !toolbar.hidden) { hideToolbar(); return }
+            if (panel && !panel.hidden && panel.contains(document.activeElement)) { closePanel() }
         })
         chapterBody().addEventListener("click", (event) => {
             const mark = event.target.closest && event.target.closest("mark.ab-hl")
@@ -896,19 +937,59 @@
         if (panel && !panel.hidden) { renderPanel() }
     }
 
+    // Where focus goes back to when the panel closes.
+    let panelReturnFocus = null
+
     function openPanel(view) {
         panelView = view || {}
         if (!panel) {
             panel = element("aside", { class: "ab-ui ab-panel", "aria-label": "Notes" })
+            panel.hidden = true
             document.body.appendChild(panel)
+        }
+        const active = document.activeElement
+        if (panel.hidden && active && active !== document.body && !panel.contains(active)) {
+            panelReturnFocus = active
         }
         panel.hidden = false
         renderPanel()
+        if (!panel.contains(document.activeElement)) {
+            panel.querySelector(".ab-panel-head h2")?.focus()
+        }
     }
 
     function closePanel() {
+        const focusWasInside = panel && panel.contains(document.activeElement)
         if (panel) { panel.hidden = true }
         panelView = null
+        if (focusWasInside && panelReturnFocus && document.contains(panelReturnFocus)) {
+            panelReturnFocus.focus({ preventScroll: true })
+        }
+        panelReturnFocus = null
+    }
+
+    /**
+     * Every placed highlight and note in this chapter, in reading order, as
+     * buttons that open its card. This is how keyboard and screen-reader users
+     * reach a note, since the highlights themselves are only clickable.
+     */
+    function chapterHighlightList() {
+        const items = state.annotations
+            .filter((annotation) => state.placed.has(annotation.id))
+            .sort((a, b) => state.placed.get(a.id).start - state.placed.get(b.id).start)
+        if (items.length === 0) { return null }
+        return element("ul", { class: "ab-highlight-list" }, items.map((annotation) => {
+            const quote = (annotation.quote || "").trim()
+            const short = quote.length > 80 ? quote.slice(0, 80) + "…" : quote
+            return element("li", {}, [element("button", {
+                type: "button",
+                class: "ab-highlight-item",
+                onclick: () => openPanel({ focus: [annotation.id] }),
+            }, [
+                element("span", { class: `ab-highlight-swatch ab-hl-${annotation.color}`, "aria-hidden": "true" }),
+                element("span", { text: `${hasNote(annotation) ? "Note" : "Highlight"}: “${short}”` }),
+            ])])
+        }))
     }
 
     function quoteBlock(text) {
@@ -1127,8 +1208,9 @@
 
     function renderPanel() {
         const view = panelView || {}
+        const hadFocus = panel.contains(document.activeElement)
         panel.replaceChildren(element("header", { class: "ab-panel-head" }, [
-            element("h2", { text: "Notes" }),
+            element("h2", { text: "Notes", tabindex: "-1" }),
             element("button", { type: "button", class: "material-symbols-outlined", "aria-label": "Close notes", text: "close", onclick: closePanel }),
         ]))
         if (view.draft) {
@@ -1139,12 +1221,20 @@
             if (annotation) { panel.appendChild(annotationCard(annotation)) }
         }
         if (!view.draft && !(view.focus || []).length) {
-            const notes = state.annotations.filter((annotation) => hasNote(annotation) && state.placed.has(annotation.id))
-            panel.appendChild(element("p", {
-                class: "ab-hint",
-                text: notes.length > 0
-                    ? "Click a highlight in the chapter to see its note."
-                    : "Select text in the chapter to highlight it or add a note.",
+            const list = chapterHighlightList()
+            if (list) {
+                panel.appendChild(element("h3", { text: "In this chapter" }))
+                panel.appendChild(element("p", { class: "ab-hint", text: "Choose one below, or click a highlight in the chapter, to see its note." }))
+                panel.appendChild(list)
+            } else {
+                panel.appendChild(element("p", { class: "ab-hint", text: "Select text in the chapter to highlight it or add a note." }))
+            }
+        } else if (!view.draft) {
+            panel.appendChild(element("button", {
+                type: "button",
+                class: "ab-all-notes",
+                text: "All highlights and notes",
+                onclick: () => openPanel({}),
             }))
         }
         if (!view.draft && !(view.focus || []).length && state.sets.length > 0) {
@@ -1165,6 +1255,10 @@
         if (general.length > 0) {
             panel.appendChild(element("h3", { text: "Chapter notes" }))
             general.forEach((annotation) => panel.appendChild(detachedCard(annotation)))
+        }
+        // Re-rendering replaces the panel's contents; don't drop keyboard focus to <body>.
+        if (hadFocus && !panel.contains(document.activeElement)) {
+            panel.querySelector(".ab-panel-head h2")?.focus()
         }
     }
 
