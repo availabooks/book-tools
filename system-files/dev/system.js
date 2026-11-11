@@ -249,6 +249,7 @@ function updateLoginButton() {
         console.log("we are loged in")
         const name = [globals.user.firstName, globals.user.lastName].filter(Boolean).join(" ")
         loginButton.title = name || globals.user.email
+        loginButton.setAttribute("aria-label", "Account menu for " + (name || globals.user.email))
         loginButton.classList.add("logged-in")
         // The reader's picture from /api/auth/me (their Google photo, or a circle with their
         // initial as a data URL), in place of the person icon.
@@ -265,6 +266,7 @@ function updateLoginButton() {
         }
     } else {
         loginButton.title = "Log in"
+        loginButton.setAttribute("aria-label", "Log in")
         loginButton.classList.remove("logged-in")
     }
     loginButton.classList.remove("has-avatar")
@@ -336,6 +338,7 @@ function chapterOrderIndex(url) {
 async function searchBook() {
     const query = tag("search").value
     tag("search-results").replaceChildren()
+    setSearchStatus("")
     if (!query.trim()) {
         return
     }
@@ -356,6 +359,7 @@ async function searchBook() {
         const message = document.createElement("div")
         message.appendChild(document.createTextNode("Search isn't available on this page."))
         tag("search-results").appendChild(message)
+        setSearchStatus("Search isn't available on this page.")
         return
     }
 
@@ -364,6 +368,7 @@ async function searchBook() {
         const noResults = document.createElement("div")
         noResults.appendChild(document.createTextNode("No Results Found"))
         tag("search-results").appendChild(noResults)
+        setSearchStatus("No results found.")
         return
     }
 
@@ -372,6 +377,14 @@ async function searchBook() {
     for (const data of resolved) {
         buildChapterSearchResult(data)
     }
+    setSearchStatus(`Found in ${resolved.length} ${resolved.length === 1 ? "chapter" : "chapters"}.`)
+}
+
+// Screen readers hear the outcome of a search from this status line rather
+// than having every result link read aloud.
+function setSearchStatus(text) {
+    const status = tag("search-status")
+    if (status) { status.textContent = text }
 }
 
 /**
@@ -573,8 +586,11 @@ function setTopMargin() {
 function scroll_to(id, recordHash = true) {
     // Scroll to the specified element, being sure it is visible
     //console.log("scrollTo", id)
-    hideMenu()
     const target = tag(id)
+    // Picked from the menu: send keyboard focus to where the reader jumped,
+    // not back to the menu button.
+    const focusWasInMenu = Boolean(target && tag('menu')?.contains(document.activeElement))
+    hideMenu({ restoreFocus: !focusWasInMenu })
     if (!target) { return }
 
     const sectionRoot = target.closest(".chapter-section")
@@ -589,6 +605,13 @@ function scroll_to(id, recordHash = true) {
 
     if (recordHash) {
         window.location.hash = "#" + id
+    }
+
+    if (focusWasInMenu) {
+        if (!target.matches('a[href], button, input, select, textarea, [tabindex]')) {
+            target.setAttribute('tabindex', '-1')
+        }
+        target.focus({ preventScroll: true })
     }
 }
 
@@ -754,29 +777,82 @@ function buildChapterNav() {
     if (!globals.bookInfo.chapterNav) { return }
     const container = document.createElement("div")
     container.innerHTML = `
-        <button id="prior-button" class="nav material-symbols-outlined" onclick="navigate('prior')">chevron_left</button>
-        <button id="next-button" class="nav material-symbols-outlined" onclick="navigate('next')">chevron_right</button>
+        <button id="prior-button" class="nav material-symbols-outlined" onclick="navigate('prior')" aria-label="Previous chapter">chevron_left</button>
+        <button id="next-button" class="nav material-symbols-outlined" onclick="navigate('next')" aria-label="Next chapter">chevron_right</button>
     `
     document.body.append(...container.childNodes)
 }
-function showMenu() {
-    // show the menu
-    //console.log("showing menu")
+// Whether the reader's last input was a key press (true) or a mouse/touch (false).
+// Script-driven focus moves use it so the focus ring only shows for keyboard users.
+let lastInputWasKeyboard = false
+document.addEventListener('keydown', () => { lastInputWasKeyboard = true }, true)
+document.addEventListener('pointerdown', () => { lastInputWasKeyboard = false }, true)
 
-    let menuWidth = tag('menu').offsetWidth
-
-    if (menuWidth === 0) {
-        tag('menu').style.display = 'block'
-        menuWidth = tag('menu').offsetWidth
+/**
+ * Moves focus to an element from script. After a mouse or touch action the
+ * element gets the "pointer-focus" class until it loses focus, which hides its
+ * focus ring (browsers often show one for any script focus).
+ * @param {Element|null|undefined} el - The element to focus.
+ */
+function focusFromScript(el) {
+    if (!(el instanceof HTMLElement)) { return }
+    if (!lastInputWasKeyboard) {
+        el.classList.add('pointer-focus')
+        el.addEventListener('blur', () => el.classList.remove('pointer-focus'), { once: true })
     }
-    tag('menu').style.left = '0'
-
+    el.focus({ preventScroll: true })
 }
 
-function hideMenu() {
-    let menuWidth = tag('menu').offsetWidth
-    tag('menu').style.left = `-${menuWidth + 10}px`
+/**
+ * Slides in the contents-and-tools menu and moves keyboard focus into it.
+ * While closed the menu is hidden (not just moved offscreen), so its links
+ * and search box stay out of the Tab order and away from screen readers.
+ */
+function showMenu() {
+    const menu = tag('menu')
+    if (!menu) { return }
+    clearTimeout(hideMenu._t)
+    menu.hidden = false
+    menu.style.display = 'block'
+    menu.style.visibility = 'visible'
+    void menu.offsetWidth // lay out at the offscreen position first so the slide-in animates
+    menu.style.left = '0'
+    menu.classList.add('open')
+    setMenuButtonExpanded(true)
+    document.addEventListener('keydown', onMenuKeydown)
+    focusFromScript(menu.querySelector('.menu-header button'))
+}
 
+/**
+ * Slides the menu away. When focus was inside the menu it goes back to the
+ * menu button, unless restoreFocus is false (the caller is moving focus itself).
+ */
+function hideMenu({ restoreFocus = true } = {}) {
+    const menu = tag('menu')
+    if (!menu || !menu.classList.contains('open')) { return }
+    const focusWasInside = menu.contains(document.activeElement)
+    menu.classList.remove('open')
+    menu.style.left = `-${menu.offsetWidth + 10}px`
+    setMenuButtonExpanded(false)
+    document.removeEventListener('keydown', onMenuKeydown)
+    clearTimeout(hideMenu._t)
+    hideMenu._t = setTimeout(() => {
+        if (!menu.classList.contains('open')) { menu.style.visibility = 'hidden' }
+    }, 260)
+    if (focusWasInside && restoreFocus) {
+        focusFromScript(document.querySelector('.open-menu-button'))
+    }
+}
+
+function setMenuButtonExpanded(expanded) {
+    document.querySelector('.open-menu-button')?.setAttribute('aria-expanded', String(expanded))
+}
+
+function onMenuKeydown(event) {
+    if (event.key === 'Escape') {
+        event.preventDefault()
+        hideMenu()
+    }
 }
 
 function copyThisPrompt(event) {
@@ -797,7 +873,7 @@ function buildMenu() {
 
 
     const html = [`
-        <div class='menu-header'><span class='material-symbols-outlined menu-button' onclick='hideMenu()'>close</span><span id='book-title'><a href='index.html'>${globals.bookInfo.title}</a></span></div>
+        <div class='menu-header'><button type='button' class='material-symbols-outlined menu-button' onclick='hideMenu()' aria-label='Close menu'>close</button><span id='book-title'><a href='index.html'>${globals.bookInfo.title}</a></span></div>
         <div id='menu-content'>
         <div id='menu-courses'></div>
         <div id='toc'>
@@ -834,19 +910,20 @@ function buildMenu() {
     })
 
     html.push(`</div>
-        <div id='tools'>
-            Text Size: 
-            <span class='material-symbols-outlined tool' onclick='fontSize(.1)'>text_increase</span>
-            <span class='material-symbols-outlined tool' onclick='fontSize(-.1)'>text_decrease</span>
-            <span class='material-symbols-outlined tool' onclick='fontSize()'>rotate_auto</span>
+        <div id='tools' role='group' aria-labelledby='text-size-label'>
+            <span id='text-size-label'>Text Size:</span>
+            <button type='button' class='material-symbols-outlined tool' onclick='fontSize(.1)' aria-label='Larger text'>text_increase</button>
+            <button type='button' class='material-symbols-outlined tool' onclick='fontSize(-.1)' aria-label='Smaller text'>text_decrease</button>
+            <button type='button' class='material-symbols-outlined tool' onclick='fontSize()' aria-label='Reset text size'>rotate_auto</button>
         </div>
-        <div id='phone-tool' class='tool-row' onclick='openOnPhone()'>
-            Open on phone<span class='material-symbols-outlined tool'>send_to_mobile</span>
-        </div>
-        <div id='search-div'>
-        <h6>Search Book</h6>  
-        <input id='search' placeholder='search book'/><span class='material-symbols-outlined tool' id='search-button'>search</span></div>
-        <div id='search-results'/>
+        <button type='button' id='phone-tool' class='tool-row' onclick='openOnPhone()'>
+            Open on phone<span class='material-symbols-outlined tool' aria-hidden='true'>send_to_mobile</span>
+        </button>
+        <div id='search-div' role='search'>
+        <h6 id='search-label'>Search Book</h6>
+        <input id='search' placeholder='search book' aria-labelledby='search-label'/><button type='button' class='material-symbols-outlined tool' id='search-button' aria-label='Search'>search</button></div>
+        <div id='search-status' class='sr-only' role='status'></div>
+        <div id='search-results'></div>
         <div id='ai-tools'>
             <details>
             <summary>Tools available in this book</summary>
@@ -1768,10 +1845,13 @@ function message({ text: messageHtml = "An error occurred.", title: titleText = 
     dialog._msgOverlay = overlay
 
     // X dismiss button
-    const closeBtn = document.createElement("div")
+    const closeBtn = document.createElement("button")
+    closeBtn.type = "button"
     closeBtn.className = "msg-close"
+    closeBtn.setAttribute("aria-label", "Close")
     const closeIcon = document.createElement("span")
     closeIcon.className = "material-symbols-outlined"
+    closeIcon.setAttribute("aria-hidden", "true")
     closeIcon.textContent = "close"
     closeIcon.style.fontSize = "calc(15px * var(--font-zoom, 1))"
     closeBtn.appendChild(closeIcon)
@@ -2116,7 +2196,7 @@ function handleLogin() {
 
     const menu = document.createElement("div")
     menu.className = "account-menu"
-    menu.setAttribute("role", "menu")
+    menu.id = "account-menu"
     if (user) {
         const name = [user.firstName, user.lastName].filter(Boolean).join(" ").trim()
         const header = document.createElement("div")
@@ -2136,8 +2216,10 @@ function handleLogin() {
     for (const item of items) {
         const link = document.createElement("a")
         link.className = "account-menu-item" + (item.divided ? " account-menu-divided" : "")
-        link.setAttribute("role", "menuitem")
         link.href = item.href || "#"
+        if (item.onclick) {
+            link.setAttribute("role", "button")
+        }
         const icon = document.createElement("span")
         icon.className = "material-symbols-outlined"
         icon.setAttribute("aria-hidden", "true")
@@ -2159,6 +2241,12 @@ function handleLogin() {
     menu.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`
     document.body.append(menu)
     globals.accountMenu = menu
+    loginButton.setAttribute("aria-expanded", "true")
+    loginButton.setAttribute("aria-controls", "account-menu")
+    // The menu sits at the end of <body>, so take keyboard users into it.
+    if (loginButton.matches(":focus-visible")) {
+        menu.querySelector("a")?.focus()
+    }
 
     // Deferred so the click that opened the menu doesn't immediately close it.
     setTimeout(() => {
@@ -2178,6 +2266,7 @@ function closeAccountMenu() {
     }
     menu.remove()
     globals.accountMenu = null
+    document.querySelector(".login-button")?.setAttribute("aria-expanded", "false")
     document.removeEventListener("click", onAccountMenuOutsideClick)
     document.removeEventListener("keydown", onAccountMenuKeydown)
     window.removeEventListener("resize", closeAccountMenu)
@@ -2205,7 +2294,11 @@ function onAccountMenuOutsideClick(event) {
  */
 function onAccountMenuKeydown(event) {
     if (event.key === "Escape") {
+        const focusWasInside = globals.accountMenu?.contains(document.activeElement)
         closeAccountMenu()
+        if (focusWasInside) {
+            document.querySelector(".login-button")?.focus()
+        }
     }
 }
 

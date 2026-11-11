@@ -80,10 +80,11 @@
 <div id="msg-galley"></div>
 <div class="index-boxnbt">
 <header class="entry-header" style="display:flex;align-items:center;justify-content:space-between;">
-<h1 class="post-title entry-title" itemprop="headline"><span class="material-symbols-outlined menu-button" onclick="showMenu()">menu</span><span id='title'></span></h1>
-<span class="material-symbols-outlined menu-button login-button" onclick="handleLogin()" title="Log in">person</span>
+<button type="button" class="material-symbols-outlined menu-button open-menu-button" onclick="showMenu()" aria-label="Contents and tools" aria-controls="menu" aria-expanded="false">menu</button>
+<h1 class="post-title entry-title" itemprop="headline"><span id='title'></span></h1>
+<button type="button" class="material-symbols-outlined menu-button login-button" onclick="handleLogin()" title="Log in" aria-label="Log in" aria-expanded="false">person</button>
 </header>
-<div id="menu"></div>
+<div id="menu" role="dialog" aria-label="Contents and tools" hidden></div>
 <div class="post-body entry-content"></div>
 </div>
 </body>
