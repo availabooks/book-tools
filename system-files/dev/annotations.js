@@ -52,6 +52,7 @@
         if (!response.ok) {
             const error = new Error(payload.error || "request_failed")
             error.status = response.status
+            if (payload.error === "teather_server_access_required") { askForFolder() }
             throw error
         }
         return payload
@@ -59,6 +60,39 @@
 
     function send(method, path, body) {
         return api(path, { method, body: body === undefined ? undefined : JSON.stringify(body) })
+    }
+
+    /**
+     * Where a note is, for changes to it. A free account's private notes are kept only in the reader's Teather
+     * folder, with no row on the server to find them by id, so changes name the set, book and chapter.
+     * @param {{ setId: string, bookSlug: string, chapterId: string }} annotation - The note as loaded.
+     */
+    function where(annotation) {
+        const params = new URLSearchParams({ set: annotation.setId, book: annotation.bookSlug, chapter: annotation.chapterId })
+        return `?${params}`
+    }
+
+    /**
+     * A free account's notes go to their own Google Drive (their Teather folder), which needs their permission
+     * first. Shown once per page; the permission is given on the app's notes page, where Teather's window can open.
+     */
+    function askForFolder() {
+        if (state.folderAsked) { return }
+        state.folderAsked = true
+        const banner = element("div", { class: "ab-drive-offer", role: "alert" }, [
+            element("p", { text: "Your notes are saved in your own Google Drive. Let AvailaBooks use your Teather folder first, then save again." }),
+            element("div", { class: "ab-drive-offer-actions" }, [
+                element("a", {
+                    href: `${globals.appUrl}/notes#drive`,
+                    target: "_blank",
+                    rel: "noopener",
+                    text: "Give permission",
+                    onclick: () => { banner.remove(); state.folderAsked = false },
+                }),
+                element("button", { type: "button", text: "Close", onclick: () => banner.remove() }),
+            ]),
+        ])
+        document.body.appendChild(banner)
     }
 
     // ---- the live chapter as a text model ----
@@ -312,7 +346,7 @@
 
     async function writeAnchor(annotation, model, found, status, chapterId, chapterHash) {
         const { quote, anchor } = annotationAnchor.describe(model, found.start, found.end)
-        const { annotation: updated } = await send("PATCH", `/annotations/${annotation.id}/anchor`, {
+        const { annotation: updated } = await send("PATCH", `/annotations/${annotation.id}/anchor${where(annotation)}`, {
             status,
             quote,
             chapterId,
@@ -353,7 +387,7 @@
                 return
             }
         }
-        const { annotation: updated } = await send("PATCH", `/annotations/${annotation.id}/anchor`, {
+        const { annotation: updated } = await send("PATCH", `/annotations/${annotation.id}/anchor${where(annotation)}`, {
             status: "orphaned",
             quote: annotation.quote,
             anchor: annotation.anchor,
@@ -631,7 +665,7 @@
     }
 
     async function moveAnnotation(annotation, target) {
-        const { annotation: moved } = await send("POST", `/annotations/${annotation.id}/move`, { setId: target.id })
+        const { annotation: moved } = await send("POST", `/annotations/${annotation.id}/move${where(annotation)}`, { setId: target.id })
         const from = setOf(annotation)
         if (from) { from.annotationCount = Math.max(0, from.annotationCount - 1) }
         let shown = state.sets.find((set) => set.id === target.id)
@@ -1026,7 +1060,7 @@
     }
 
     async function saveEdit(annotation, changes) {
-        const { annotation: updated } = await send("PATCH", `/annotations/${annotation.id}`, changes)
+        const { annotation: updated } = await send("PATCH", `/annotations/${annotation.id}${where(annotation)}`, changes)
         replaceAnnotation(updated)
         paint()
         renderPanel()
@@ -1062,7 +1096,7 @@
     }
 
     async function removeAnnotation(annotation) {
-        await send("DELETE", `/annotations/${annotation.id}`)
+        await send("DELETE", `/annotations/${annotation.id}${where(annotation)}`)
         state.annotations = state.annotations.filter((entry) => entry.id !== annotation.id)
         state.placed.delete(annotation.id)
         paint()
@@ -1084,7 +1118,7 @@
         const fields = found
             ? annotationAnchor.describe(model, found.start, found.end)
             : { quote: annotation.quote, anchor: annotation.anchor }
-        const { annotation: updated } = await send("PATCH", `/annotations/${annotation.id}/anchor`, {
+        const { annotation: updated } = await send("PATCH", `/annotations/${annotation.id}/anchor${where(annotation)}`, {
             status,
             quote: fields.quote,
             chapterId: state.chapterId,
