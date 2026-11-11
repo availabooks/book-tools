@@ -1,7 +1,7 @@
 /* =====================================================================
    Muse phone simulator for the Hire Your First Agent book.
    One element:  <muse-simulator setup="ch1-first-five-minutes"></muse-simulator>
-   Attributes:   setup, theme ("light" | "dark" | "auto"), guide ("panel" | "external")
+   Attributes:   setup, theme ("light" | "dark" | "auto")
    Events:       muse-simulator-complete, muse-simulator-step
    The phone is always free to use. A lesson script (a catalog setup, or beats
    the tutor installs) is what Muse follows when a move matches. The tutor
@@ -951,15 +951,13 @@ main.screen.is-chat { padding-top: 78px; }
 
 /* composer and tab bar */
 .composer { padding: 6px 12px 10px; background: var(--bg); }
-.inputrow { display: flex; gap: 6px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 4px 6px 4px 4px; box-shadow: 0 2px 14px rgba(0,0,0,.08); }
-.inputrow input { flex: 1; min-height: 44px; border: none; background: transparent; color: var(--ink); padding: 0 6px; font: inherit; font-size: 16px; outline: none; min-width: 0; }
-.inputrow input::placeholder { color: var(--muted); }
+.inputrow { display: flex; gap: 6px; align-items: flex-end; background: var(--surface); border: 1px solid var(--line); border-radius: 24px; padding: 4px 6px 4px 4px; box-shadow: 0 2px 14px rgba(0,0,0,.08); }
+.inputrow textarea { flex: 1; box-sizing: border-box; min-height: 40px; max-height: calc(4 * 1.4em + 20px); resize: none; overflow-y: auto; border: none; background: transparent; color: var(--ink); padding: 10px 6px; font: inherit; font-size: 16px; line-height: 1.4; outline: none; min-width: 0; display: block; }
+.inputrow textarea::placeholder { color: var(--muted); }
 .inputrow .plus { width: 40px; height: 40px; border: none; background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-.inputrow .mic, .inputrow .send { width: 40px; height: 40px; border-radius: 50%; border: none; background: transparent; cursor: pointer; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; }
+.inputrow .send { width: 40px; height: 40px; border-radius: 50%; border: none; background: transparent; cursor: pointer; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; }
 .inputrow .send { background: var(--ink); color: var(--bg); }
-.inputrow:has(input:placeholder-shown) .send { display: none; }
-.inputrow:has(input:not(:placeholder-shown)) .mic { display: none; }
-.inputrow .mic.on { background: var(--danger); color: #fff; }
+.inputrow:has(textarea:placeholder-shown) .send { display: none; }
 nav.tabbar { display: flex; background: var(--bg); padding: 0 4px calc(0px + env(safe-area-inset-bottom)); height: 52px; box-shadow: 0 -1px 0 var(--line); }
 nav.tabbar button { flex: 1; background: none; border: none; cursor: pointer; color: var(--ink); display: flex; align-items: center; justify-content: center; opacity: .72; min-height: 48px; }
 nav.tabbar button svg { width: 24px; height: 24px; }
@@ -1033,6 +1031,7 @@ nav.tabbar button.on svg { stroke-width: 2.4; }
 .stubbox p { font-size: 14.5px; color: var(--muted); line-height: 1.55; max-width: 300px; margin: 0 auto 16px; }
 .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.32); z-index: 50; }
 .drawer { position: absolute; top: 0; bottom: 0; left: 0; width: 82%; max-width: 310px; background: var(--bg); z-index: 51; box-shadow: 18px 0 40px rgba(0,0,0,.2); padding: 14px 10px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; animation: slidein .18s ease; }
+.drawer.still, .sheet .panel.still { animation: none; }
 @keyframes slidein { from { transform: translateX(-16px); opacity: .4; } to { transform: none; opacity: 1; } }
 .d-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .d-search { flex: 1; display: flex; align-items: center; gap: 8px; background: var(--surface2); color: var(--muted); border: none; border-radius: 999px; padding: 0 14px; min-height: 40px; font-size: 15px; cursor: pointer; text-align: left; }
@@ -1048,36 +1047,12 @@ nav.tabbar button.on svg { stroke-width: 2.4; }
 
 .sheetscrim { position: absolute; inset: 0; }
 .toast { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 9px 14px; border-radius: 999px; font-size: 13.5px; z-index: 60; max-width: 88%; text-align: center; box-shadow: var(--shadow); }
-/* lesson guide panel */
-.guidepanel { background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--accent); border-radius: 16px; padding: 13px 14px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 7px; }
+/* main.screen is a fixed-height flex column; without this, bubbles shrink below their text height and the overflow paints over the next bubble. */
+main.screen > * { flex-shrink: 0; }
 @media (min-width: 960px) {
   .sim { display: flex; align-items: flex-start; gap: 16px; }
   .phone { flex: 0 0 auto; width: min(calc(90vw - 20rem), calc(var(--muse-sim-height, max(90dvh, 667px)) * 375 / 667)); }
-  .guidepanel { flex: 1 1 18rem; margin-bottom: 0; min-width: 16rem; order: 1; }
 }
-.gp-kicker { font-size: 10.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--accent); }
-.gp-title { font-size: 16.5px; font-weight: 700; }
-.gp-tag { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
-.gp-instruct { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-left: 4px solid var(--accent); border-radius: 12px; padding: 10px 12px; font-size: 15px; line-height: 1.5; }
-.gp-instruct .gp-do { display: inline-block; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; background: var(--accent); color: #fff; padding: 2px 9px; border-radius: 999px; margin-bottom: 6px; }
-.gp-nudge { font-size: 13px; color: var(--warn); line-height: 1.45; }
-.gp-list { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.gp-list li { font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: baseline; }
-.gp-list li .mk { width: 15px; flex: 0 0 auto; text-align: center; }
-.gp-list li.done { color: var(--good); font-weight: 600; }
-.gp-list li.now { color: var(--ink); font-weight: 700; }
-.gp-foot { display: flex; align-items: center; justify-content: space-between; border-top: 1px dashed var(--line); padding-top: 9px; font-size: 12.5px; color: var(--muted); }
-.gp-foot button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 6px 12px; font-size: 12.5px; cursor: pointer; min-height: 34px; }
-.gp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.gp-head button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 5px 11px; font-size: 12px; cursor: pointer; min-height: 30px; flex: 0 0 auto; }
-.gp-goalrow { display: flex; align-items: center; gap: 8px; background: var(--surface2); border-radius: 12px; padding: 8px 11px; }
-.gp-goalrow .gp-goal-label { font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--accent); white-space: nowrap; }
-.gp-goalrow .gp-goal-text { font-size: 13.5px; font-weight: 600; flex: 1; line-height: 1.35; }
-.gp-drop { border: none; background: none; color: var(--accent); font-size: 12.5px; font-weight: 700; cursor: pointer; padding: 6px 4px; white-space: nowrap; min-height: 34px; }
-.gp-rest { display: none; }
-.gp-rest.open { display: block; }
-.gp-done { background: #e9f7ee; border: 1px solid #bfe6cc; color: #14532d; border-radius: 12px; padding: 10px 12px; font-size: 13.5px; line-height: 1.5; }
-.sim.dark .gp-done { background: #0f2c1c; border-color: #1e4d31; color: #a7e8bf; }
 
 `;
 
@@ -1100,7 +1075,6 @@ const MUSE_SIM_ICONS = {
   phone: _ic('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2z"/>'),
   gift: _ic('<rect x="3.5" y="8" width="17" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12M12 8c-1-3-5-3.5-5-1.2C7 8 9 8 12 8zM12 8c1-3 5-3.5 5-1.2C17 8 15 8 12 8z"/>'),
   plus: _ic('<path d="M12 5v14M5 12h14"/>'),
-  mic: _ic('<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>'),
   search: _ic('<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'),
   close: _ic('<path d="M6 6l12 12M18 6L6 18"/>'),
   back: _ic('<path d="M14.5 5.5L8 12l6.5 6.5"/>'),
@@ -1444,10 +1418,14 @@ class MuseSimulator extends HTMLElement {
       this._onClick(e);
     });
     this.shadowRoot.addEventListener("input", e => {
+      if (e.target && e.target.id === "composer-input") this._growComposer(e.target);
       if (e.isTrusted && this._onUserChange) this._onUserChange();
     });
     this.shadowRoot.addEventListener("keydown", e => {
-      if (e.key === "Enter" && e.target && e.target.id === "composer-input") this._sendTyped();
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.target && e.target.id === "composer-input") {
+        e.preventDefault();
+        this._sendTyped();
+      }
     });
   }
 
@@ -1507,7 +1485,7 @@ class MuseSimulator extends HTMLElement {
       sc, stepIdx: -1, view: "chat", messages: [], checks: new Set(),
       activity: [], resolved: {}, ideaState: {}, guide: null,
       sheet: null, shortened: false, typing: false, done: false, busy: false, nudge: null, goalsOpen: false,
-      drawer: false, menu: false, stubTitle: "", listening: false, exploreChat: "main", chatStore: null, agentName: null,
+      drawer: false, menu: false, stubTitle: "", exploreChat: "main", chatStore: null, agentName: null,
       improveModels: true, dataNote: "",
       world: sc ? JSON.parse(JSON.stringify(sc.world || {})) : {}
     };
@@ -1838,7 +1816,6 @@ class MuseSimulator extends HTMLElement {
       return;
     }
     if (action === "send") { this._sendTyped(); return; }
-    if (action === "mic") { this._mic(); return; }
   }
 
   /**
@@ -1860,12 +1837,20 @@ class MuseSimulator extends HTMLElement {
     return (step.chips || []).find(c => norm(c.label) === norm(want)) || null;
   }
 
+  /** Sizes the composer to its text; the CSS max-height (4 lines) makes it scroll past that. */
+  _growComposer(input) {
+    input.style.height = "auto";
+    const box = input.offsetHeight - input.clientHeight;
+    input.style.height = input.scrollHeight + box + "px";
+  }
+
   _sendTyped() {
     const input = this.shadowRoot.querySelector("#composer-input");
     if (!input) return;
     const text = (input.value || "").trim();
     if (!text) return;
     input.value = "";
+    this._growComposer(input);
     const step = this._cur();
     const hit = this._chipMatch(step, text);
     // Only the line the step is waiting for moves the lesson. Another line, even one
@@ -1926,30 +1911,6 @@ class MuseSimulator extends HTMLElement {
     });
   }
 
-  _mic() {
-    const s = this._s;
-    if (!this._explore) {
-      s.nudge = "Voice is not live in a lesson setup. In the real app, the mic is where you dictate or record a voice note. Try it for real in Free Explore, where the mic uses your browser's speech to text.";
-      this._render();
-      return;
-    }
-    if (s.listening) return;
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { this._exploreUserSend("Remind me to water the plants on Friday"); return; }
-    try {
-      const rec = new SR();
-      rec.lang = "en-US"; rec.interimResults = false; rec.maxAlternatives = 1;
-      s.listening = true; this._render();
-      rec.onresult = ev => { s.listening = false; this._exploreUserSend(ev.results[0][0].transcript); };
-      rec.onerror = () => { if (s.listening) { s.listening = false; this._render(); } };
-      rec.onend = () => { if (s.listening) { s.listening = false; this._render(); } };
-      rec.start();
-    } catch (err) {
-      s.listening = false;
-      this._exploreUserSend("Remind me to water the plants on Friday");
-    }
-  }
-
   /* ---------- rendering ---------- */
 
   _instruction(step) {
@@ -1960,30 +1921,32 @@ class MuseSimulator extends HTMLElement {
     return list[s.stepIdx] || step.nudge || "Follow the pulsing highlight in the app.";
   }
 
-  _guidePanelHtml(step) {
-    const s = this._s;
-    const mode = (this.getAttribute("guide") || "panel").toLowerCase();
-    if (mode === "external" || mode === "none") return "";
-    const total = s.sc.checklist.length;
-    const curIdx = s.done ? total : (step && step.check != null ? step.check : (s.sc.checklist.findIndex((_, i) => !s.checks.has(i)) >= 0 ? s.sc.checklist.findIndex((_, i) => !s.checks.has(i)) : 0));
-    const curLabel = s.done ? "All goals complete" : (s.sc.checklist[curIdx] || "");
-    const list = `<div class="gp-rest ${s.goalsOpen ? "open" : ""}"><ul class="gp-list">${s.sc.checklist.map((c, i) =>
-      `<li class="${s.checks.has(i) ? "done" : (step && step.check === i ? "now" : "")}"><span class="mk">${s.checks.has(i) ? "✓" : (step && step.check === i ? "▸" : "○")}</span><span>${esc(c)}</span></li>`).join("")}</ul></div>`;
-    return `<div class="guidepanel">
-      <div class="gp-head"><span class="gp-kicker">${esc(s.sc.chapter)}</span><button data-action="reset">Restart</button></div>
-      <div class="gp-title">${esc(s.sc.title)}</div>
-      ${this._explore
-        ? `<div class="gp-instruct"><span class="gp-do">Free explore</span>Tap anything in the app. Nothing here is graded, and nothing is real.</div>`
-        : `<div class="gp-goalrow"><span class="gp-goal-label">${s.done ? "Done" : "Goal " + (curIdx + 1) + " of " + total}</span><span class="gp-goal-text">${esc(curLabel)}</span><button class="gp-drop" data-action="toggle-goals">${s.goalsOpen ? "▴ Hide" : "▾ All goals"}</button></div>
-      ${list}
-      ${s.done ? `<div class="gp-done">🏆 <b>Setup complete.</b> ${total} of ${total} goals done. The completion event has been sent to this page.</div>`
-        : `<div class="gp-instruct"><span class="gp-do">Instructions</span>${esc(this._instruction(step) || "")}</div>`}
-      ${s.nudge && !s.done ? `<div class="gp-nudge">Hint: ${esc(s.nudge)}</div>` : ""}`}
-    </div>`;
-  }
-
   /** Views that open as a bottom sheet over the chat instead of replacing it. */
   _isSheetView(v) { return v === "settings" || v === "general" || v === "data" || v === "connectors" || v === "stub"; }
+
+  /** The open drawer and sheet panels, keyed by what they show, with their scroll positions. */
+  _overlaysBefore(root) {
+    const out = {};
+    const keys = this._overlayKeys || {};
+    const drawer = root.querySelector(".drawer");
+    if (drawer && keys.drawer) out[keys.drawer] = drawer.scrollTop;
+    const panels = [...root.querySelectorAll(".phone > .sheet.open > .panel")];
+    const order = [keys.top, keys.sheet].filter(Boolean);
+    panels.forEach((p, i) => { if (order[i]) out[order[i]] = p.scrollTop; });
+    return out;
+  }
+
+  _overlaysAfter(root, keys, before) {
+    this._overlayKeys = keys;
+    const still = (el, key) => {
+      if (!el || !key || !(key in before)) return;
+      el.classList.add("still");
+      el.scrollTop = before[key];
+    };
+    still(root.querySelector(".drawer"), keys.drawer);
+    const panels = [...root.querySelectorAll(".phone > .sheet.open > .panel")];
+    [keys.top, keys.sheet].filter(Boolean).forEach((k, i) => still(panels[i], k));
+  }
 
   _render() {
     const s = this._s, root = this.shadowRoot;
@@ -2002,9 +1965,12 @@ class MuseSimulator extends HTMLElement {
     const sheetView = this._isSheetView(s.view);
     const base = sheetView ? "chat" : s.view;
     const overSheet = s.menu || sheetView;
+    // An overlay that was already open must not replay its open animation (the flashing)
+    // or lose its scroll position when the phone is redrawn.
+    const keep = this._overlaysBefore(root);
+    const overlayKeys = { drawer: s.drawer ? "drawer" : "", top: s.menu ? "menu" : (sheetView ? "view:" + s.view : ""), sheet: s.sheet ? "sheet:" + s.sheet : "" };
     root.innerHTML = `<style>${MUSE_SIM_CSS}</style>
     <div class="sim">
-      ${this._guidePanelHtml(step)}
       <div class="phone">
         ${base === "chat" ? `<header class="app">
           <button class="rbtn" data-action="open-drawer" data-target="menu" title="Chats" aria-label="Chats">${MUSE_SIM_ICONS.burger}<span class="dot"></span></button>
@@ -2029,10 +1995,12 @@ class MuseSimulator extends HTMLElement {
         ${s.toast ? `<div class="toast" role="status">${esc(s.toast)}</div>` : ""}
       </div>
     </div>`;
+    this._overlaysAfter(root, overlayKeys, keep);
     this._applyTheme();
     const input = root.querySelector("#composer-input");
     if (input && keepText) {
       input.value = keepText;
+      this._growComposer(input);
       if (keepFocus) { input.focus(); try { input.setSelectionRange(keepText.length, keepText.length); } catch (e) {} }
     } else if (input && keepFocus) input.focus();
     const main = root.querySelector("main.screen");
@@ -2299,12 +2267,10 @@ class MuseSimulator extends HTMLElement {
   }
 
   _composerHtml(step) {
-    const listening = this._s.listening;
     return `<div class="composer">
       <div class="inputrow">
         <button class="plus" data-action="toast" data-text="Attachments are not part of this practice phone." title="Add" aria-label="Add">${MUSE_SIM_ICONS.plus}</button>
-        <input id="composer-input" type="text" placeholder="${listening ? "Listening... speak now" : "Message"}" autocomplete="off" aria-label="Message">
-        <button class="mic${listening ? " on" : ""}" data-action="mic" title="Voice" aria-label="Voice">${MUSE_SIM_ICONS.mic}</button>
+        <textarea id="composer-input" rows="1" placeholder="Message" autocomplete="off" aria-label="Message"></textarea>
         <button class="send" data-action="send" title="Send" aria-label="Send">${this._s.typing ? "\u25A0" : "\u2191"}</button>
       </div>
     </div>`;

@@ -231,7 +231,6 @@ MuseSimulator.prototype.applyCapture = function (state) {
         menu: !!data.menu,
         connTab: data.connTab || "available",
         stubTitle: data.stubTitle,
-        listening: false,
         exploreChat: data.exploreChat,
         chatStore: data.chatStore,
         agentName: data.agentName,
