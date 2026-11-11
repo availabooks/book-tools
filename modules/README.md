@@ -16,6 +16,18 @@ npm test
 
 `npm run build knowledge-check` builds one module.
 
+## Trying a module locally
+
+```sh
+npm run dev muse-simulator
+```
+
+Starts a Vite dev server on the module's real `src/` (no build, no book) and opens
+`<name>/dev/`. Edits hot-reload. It serves `<name>/dev/index.html` if the module has one
+(the muse-simulator one has a setup picker and a dark toggle), otherwise a bare page that
+just loads the module. Put the markup a chapter would contain in that file. Nothing is
+written to `system-files`; still run `npm run build` before committing.
+
 Add a module by creating `tools/modules/<name>/src/index.js`. The build picks up any
 direct child with that entry and writes `system-files/dev/<name>.js`. Dependencies go in
 this directory's `package.json` (pinned). `agents` here must stay on the same version as
