@@ -1,67 +1,11 @@
-const crypto = require("node:crypto");
 const fs = require("fs");
 const path = require("path");
 const vscode = require("vscode");
 
-const { listAssessments } = require("availabooks-author-core/book");
+const { ASSESSMENT_TYPES, generateAssessmentId, saveAssessment } = require("availabooks-author-core/assessments");
 const { deployPreview } = require("./staticDeploy");
 const { shareBeforePublish } = require("./publishFlow");
 const sharedOutput = require("./outputChannel");
-
-const ID_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz";
-
-/**
- * Per-assessmentType shape: which fields double as the plain empty scaffold
- * for a new assignment, and which of that scaffold's own fields also become
- * blog labels at publish time (mirrors assessments.js's assessmentPostLabels,
- * which reads data.labels to know which fields' values to add as labels).
- * Add an entry here for each future assessmentType (e.g. a quiz engine) —
- * everything else in this file and the editor's UI shell stays unchanged.
- */
-const ASSESSMENT_TYPES = {
-  sql: {
-    labelFields: ["schema", "assessmentType"],
-    defaultData: () => ({
-      title: "",
-      text: "",
-      assessmentType: "sql",
-      schema: "",
-      scoreVisibility: ["student", "professor"],
-      tasks: [],
-      labels: ["schema", "assessmentType"],
-    }),
-  },
-};
-
-/**
- * Random 4-char alphanumeric id, same charset/length as a book's own bookId
- * (config.json). Only needs to be unique within the current book — paired
- * with the book's bookId, it's globally unique wherever both travel together.
- */
-function randomId() {
-  const bytes = crypto.randomBytes(4);
-  let id = "";
-  for (let i = 0; i < 4; i += 1) {
-    id += ID_CHARS[bytes[i] % ID_CHARS.length];
-  }
-  return id;
-}
-
-/**
- * Generates a new assignment id guaranteed not to collide with an existing
- * assessment file in this book.
- * @param {string} bookDir - Absolute path to the book folder.
- */
-function generateAssessmentId(bookDir) {
-  const existing = new Set(
-    listAssessments(bookDir).map((name) => path.basename(name, path.extname(name))),
-  );
-  let id = randomId();
-  while (existing.has(id)) {
-    id = randomId();
-  }
-  return id;
-}
 
 /**
  * Builds the webview document shell for the assignment editor panel. Mirrors
@@ -153,10 +97,7 @@ function openAssessmentEditor(context, bookDir, config, fileName, onSaved) {
    * @param {object} nextData
    */
   function save(nextData) {
-    const type = ASSESSMENT_TYPES[nextData.assessmentType] || ASSESSMENT_TYPES[assessmentType];
-    data = { ...nextData, labels: type.labelFields };
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf8");
+    data = saveAssessment(bookDir, actualFileName, nextData);
     if (onSaved) {
       onSaved();
     }

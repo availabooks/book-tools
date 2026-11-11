@@ -63,7 +63,7 @@ Exits with code 3 if anything required is missing.`,
     add("git", git ? "ok" : "error", git || "not found on PATH", git ? undefined : "Install git: https://git-scm.com/downloads");
 
     const wrangler = probe("wrangler", ["--version"], { shell: true });
-    add("wrangler", wrangler ? "ok" : "warn", wrangler ? `wrangler ${wrangler.split("\n").pop()}` : "not found on PATH — only needed to stage or publish",
+    add("wrangler", wrangler ? "ok" : "warn", wrangler ? `wrangler ${wrangler.split("\n").pop()}` : "not found on PATH — needed for `stage` and `publish`",
       wrangler ? undefined : "npm install -g wrangler (no `wrangler login` needed; the CLI gets a token from your Availabooks account)");
 
     let edge = null;

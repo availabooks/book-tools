@@ -1,9 +1,8 @@
 const path = require("path");
 
 const { buildBranch } = require("availabooks-author-core/preview");
-const { isGitRepo, draftBranchNameFor, MANUSCRIPT_BRANCH } = require("availabooks-author-core/git");
-const { initAuth, resolveBook, authorNameFor, translateAuthError } = require("../context");
-const { usageError } = require("../output");
+const { isGitRepo } = require("availabooks-author-core/git");
+const { initAuth, resolveBook, resolveTarget, translateAuthError } = require("../context");
 
 module.exports = {
   name: "build",
@@ -30,18 +29,7 @@ A book with no git repo just builds its working folder.`,
     const { bookDir, config } = resolveBook(flags.book);
     initAuth(out);
 
-    let target = MANUSCRIPT_BRANCH;
-    let authorName;
-    if (isGitRepo(bookDir)) {
-      authorName = await authorNameFor(bookDir, out.log);
-      const requested = flags.branch || "mine";
-      target = requested === "mine" ? draftBranchNameFor(authorName.firstName, authorName.lastName) : requested;
-      if (target !== MANUSCRIPT_BRANCH && !/^draft-[a-z0-9-]+$/.test(target)) {
-        throw usageError(`--branch must be mine, ${MANUSCRIPT_BRANCH}, or draft-<name>; got '${requested}'.`);
-      }
-    } else if (flags.branch && flags.branch !== MANUSCRIPT_BRANCH) {
-      throw usageError("This book has no git repo, so there are no branches to choose from.");
-    }
+    const { target, authorName } = await resolveTarget(bookDir, flags.branch, out);
 
     let result;
     try {

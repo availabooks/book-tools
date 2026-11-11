@@ -4,7 +4,7 @@ const { spawn } = require("child_process");
 
 const authClient = require("availabooks-author-core/authClient");
 const { findBooks, readConfig } = require("availabooks-author-core/book");
-const { isGitRepo } = require("availabooks-author-core/git");
+const { isGitRepo, ensureOnOwnDraftBranch, draftBranchNameFor, MANUSCRIPT_BRANCH } = require("availabooks-author-core/git");
 const session = require("./session");
 const { CliError, usageError, notSignedIn } = require("./output");
 
@@ -142,4 +142,68 @@ async function authorNameFor(bookDir, log) {
   return name;
 }
 
-module.exports = { initAuth, translateAuthError, resolveBook, authorNameFor, openInBrowser };
+/**
+ * For a git-backed book: makes sure the author is on their own draft branch
+ * (the extension does this before every edit, so edits never land on
+ * manuscript or a co-author's branch). Returns their name, or undefined for
+ * a book with no git repo.
+ * @param {string} bookDir
+ * @param {{ log: (text: string) => void }} out
+ */
+async function ensureDraft(bookDir, out) {
+  const name = await authorNameFor(bookDir, out.log);
+  if (name) {
+    await ensureOnOwnDraftBranch(bookDir, name.firstName, name.lastName, out.log);
+  }
+  return name;
+}
+
+/** Throws the exit-code-4 error unless signed in; returns the account email. */
+function requireSignedIn(message = "Sign in first.") {
+  const email = authClient.signedInEmail();
+  if (!email) {
+    throw notSignedIn(message);
+  }
+  return email;
+}
+
+/**
+ * Which branch a command works on, from --branch: "mine" (default) is the
+ * author's own draft, "manuscript" the shared one, "draft-<name>" a
+ * co-author's. A book with no git repo only has its working folder.
+ * @param {string} bookDir
+ * @param {string | undefined} branchFlag
+ * @param {{ log: (text: string) => void }} out
+ * @returns {Promise<{ target: string, authorName: object | undefined }>}
+ */
+async function resolveTarget(bookDir, branchFlag, out) {
+  if (!isGitRepo(bookDir)) {
+    if (branchFlag && branchFlag !== MANUSCRIPT_BRANCH && branchFlag !== "mine") {
+      throw usageError("This book has no git repo, so there are no branches to choose from.");
+    }
+    return { target: MANUSCRIPT_BRANCH, authorName: undefined };
+  }
+  const authorName = await authorNameFor(bookDir, out.log);
+  const requested = branchFlag || "mine";
+  const target = requested === "mine" ? draftBranchNameFor(authorName.firstName, authorName.lastName) : requested;
+  if (target !== MANUSCRIPT_BRANCH && !/^draft-[a-z0-9-]+$/.test(target)) {
+    throw usageError(`--branch must be mine, ${MANUSCRIPT_BRANCH}, or draft-<name>; got '${requested}'.`);
+  }
+  return { target, authorName };
+}
+
+/**
+ * What every command that edits the book starts with: finds the book, sets up
+ * sign-in, and (for a git-backed book) switches to the author's own draft
+ * branch first, as the extension does, so edits never land on another branch.
+ * @param {object} flags
+ * @param {{ log: (text: string) => void }} out
+ */
+async function prepareEdit(flags, out) {
+  const { bookDir, config } = resolveBook(flags.book);
+  initAuth(out);
+  await ensureDraft(bookDir, out);
+  return { bookDir, config };
+}
+
+module.exports = { prepareEdit, initAuth, translateAuthError, resolveBook, authorNameFor, openInBrowser, ensureDraft, requireSignedIn, resolveTarget };

@@ -21,7 +21,7 @@ links `../core`, so edits there take effect immediately.)
 
 `doctor` checks for everything else the commands shell out to: pandoc,
 pandoc-crossref (which must be built for your exact pandoc version), git, and
-— only for staging/publishing and audio — wrangler and edge-tts.
+— for `stage`/`publish` and for `audio` — wrangler and edge-tts.
 
 ## Install without npm (single file)
 
@@ -43,17 +43,49 @@ bundle after changing `../core` or this folder.
 
 ## Commands
 
-| Command | What it does |
-|---|---|
-| `availabooks doctor` | Checks tools, sign-in, and the current book's setup, with a fix for each problem. |
-| `availabooks guide [topic]` | The chapter-writing conventions from `tools/system-files/authoring-chapters.md`, by topic. |
-| `availabooks check [chapter...]` | Lints for the mistakes that build "fine" but leave a broken page: unknown `.book-link`/`.figure-link` targets, dangling `[@fig:...]` refs, malformed `{#fig:...}` ids, unpaired footnotes, missing images, stray `# H1`s, config.json ids that match no file, invalid assessment JSON. Runs pandoc like the build does. |
-| `availabooks render <chapter>` | One chapter as built, as plain text (or `--html`). No sign-in, no branch switching. |
-| `availabooks build [--branch mine\|manuscript\|draft-<name>]` | The whole site, into `<repo>/local/`. |
-| `availabooks login [--no-wait] [--no-browser]` | Sign in with Google in the browser. |
-| `availabooks whoami` / `logout` | Show or forget the session. |
+Everything the VS Code extension does has a command here, except the visual
+editors (edit the markdown and JSON files directly instead).
 
-`availabooks <command> --help` has the details for each.
+| Command | What it does | Extension equivalent |
+|---|---|---|
+| `agent-guide` | How to use the CLI: the whole workflow, start to publish. Embedded in the bundle. | — |
+| `doctor` | Checks tools, sign-in, and the current book's setup, with a fix for each problem. | — |
+| `guide [topic]` | The chapter-writing conventions from `tools/system-files/authoring-chapters.md`, by topic. | — |
+| `check [chapter...]` | Lints for mistakes that build "fine" but leave a broken page: unknown `.book-link`/`.figure-link` targets, dangling `[@fig:...]` refs, malformed `{#fig:...}` ids, unpaired footnotes, missing images, stray `# H1`s, config.json ids that match no file, invalid assessment JSON. | — |
+| `render <chapter>` | One chapter as built, as plain text (or `--html`). No sign-in, no branch switching. | — |
+| `build [--branch ...]` | The whole site, into `<repo>/local/`. | Build Preview |
+| `serve [--branch ...]` | Serves a built preview at `http://127.0.0.1:<port>`. | Open Preview Locally |
+| `stage [--branch ...]` | Builds and uploads an unlisted `*.pages.dev` preview; prints the URL. | Stage Preview Online |
+| `publish [--share]` | Publishes the manuscript to availabooks.com/`<slug>`. | Publish Manuscript to Web |
+| `publish-interviews` | Publishes `interviews/` to EPIC. | Publish Interviews to EPIC |
+| `draft list\|save\|merge\|discard` | The draft/manuscript workflow. `merge` takes `--on-conflict draft\|manuscript\|abort`. | Save / Merge / Discard Draft |
+| `chapter list\|add` | List chapters, or create one (`--title` also lists it in config.json). | New chapter |
+| `image list\|add\|delete` | Manage `images/` (large pictures are scaled down). | Images |
+| `assessment list\|new\|show` | Manage `assessments/`. | Edit Assignment |
+| `info show\|set\|unset\|hero` | Read or change config.json: title, authors, versions, TOC background. | Edit Book Info |
+| `instructions [--print]` | Finds (or creates) the book's `AGENTS.md`. | Edit AI Instructions |
+| `dictionary list\|add` | The book's custom spell-check words. | Spell-check "add word" |
+| `audio enable\|voices\|generate\|list\|delete\|regenerate` | Narration with edge-tts. | Generate / Manage Chapter Audio |
+| `access list\|add\|remove` | Who can publish the book. | Manage Book Access |
+| `init --title <t>` | Turns a freshly cloned empty repo into a new book. | Initialize New Book |
+| `add <repo>` | Clones a book into `./books/` and sets it up. | Add Book |
+| `admin new-book\|invite\|repo` | Superuser tools (need `gh`). | Availabooks Admin |
+| `login [--no-wait] [--no-browser]` | Sign in with Google in the browser. | Sign In |
+| `whoami` / `logout` | Show or forget the session. | Sign Out |
+
+`availabooks <command> --help` has the details for each. Put the command first
+(`availabooks chapter list --book x`, not `availabooks --book x chapter list`).
+
+Commands that change files (`chapter add`, `image add`, `info set`, ...) first
+switch a git-backed book to your own draft branch, as the extension does, so
+edits never land on `manuscript` or someone else's branch. Commands that
+can't be undone (`draft discard`, `image delete`) need `--yes`; a merge
+conflict stops with exit code 3 unless you pass `--on-conflict`.
+
+Not in the CLI: the visual chapter, assignment, and book-info editors, the
+audio manager's player, and the sidebar's drag-to-reorder chapter display
+order (a per-author view setting in the extension; the CLI lists chapters in
+file order).
 
 ## Conventions for agents
 
@@ -86,9 +118,3 @@ The session lives in `~/.config/availabooks/session.json` (mode 0600; set
 `AVAILABOOKS_CONFIG_DIR` to move it), separate from the VS Code extension's.
 A git-backed book needs sign-in even to build, because each author's draft
 branch is named after them.
-
-## Not here yet
-
-Staging, publishing, the draft/merge workflow, audio, interviews, book access,
-and serving a local preview are planned next. Until then, use the VS Code
-extension for those.

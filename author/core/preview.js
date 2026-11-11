@@ -1,4 +1,6 @@
 const { buildStaticSite } = require("./staticSite");
+const { stagePreview } = require("./staticDeploy");
+const { rememberStagedPreview } = require("./stagedPreviews");
 const { manuscriptOutDirFor, draftOutDirForBranch } = require("./book");
 const {
   MANUSCRIPT_BRANCH,
@@ -54,4 +56,24 @@ async function buildBranch(bookDir, config, target, authorName, log, buildOption
   }
 }
 
-module.exports = { buildBranch };
+/**
+ * Builds `target` fresh (see buildBranch) and stages it online as a Cloudflare
+ * Pages preview deployment on the same-named branch (see stagePreview);
+ * availabooks.com/<slug> is left alone. A book without a git repo only has
+ * the manuscript, so it stages there. Remembers the URL (see stagedPreviews.js).
+ * @param {string} bookDir
+ * @param {object} config
+ * @param {string} target
+ * @param {{firstName: string, lastName: string} | undefined} authorName
+ * @param {(text: string) => void} log
+ * @returns {Promise<{ url: string, branch: string, outDir: string, chapterCount: number, assessmentCount: number }>}
+ */
+async function buildAndStage(bookDir, config, target, authorName, log) {
+  const built = await buildBranch(bookDir, config, target, authorName, log, { standalone: true });
+  const branch = isGitRepo(bookDir) ? target : MANUSCRIPT_BRANCH;
+  const url = await stagePreview(bookDir, config, built.outDir, branch, log);
+  rememberStagedPreview(bookDir, branch, url);
+  return { ...built, url, branch };
+}
+
+module.exports = { buildBranch, buildAndStage };

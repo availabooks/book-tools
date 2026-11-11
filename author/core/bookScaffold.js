@@ -80,7 +80,7 @@ This file and \`CLAUDE.md\` are not published. The build reads only \`chapters/\
 
 ## Tools
 
-If the \`availabooks\` command is installed (\`tools/author/cli\` in the monorepo), use it to work on this book from a terminal: \`availabooks doctor\` to check your setup, \`availabooks guide\` for the chapter conventions, \`availabooks check\` after every edit, \`availabooks render <chapter>\` to see what a chapter builds into, and \`availabooks build\` for the whole site. Add \`--json\` for machine-readable output; \`availabooks --help\` lists everything.
+If the \`availabooks\` command is installed (\`tools/author/cli\` in the monorepo), use it to work on this book from a terminal. Run \`availabooks agent-guide\` first: it explains the whole workflow (checking, local preview, staging, publishing). \`availabooks guide\` has the chapter conventions, \`availabooks --help\` lists every command, and \`--json\` gives machine-readable output.
 
 ## About this book
 
