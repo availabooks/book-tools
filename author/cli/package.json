@@ -12,5 +12,11 @@
   },
   "dependencies": {
     "availabooks-author-core": "file:../core"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "scripts": {
+    "bundle": "node scripts/bundle.js"
   }
 }

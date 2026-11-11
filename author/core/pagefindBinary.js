@@ -23,7 +23,12 @@ function pagefindPackageJsonPath() {
   }
   throw new Error("Couldn't find the pagefind package — run npm install in tools/author/core.");
 }
-const PAGEFIND_VERSION = JSON.parse(fs.readFileSync(pagefindPackageJsonPath(), "utf8")).version;
+// A bundled build (cli/scripts/bundle.js) has no node_modules to read, so it
+// bakes the version in as __PAGEFIND_VERSION__.
+const PAGEFIND_VERSION =
+  typeof __PAGEFIND_VERSION__ === "string"
+    ? __PAGEFIND_VERSION__
+    : JSON.parse(fs.readFileSync(pagefindPackageJsonPath(), "utf8")).version;
 const BINARY_ENV_VAR = "PAGEFIND_EXTENDED_BINARY_PATH";
 
 /** @pagefind's platform package name for this machine, e.g. "windows-x64". */

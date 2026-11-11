@@ -7,7 +7,8 @@ const { initAuth } = require("../context");
 const session = require("../session");
 const { CliError } = require("../output");
 
-const BIN = path.join(__dirname, "..", "..", "bin", "availabooks.js");
+// The background child re-runs whatever script is running now (the bin file or the bundle).
+const BIN = process.argv[1];
 const URL_TIMEOUT_MS = 15000;
 
 function profileResult() {
