@@ -29,12 +29,18 @@ const server = await createServer({
     root: modulesRoot,
     publicDir: false,
     clearScreen: false,
-    server: { open: `/${name}/dev/`, host: "127.0.0.1" },
+    server: { open: `/${name}/dev/`, host: "localhost" },
     plugins: [{
         name: "module-harness",
         configureServer(s) {
             s.middlewares.use(async (req, res, next) => {
-                const url = (req.url || "").split("?")[0]
+                const [url, query] = (req.url || "").split("?")
+                // The bare address has nothing on it, so send it to this module's page.
+                if (url === "/" || url === `/${name}` || url === `/${name}/dev`) {
+                    res.statusCode = 302
+                    res.setHeader("Location", `/${name}/dev/` + (query ? "?" + query : ""))
+                    return res.end()
+                }
                 if (url !== `/${name}/dev/` && url !== `/${name}/dev/index.html`) return next()
                 const html = existsSync(custom) ? readFileSync(custom, "utf8") : fallback
                 res.setHeader("Content-Type", "text/html")
@@ -45,3 +51,5 @@ const server = await createServer({
 })
 await server.listen()
 server.printUrls()
+const local = (server.resolvedUrls && server.resolvedUrls.local[0]) || "http://localhost:5173/"
+console.log(`\n  Open ${new URL(`/${name}/dev/`, local)} to try ${name}.\n`)

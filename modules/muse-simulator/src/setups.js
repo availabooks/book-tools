@@ -15,6 +15,8 @@ export const SETUP_ALIASES = {
     "draft-approve-send": "ch2-draft-approve-send",
     "shopping-with-approval": "ch2-shopping-approval",
     "shopping-approval": "ch2-shopping-approval",
+    "muse-shops-online": "ch2-browser-shopping",
+    "browser-shopping": "ch2-browser-shopping",
     "job-on-a-website": "ch2-website-job",
     "website-job": "ch2-website-job",
     "scope-and-build": "ch3-scope-build",

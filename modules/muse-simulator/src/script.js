@@ -14,13 +14,18 @@ function slug(text) {
  * Agent messages from a string, a list of strings, or message objects.
  * @param {string | object | Array<string | object> | null | undefined} muse
  */
-function museLines(muse) {
+export function museLines(muse) {
     if (!muse) return []
     const list = Array.isArray(muse) ? muse : [muse]
     return list.map((item) => {
         if (typeof item === "string") return { from: "agent", text: item }
         if (item && item.from) return item
-        if (item && (item.text || item.card)) return { from: "agent", text: item.text, card: item.card }
+        if (item && (item.text || item.card)) {
+            const line = { from: "agent" }
+            if (item.text != null) line.text = item.text
+            if (item.card) line.card = item.card
+            return line
+        }
         return { from: "agent", text: String(item) }
     })
 }
@@ -71,6 +76,15 @@ export function normalizeBeat(raw) {
     if (raw.goto) beat.goto = raw.goto
     if (raw.onWrong) beat.onWrong = museLines(raw.onWrong)
     if (raw.apply) beat.apply = raw.apply
+    // Catalog fields a lesson or host setup may also give a beat.
+    if (typeof raw.check === "number") beat.check = raw.check
+    if (raw.log) beat.log = String(raw.log)
+    if (raw.prompt) beat.prompt = museLines(raw.prompt)
+    if (raw.guide) beat.guide = raw.guide
+    if (raw.nudge) beat.nudge = String(raw.nudge)
+    if (raw.target) beat.target = String(raw.target)
+    if (raw.userText && beat.expect && beat.expect.kind === "chip") beat.userText = String(raw.userText)
+    if (Array.isArray(raw.chips) && beat.expect && beat.expect.kind === "chip") beat.chips = raw.chips
     return beat
 }
 

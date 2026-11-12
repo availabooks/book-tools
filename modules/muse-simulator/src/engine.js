@@ -9,6 +9,9 @@
    No dependencies. Renders in shadow DOM. Mobile width by design.
    ===================================================================== */
 
+import { museLines, normalizeBeat } from "./script.js";
+import { SETUP_ALIASES } from "./setups.js";
+
 // The Gmail permission walk is its own lesson and the start of the daily watch.
 // Each widget clones these objects when it posts them, so two phones on one
 // page do not share a message.
@@ -741,60 +744,179 @@ const MUSE_SIM_SETUPS = {
 "ch2-shopping-approval": {
   title: "Shopping with Approval",
   chapter: "Chapter 2: Automate the Boring Stuff",
-  tagline: "Allow the checkout that matches, and catch the one that does not.",
+  tagline: "Catch the checkout that does not match, then allow the one that does.",
   checklist: [
-    "Read and allow the good card",
-    "Catch the wrong card",
-    "Tell Muse to keep looking"
+    "Catch the wrong card and deny it",
+    "Tell Muse what was wrong",
+    "Allow the card that matches"
   ],
   world: { feed: [], ideas: [], goals: [], library: [] },
   intro: [
-    { from: "agent", text: "You asked me to find an everyday backpack: navy, medium, under $60. I found one that matches. Before I buy anything, you get a card. Your job is to actually read it: item, options, price, and the card being charged." },
+    { from: "agent", text: "You asked me to find an everyday backpack: navy, medium, under $60. I found one and I am ready to buy it. Before I do, you get a card. Your job is to actually read it: item, options, price, and the card being charged." },
     { from: "agent", card: { type: "approval", id: "buy-a", title: "Checkout: Muse wants to place an order", rows: [
-      { k: "Item", v: "Everyday Backpack, Navy, Medium" },
-      { k: "Price", v: "$48.00" },
+      { k: "Item", v: "Everyday Backpack, Navy, Large" },
+      { k: "Price", v: "$89.00" },
       { k: "Paying with", v: "Visa •••• 1234" }
-    ], note: "You asked for: Navy, Medium, under $60. This matches." } }
+    ], note: "You asked for: Navy, Medium, under $60." } }
   ],
   steps: [
     {
-      expect: { kind: "decision", card: "buy-a", want: "allow" }, check: 0,
-      log: "Placed order: Everyday Backpack, $48.00",
-      say: [
-        { from: "agent", text: "Ordered. It arrives Thursday, and the receipt is in your Library." },
-        { from: "agent", text: "Now a second one showed up from another store. Read this card just as carefully." },
-        { from: "agent", card: { type: "approval", id: "buy-b", title: "Checkout: Muse wants to place an order", rows: [
-          { k: "Item", v: "Everyday Backpack, Navy, Large" },
-          { k: "Price", v: "$89.00" },
-          { k: "Paying with", v: "Visa •••• 1234" }
-        ], note: "You asked for: Navy, Medium, under $60." } }
-      ]
-    },
-    {
-      expect: { kind: "decision", card: "buy-b", want: "deny" }, check: 1,
+      expect: { kind: "decision", card: "buy-a", want: "deny" }, check: 0,
       onWrong: [
-        { from: "agent", text: "Look again before that goes through: the size is Large, not the Medium you asked for, and $89.00 is over your $60 limit. Deny this one and I will keep looking." }
+        { from: "agent", text: "Look again before that goes through: the size is Large, not the Medium you asked for, and $89.00 is over your $60 limit. Deny this one." }
       ],
       say: [
-        { from: "agent", text: "Denied, and nothing was charged. Two details were wrong: Large instead of Medium, and $89 against your $60 limit. The price alone was not the tell; the note under the card restated what you asked for, and the rows disagreed with it." },
-        { from: "agent", text: "I can keep looking for a second one at the right size and price." }
+        { from: "agent", text: "Denied, and nothing was charged. Denying is a good answer. Tell me what was wrong so I can fix it." }
       ]
     },
     {
-      chips: [{ label: "Keep looking", value: "keep-looking" }],
-      expect: { kind: "chip", value: "keep-looking" },
-      userText: "Keep looking for the right one",
-      check: 2,
-      say: [{ from: "agent", text: "On it. I will bring you a card only when the size and the price both match what you asked for." }]
+      chips: [{ label: "Wrong size and price", value: "wrong-size-price" }],
+      expect: { kind: "chip", value: "wrong-size-price" },
+      userText: "That was Large and $89. I asked for Medium under $60.",
+      check: 1,
+      say: [
+        { from: "agent", text: "You are right, and that was my mistake. I put a Large at $89 in front of you when you asked for Medium under $60. I will look again and only bring you a card that matches both." },
+        { from: "agent", text: "Found another one. Read this card just as carefully." },
+        { from: "agent", card: { type: "approval", id: "buy-b", title: "Checkout: Muse wants to place an order", rows: [
+          { k: "Item", v: "Everyday Backpack, Navy, Medium" },
+          { k: "Price", v: "$48.00" },
+          { k: "Paying with", v: "Visa •••• 1234" }
+        ], note: "You asked for: Navy, Medium, under $60. This matches." } }
+      ]
+    },
+    {
+      expect: { kind: "decision", card: "buy-b", want: "allow" }, check: 2,
+      log: "Placed order: Everyday Backpack, $48.00",
+      onWrong: [
+        { from: "agent", text: "Being careful is good, and denying never costs anything. Check this one row by row against your brief: Navy, Medium, $48.00, under your $60 limit. Everything matches, so this one is safe to Allow." }
+      ],
+      say: [
+        { from: "agent", text: "Ordered. It arrives Thursday, and the receipt is in your Library." }
+      ]
     }
   ],
   outro: [
-    { from: "agent", text: "That is the approval skill: read the item, the options, the price, and the payment method against what you actually asked for, every time, even when the last card was fine." },
+    { from: "agent", text: "That is the approval skill: read the item, the options, the price, and the payment method against what you actually asked for, every time, and tell your agent what was wrong so it can try again." },
     { from: "agent", text: "Approving is not a formality. It is the job." }
+  ]
+},
+
+"ch2-browser-shopping": {
+  title: "Muse Shops in a Browser",
+  chapter: "Chapter 2: Automate the Boring Stuff",
+  tagline: "Watch Muse search a store in its own browser, then approve the purchase.",
+  checklist: [
+    "Send Muse shopping",
+    "Read the checkout card and allow it",
+    "See the purchase in Activity"
+  ],
+  world: { feed: [], ideas: [], goals: [], library: [], connectors: [] },
+  intro: [
+    { from: "agent", text: "I have my own computer with a web browser, so I can shop a real store for you. You will watch me work right here in the chat. I stop and ask before anything is paid for." }
+  ],
+  steps: [
+    {
+      chips: [{ label: "Find a navy backpack under $60", value: "shop-backpack" }],
+      expect: { kind: "chip", value: "shop-backpack" },
+      userText: "Find a navy backpack, medium, under $60 and buy it",
+      check: 0,
+      log: "Shopping job started: backpack, Shopwell",
+      say: [
+        { from: "agent", text: "On it. Opening the store in my browser. Here is what I see." },
+        { from: "agent", card: { type: "browser", id: "shop1", title: "Muse's browser", frame: 0, frames: [
+          { url: "shopwell.example", caption: "Opening the store", page: { site: "Shopwell", heading: "Everything for less", search: "" } },
+          { url: "shopwell.example/search?q=navy+backpack", caption: "Searching for navy backpack", ms: 1400, page: { site: "Shopwell", search: "navy backpack", heading: "3 results", tiles: [
+            { icon: "\uD83C\uDF92", name: "Trail Pack, Navy, Large", price: "$89.00", tag: "Over budget", dim: true },
+            { icon: "\uD83C\uDF92", name: "Everyday Backpack, Navy, Medium", price: "$48.00", tag: "Matches" },
+            { icon: "\uD83C\uDF92", name: "Mini Pack, Navy, Small", price: "$32.00", tag: "Too small", dim: true }
+          ] } },
+          { url: "shopwell.example/p/everyday-backpack", caption: "Opening the Everyday Backpack", ms: 1400, page: { site: "Shopwell", heading: "Everyday Backpack", rows: [
+            { k: "Color", v: "Navy" }, { k: "Size", v: "Medium" }, { k: "Price", v: "$48.00" }
+          ], button: "Add to cart" } },
+          { url: "shopwell.example/cart", caption: "Added to cart. Stopped here to ask you before paying", ms: 1400, page: { site: "Shopwell", heading: "Your cart", rows: [
+            { k: "Everyday Backpack, Navy, Medium", v: "$48.00" }, { k: "Total", v: "$48.00" }
+          ], note: "Not ordered yet. Waiting for your approval." } }
+        ] } },
+        { from: "agent", text: "The cart is ready and I have not paid. Check the card against what you asked for." },
+        { from: "agent", card: { type: "approval", id: "shop-buy", title: "Checkout: Muse wants to place an order", rows: [
+          { k: "Store", v: "Shopwell" },
+          { k: "Item", v: "Everyday Backpack, Navy, Medium" },
+          { k: "Price", v: "$48.00" },
+          { k: "Paying with", v: "Visa \u2022\u2022\u2022\u2022 1234" }
+        ], note: "You asked for: Navy, Medium, under $60. This matches." } }
+      ]
+    },
+    {
+      expect: { kind: "decision", card: "shop-buy", want: "allow" }, check: 1,
+      log: "Placed order at Shopwell: Everyday Backpack, $48.00",
+      apply: { addLibrary: { icon: "\uD83E\uDDFE", title: "Shopwell receipt, backpack", meta: "Everyday Backpack, Navy, Medium \u00B7 $48" } },
+      onWrong: [
+        { from: "agent", text: "Denying is always fine, and nothing would be charged. Every row here matches your brief, so tap Allow to finish the loop." }
+      ],
+      say: [
+        { from: "agent", text: "Ordered. The receipt is in your Library. Open Activity to see every step I took on the site." }
+      ]
+    },
+    {
+      expect: { kind: "button", id: "open-activity" }, target: "avatar", check: 2,
+      say: [
+        { from: "agent", text: "That log is your audit trail for browser work: where I went, what I picked, and what you approved." }
+      ]
+    }
   ]
 }
 
 };
+
+/**
+ * Adds or replaces a custom setup at run time, so a host page can build any practice
+ * scenario without editing this file. A spec needs `title` and `steps`; anything
+ * else has a default. Steps use the same beats as a tutor `script:` list
+ * (`user`, `button`, `allow`, `deny`, ...) or full catalog steps.
+ * @param {string} id - Catalog id, for example "my-shop-trip".
+ * @param {object} spec
+ * @returns {string} the id
+ */
+export function defineSetup(id, spec) {
+  const key = String(id || (spec && spec.id) || "").trim();
+  if (!key) throw new Error("muse-simulator: a setup needs an id");
+  if (!spec || typeof spec !== "object") throw new Error("muse-simulator: setup " + key + " needs a spec object");
+  if (!Array.isArray(spec.steps)) throw new Error("muse-simulator: setup " + key + " needs a steps list");
+  // Built-in lessons are shared by every phone on the page, so a host cannot replace one.
+  if (BUILT_IN_SETUPS.has(key) || Object.prototype.hasOwnProperty.call(SETUP_ALIASES, key)) {
+    throw new Error("muse-simulator: " + key + " is a built-in setup. Pick another id for your own setup.");
+  }
+  // Work on a copy, so the host's spec never changes and never shares objects with the catalog.
+  spec = JSON.parse(JSON.stringify(spec));
+  const steps = spec.steps.map(normalizeBeat);
+  steps.forEach((st, i) => {
+    if (!st || !st.expect || !st.expect.kind) {
+      throw new Error("muse-simulator: setup " + key + ", step " + (i + 1) + " has no move to wait for (user, tab, button, allow, deny, idea, menu, drawer, nav, row, or toggle).");
+    }
+  });
+  const checklist = Array.isArray(spec.checklist) ? spec.checklist.map(String) : [];
+  // Steps that do not name a checklist row tick the next one, in order.
+  let next = 0;
+  steps.forEach(st => { if (typeof st.check !== "number" && next < checklist.length) st.check = next; if (typeof st.check === "number") next = st.check + 1; });
+  const sc = {
+    title: String(spec.title || key),
+    chapter: String(spec.chapter || "Custom setup"),
+    tagline: String(spec.tagline || ""),
+    checklist,
+    world: JSON.parse(JSON.stringify(spec.world || {})),
+    intro: museLines(spec.intro),
+    steps,
+    outro: museLines(spec.outro),
+    custom: true
+  };
+  MUSE_SIM_SETUPS[key] = sc;
+  if (Array.isArray(spec.instructions)) MUSE_SIM_INSTRUCT[key] = spec.instructions.map(String);
+  else delete MUSE_SIM_INSTRUCT[key];
+  const entry = MUSE_SIM_INDEX.find(e => e.id === key);
+  if (entry) entry.ready = true; else MUSE_SIM_INDEX.push({ id: key, ready: true });
+  publishIndex();
+  return key;
+}
 
 /* Full catalog for pickers and menus. ready:false setups are planned, not built. */
 const MUSE_SIM_INDEX = [
@@ -807,17 +929,23 @@ const MUSE_SIM_INDEX = [
   { id: "ch2-daily-watch", ready: true },
   { id: "ch2-draft-approve-send", ready: true },
   { id: "ch2-shopping-approval", ready: true },
+  { id: "ch2-browser-shopping", ready: true },
   { id: "ch2-website-job", title: "A Job on a Website", chapter: "Chapter 2: Automate the Boring Stuff", ready: true },
   { id: "ch3-scope-build", title: "Scope It and Build It", chapter: "Chapter 3: Build and Ship Your App", ready: true },
   { id: "ch3-share-ship", title: "Share It and Ship Again", chapter: "Chapter 3: Build and Ship Your App", ready: true },
   { id: "ch4-business-day", title: "Run the Business Day", chapter: "Chapter 4: Running the Business of Life", ready: true }
 ];
-if (typeof window !== "undefined") {
+/* Ids that ship with the phone. defineSetup will not overwrite them. */
+const BUILT_IN_SETUPS = new Set(Object.keys(MUSE_SIM_SETUPS));
+
+function publishIndex() {
+  if (typeof window === "undefined") return;
   window.MUSE_SIMULATOR_SETUPS = MUSE_SIM_INDEX.map(e => {
     const s = MUSE_SIM_SETUPS[e.id];
     return { id: e.id, ready: e.ready, title: s ? s.title : e.title, chapter: s ? s.chapter : e.chapter, tagline: s ? s.tagline : "" };
   });
 }
+publishIndex();
 
 
 /* ---------------- Styles ---------------- */
@@ -902,6 +1030,23 @@ main.screen.is-chat { padding-top: 78px; }
 .labelchip { display: inline-block; font-size: 12px; font-weight: 500; background: var(--surface2); border-radius: 999px; padding: 3px 10px; }
 .emailbody { font-size: 14.5px; line-height: 1.55; background: var(--surface2); border-radius: 14px; padding: 11px 13px; white-space: pre-wrap; }
 .urlbar { background: var(--surface2); border-radius: 10px; padding: 6px 10px; font-size: 12.5px; color: var(--muted); }
+.bwin { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface2); }
+.bwin .urlbar { border-radius: 0; border-bottom: 1px solid var(--line); }
+.bpage { background: var(--surface); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-height: 120px; }
+.bsite { font-weight: 700; font-size: 14px; }
+.bhead { font-weight: 600; font-size: 15px; }
+.bsearch { border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 13.5px; }
+.btiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.btile { border: 1px solid var(--line); border-radius: 12px; padding: 8px; font-size: 12.5px; display: flex; flex-direction: column; gap: 3px; }
+.btile.picked { border-color: var(--allow); box-shadow: 0 0 0 2px var(--allow); }
+.btile.dim { opacity: .4; }
+.bimg { font-size: 26px; text-align: center; }
+.bprice { font-weight: 600; }
+.btag { color: var(--muted); font-size: 11.5px; }
+.bbtn { align-self: flex-start; background: var(--allow); color: var(--allowink); border-radius: 999px; padding: 7px 16px; font-size: 13.5px; font-weight: 600; }
+.bbtn.pressed { opacity: .6; }
+.bcap { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.bdot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); animation: tb 1s infinite; }
 .seatgrid { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
 .seat { min-width: 46px; min-height: 42px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-weight: 600; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0 8px; }
 .seat.taken { opacity: .35; border-style: dashed; cursor: default; }
@@ -1177,10 +1322,15 @@ const MUSE_SIM_INSTRUCT = {
     "Tap Approve and send.",
     "Tap the avatar at the top of the app to open Activity."
   ],
+  "ch2-browser-shopping": [
+    "Tap the chip to send Muse shopping, then watch its browser.",
+    "Read the checkout card. If every row matches, tap Allow.",
+    "Tap the avatar at the top to open Activity."
+  ],
   "ch2-shopping-approval": [
-    "Read the checkout card carefully, then decide.",
-    "Read this card just as carefully. Something is off.",
-    "Tap Keep looking."
+    "Read the checkout card carefully. Something is off, so tap Deny.",
+    "Tap the chip to tell Muse what was wrong.",
+    "Read the new card. If every row matches, tap Allow."
   ]
 };
 
@@ -1558,9 +1708,21 @@ class MuseSimulator extends HTMLElement {
         if (run !== this._run) return;
         s.typing = false;
       }
-      s.messages.push(JSON.parse(JSON.stringify(m)));
+      const posted = JSON.parse(JSON.stringify(m));
+      s.messages.push(posted);
       this._render();
       await this._pace(read);
+      // A browser card with frames plays like a screen recording: Muse works
+      // through the pages while the reader watches.
+      const frames = posted.card && posted.card.type === "browser" && posted.card.frames;
+      if (frames && frames.length > 1) {
+        for (let i = 1; i < frames.length; i++) {
+          if (run !== this._run) return;
+          posted.card.frame = i;
+          this._render();
+          await this._pace(typeof frames[i].ms === "number" ? frames[i].ms : 1500);
+        }
+      }
     }
   }
 
@@ -1603,7 +1765,7 @@ class MuseSimulator extends HTMLElement {
     while ((s.busy || !this._cur()) && Date.now() - t0 < 20000) await this._pace(120);
     if (s.busy) return false;
     const step = this._cur();
-    if (!step) return false;
+    if (!step || !step.expect) return false;
     if (this._matches(step.expect, act)) { await this._complete(step, act); return true; }
     if (step.expect.kind === "decision" && act.kind === "decision" && step.expect.card === act.card && step.onWrong) {
       s.busy = true;
@@ -2242,6 +2404,27 @@ class MuseSimulator extends HTMLElement {
         <div class="emailbody">${esc(card.body)}</div>
         <div class="sub">Signed: ${esc(card.signoff)}</div>
         <div class="btnrow"><button class="btn primary" data-action="button" data-id="${card.button}" data-target="btn-${card.button}">${esc(card.buttonLabel)}</button></div></div>`;
+    }
+    if (card.type === "browser" && Array.isArray(card.frames) && card.frames.length) {
+      const i = Math.min(Math.max(card.frame || 0, 0), card.frames.length - 1);
+      const f = card.frames[i];
+      const pg = f.page || {};
+      const live = i < card.frames.length - 1;
+      return `<div class="card browser" data-target="card-${card.id}"><h4>\uD83C\uDF10 ${esc(card.title)}</h4>
+        <div class="bwin">
+          <div class="urlbar">\uD83D\uDD12 ${esc(f.url || card.url || "")}</div>
+          <div class="bpage">
+            ${pg.site ? `<div class="bsite">${esc(pg.site)}</div>` : ""}
+            ${pg.heading ? `<div class="bhead">${esc(pg.heading)}</div>` : ""}
+            ${pg.search != null ? `<div class="bsearch">\uD83D\uDD0D ${esc(pg.search)}</div>` : ""}
+            ${pg.tiles ? `<div class="btiles">${pg.tiles.map(t => `<div class="btile${t.picked ? " picked" : ""}${t.dim ? " dim" : ""}"><div class="bimg">${esc(t.icon || "\uD83D\uDECD\uFE0F")}</div><div class="bname">${esc(t.name)}</div><div class="bprice">${esc(t.price || "")}</div>${t.tag ? `<div class="btag">${esc(t.tag)}</div>` : ""}</div>`).join("")}</div>` : ""}
+            ${pg.rows ? `<div class="rows">${pg.rows.map(r => `<div class="row"><span class="k">${esc(r.k)}</span><span class="v">${esc(r.v)}</span></div>`).join("")}</div>` : ""}
+            ${pg.button ? `<div class="bbtn${pg.pressed ? " pressed" : ""}">${esc(pg.button)}</div>` : ""}
+            ${pg.note ? `<div class="note">${esc(pg.note)}</div>` : ""}
+          </div>
+        </div>
+        <div class="bcap">${live ? `<span class="bdot"></span>` : "\u2713 "}${esc(f.caption || "")}</div>
+      </div>`;
     }
     if (card.type === "browser") {
       return `<div class="card" data-target="card-${card.id}"><h4>\uD83C\uDF10 ${esc(card.title)}</h4>

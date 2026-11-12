@@ -1,6 +1,6 @@
 // Methods the Availabooks tutor uses to point, tap, and rewind the phone.
 // They live here so lesson setups in engine.js stay a catalog of scenes.
-import { MUSE_SIM_SETUPS, MuseSimulator } from "./engine.js"
+import { MUSE_SIM_SETUPS, MuseSimulator, defineSetup } from "./engine.js"
 import { resolveSetup } from "./setups.js"
 import { normalizeScriptArgs } from "./script.js"
 
@@ -62,6 +62,29 @@ MuseSimulator.prototype.lessonState = function () {
         instruction: this._instruction(this._cur()) || "",
         checks: s.sc.checklist.map((label, i) => ({ label, done: s.checks.has(i) })),
     }
+}
+
+/**
+ * Builds a setup from a spec (see defineSetup in engine.js) and loads it.
+ * Lets a host page or a lesson create any practice scenario, not only the built-in ones.
+ * Calling it again with the same id replaces that setup and starts it over.
+ * @param {string | object} id - Catalog id, or the spec itself when it carries `id`.
+ * @param {object} [spec] - Leave out to load an existing setup by id or chapter name.
+ */
+MuseSimulator.prototype.loadSetup = async function (id, spec) {
+    if (id && typeof id === "object") { spec = id; id = spec.id }
+    // No spec: load a setup that already exists (built-in or defined earlier).
+    const key = spec ? defineSetup(id, spec) : resolveSetup(id)
+    // Load directly when the attribute already says `key`: setAttribute would be a no-op,
+    // for example after a rewind changed the setup without touching the attribute.
+    if (this.getAttribute("setup") === key || !this._booted) {
+        if (this.getAttribute("setup") !== key) this.setAttribute("setup", key)
+        if (this._booted) this._load(key)
+    } else {
+        this.setAttribute("setup", key)
+    }
+    await this.whenIdle()
+    return key
 }
 
 /**
@@ -165,6 +188,8 @@ MuseSimulator.prototype.capture = function () {
     const s = this._s || {}
     return JSON.parse(JSON.stringify({
         setupId: this._setupId,
+        // The setup itself, so a rewind still works after a host redefines this id.
+        sc: s.sc || null,
         explore: !!this._explore,
         customScript: !!this._customScript,
         beats: this._beats || (s.sc && s.sc.steps) || [],
@@ -206,12 +231,20 @@ MuseSimulator.prototype.applyCapture = function (state) {
     this._setupId = data.setupId
     this._explore = true
     this._customScript = !!data.customScript
-    this._beats = data.beats || (MUSE_SIM_SETUPS[data.setupId] && MUSE_SIM_SETUPS[data.setupId].steps) || []
+    const sc = data.sc || MUSE_SIM_SETUPS[data.setupId]
+    this._beats = data.beats || (sc && sc.steps) || []
     if (data.chatStore && data.exploreChat && data.chatStore[data.exploreChat]) {
         data.messages = data.chatStore[data.exploreChat]
     }
+    // A browser card caught mid-playback would freeze on a middle page. Show where it ends.
+    for (const list of [data.messages, ...Object.values(data.chatStore || {})]) {
+        for (const m of list || []) {
+            const card = m && m.card
+            if (card && card.type === "browser" && Array.isArray(card.frames) && card.frames.length) card.frame = card.frames.length - 1
+        }
+    }
     this._s = {
-        sc: MUSE_SIM_SETUPS[data.setupId],
+        sc,
         stepIdx: data.stepIdx,
         view: data.view,
         messages: data.messages,
