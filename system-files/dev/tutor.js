@@ -134,56 +134,6 @@
     return CLIP_ORIGIN + src
   }
 
-  // How far ahead of the voice the highlight reads, so the word is lit as it arrives.
-  var TRANSCRIPT_LEAD_MS = 250
-
-  /**
-   * How many letters and digits a word has. Punctuation does not make it longer.
-   * @param {string} word
-   */
-  function wordWeight(word) {
-    var n = 0
-    for (var i = 0; i < word.length; i += 1) {
-      var c = word.charCodeAt(i)
-      var letter = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
-      if (letter) n += 1
-    }
-    return n || 1
-  }
-
-  /**
-   * Which word the caption should highlight.
-   * Longer words take longer. The clock is read a little early so the highlight leads the voice.
-   * @param {string} text - The whole spoken line.
-   * @param {number} elapsed - Milliseconds already heard.
-   * @param {number} duration - How long the line lasts, in milliseconds.
-   * @param {number} [leadMs] - How far ahead to read. Defaults to a quarter of a second.
-   */
-  function spokenWordIndex(text, elapsed, duration, leadMs) {
-    var weights = []
-    var total = 0
-    var match
-    var re = /\S+/g
-    while ((match = re.exec(text || ""))) {
-      var weight = wordWeight(match[0])
-      weights.push(weight)
-      total += weight
-    }
-    if (!weights.length) return -1
-    var lead = leadMs === undefined ? TRANSCRIPT_LEAD_MS : leadMs
-    var span = duration > 0 ? duration : 0
-    var t = clamp((Number(elapsed) || 0) + lead, 0, span)
-    if (!span) return 0
-    if (t >= span) return weights.length - 1
-    var target = (t / span) * total
-    var acc = 0
-    for (var i = 0; i < weights.length; i += 1) {
-      acc += weights[i]
-      if (target < acc) return i
-    }
-    return weights.length - 1
-  }
-
   // ---------------------------------------------------------------------------
   // Coordinator: only one tutor plays at a time
   // ---------------------------------------------------------------------------
@@ -388,6 +338,18 @@
     /** Captures the tool's starting state. Call once, before the first play. */
     init: async function () {
       this.snapshots[0] = await this.adapter.snapshot()
+      this._primeAt(this.index)
+    },
+
+    /**
+     * Starts loading step i's clip, so pressing play (or jumping there) does not wait
+     * on the network and leave the voice behind the lesson clock.
+     */
+    _primeAt: function (i) {
+      var step = this.steps[i]
+      if (step && hasClip(step) && typeof this.env.audio.prime === "function") {
+        this.env.audio.prime(step.clip.src)
+      }
     },
 
     /** Where the playhead is, in timeline milliseconds. */
@@ -449,6 +411,7 @@
       this.ended = false
       this.index = target
       this.stepElapsed = 0
+      this._primeAt(target)
       this._start(from, target, state)
       if (wantPlay) this.play()
       else if (this.playing) this.pause()
@@ -1126,8 +1089,6 @@
     estimateSayMs: estimateSayMs,
     formatTime: formatTime,
     clipUrl: clipUrl,
-    spokenWordIndex: spokenWordIndex,
-    TRANSCRIPT_LEAD_MS: TRANSCRIPT_LEAD_MS,
     CANCELLED: CANCELLED,
     MIN_SCALE: MIN_SCALE,
     MAX_SCALE: MAX_SCALE,
@@ -1167,9 +1128,10 @@
     ".availatutor-bar{box-sizing:border-box;margin:0;padding:8px 10px;background:#111827;color:#d4d4d4;",
     "  border-top:1px solid rgba(255,255,255,.08);font:13px/1.4 system-ui,sans-serif}",
     ".availatutor-bar *{box-sizing:border-box}",
-    ".availatutor-bar .at-caption{height:1.4em;margin:6px 0 0;overflow:hidden;font-size:14px;line-height:1.4}",
-    ".availatutor-bar .at-track{display:block;position:relative}",
-    ".availatutor-bar .at-w.is-spoken{background:rgba(79,156,249,.55);color:#fff;border-radius:2px}",
+    // Three lines tall whatever it shows, so the phone above (sized to the space left) never jumps.
+    ".availatutor-bar .at-caption{height:58.8px;margin:6px 0 0;overflow:hidden;font-size:14px;line-height:1.4}",
+    ".availatutor-bar .at-caption.is-long{font-size:12px;line-height:1.2;overflow-y:auto}",
+    ".availatutor-bar .at-track{display:block}",
     ".availatutor-bar .at-caption:not(.is-transcript) .at-track{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
     ".availatutor-bar .at-volume{width:4.5rem;min-width:4.5rem;accent-color:#4f9cf9;cursor:pointer}",
     ".availatutor-bar .at-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}",
@@ -1560,18 +1522,16 @@
       caption.classList.toggle("is-transcript", Boolean(transcript))
       if (text !== shown) {
         shown = text
-        activeWord = -1
-        if (transcript) fillTranscript(text)
-        else track.textContent = text
+        track.textContent = text
         if (text) caption.setAttribute("title", text)
         else caption.removeAttribute("title")
+        // A long line on a narrow screen gets smaller text so the whole line still fits.
+        caption.classList.remove("is-long")
+        if (transcript && caption.scrollHeight > caption.clientHeight + 1) caption.classList.add("is-long")
       }
-      if (transcript) placeTranscript()
-      else track.style.transform = ""
     }
 
     var shown = ""
-    var activeWord = -1
 
     /** The one line under the controls when narration is not playing. */
     function statusText() {
@@ -1579,48 +1539,6 @@
       if (engine.ended) return "Lesson finished. The tool is yours to try."
       if (!engine.started) return "Press play. Pause any time to try it yourself."
       return ""
-    }
-
-    /**
-     * Lays the spoken line out as one span per word so the current word can be marked.
-     * @param {string} text
-     */
-    function fillTranscript(text) {
-      track.textContent = ""
-      var re = /\S+/g
-      var last = 0
-      var match
-      while ((match = re.exec(text))) {
-        if (match.index > last) track.appendChild(document.createTextNode(text.slice(last, match.index)))
-        track.appendChild(el("span", { class: "at-w" }, match[0]))
-        last = match.index + match[0].length
-      }
-      if (last < text.length) track.appendChild(document.createTextNode(text.slice(last)))
-    }
-
-    /** Where the voice is. Follows the clip once it is ahead of the lesson clock. */
-    function heardMs() {
-      var heard = engine.stepElapsed
-      var media = typeof engine.env.audio.position === "function" ? engine.env.audio.position() : null
-      if (typeof media === "number" && media > heard) heard = media
-      return heard
-    }
-
-    /** Highlights the current word and keeps its line in the one-line caption. */
-    function placeTranscript() {
-      var nodes = track.querySelectorAll(".at-w")
-      var index = spokenWordIndex(shown, heardMs(), engine.durations[engine.index] || 0)
-      if (index !== activeWord) {
-        if (nodes[activeWord]) nodes[activeWord].classList.remove("is-spoken")
-        activeWord = index
-        if (nodes[activeWord]) nodes[activeWord].classList.add("is-spoken")
-      }
-      var node = nodes[activeWord]
-      if (!node) return
-      var lineHeight = caption.clientHeight
-      if (!lineHeight) return
-      var line = Math.round(node.offsetTop / lineHeight)
-      track.style.transform = line ? "translateY(-" + (line * lineHeight) + "px)" : ""
     }
 
     var pending = false
