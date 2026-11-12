@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 
 const require = createRequire(import.meta.url);
 const {
-  TutorEngine, makeCoordinator, locateTime, startOf, stepDuration, formatTime, clipUrl, spokenWordIndex,
+  TutorEngine, makeCoordinator, locateTime, startOf, stepDuration, formatTime, clipUrl,
   MIN_SCALE, MAX_SCALE, splitActArgs, precedingAudioId, ChapterWalk, orbitPoints, makeActionCtx,
   heightBelowHeader,
 } = require("../../system-files/dev/tutor.js");
@@ -86,20 +86,6 @@ describe("timeline helpers", () => {
     assert.equal(clipUrl("https://app.availabooks.com/audio/js/0vrhwc.mp3"), "https://app.availabooks.com/audio/js/0vrhwc.mp3");
   });
 
-  it("highlights words by length, and reads a little ahead of the clock", () => {
-    assert.equal(spokenWordIndex("", 0, 1000, 0), -1);
-    assert.equal(spokenWordIndex("one two three", 0, 3000, 0), 0);
-    assert.equal(spokenWordIndex("one two three", 800, 3000, 0), 0);
-    assert.equal(spokenWordIndex("one two three", 900, 3000, 0), 1);
-    assert.equal(spokenWordIndex("one two three", 3000, 3000, 0), 2);
-    // "a" is one letter; the long word takes the rest of the time.
-    assert.equal(spokenWordIndex("a extraordinary", 0, 1400, 0), 0);
-    assert.equal(spokenWordIndex("a extraordinary", 100, 1400, 0), 1);
-    // The default lead moves the highlight onto the next word early.
-    assert.equal(spokenWordIndex("one two three", 800, 3000), 1);
-    assert.equal(spokenWordIndex("one two three", 800, 3000, 0), 0);
-  });
-
   it("gives every step a length with no audio at all, so the timeline always exists", async () => {
     const tool = fakeTool();
     const engine = await engineFor(tool, [{ say: "Hi." }, ...silentSteps("a", "b")]);
@@ -144,6 +130,22 @@ describe("TutorEngine", () => {
     engine.play();
     await until(() => engine.ended);
     assert.deepEqual(engine.env.audio.played, ["/audio/b/1.mp3"]);
+  });
+
+  it("preloads the clip the next play starts with: the first one, and the one a jump lands on", async () => {
+    const env = fakeEnv();
+    env.audio.primed = [];
+    env.audio.prime = function (src) { this.primed.push(src); };
+    const steps = [
+      { say: "One.", clip: { id: "1", src: "/audio/b/1.mp3" }, ms: 400 },
+      { say: "Two.", clip: { id: "2", src: "/audio/b/2.mp3" }, ms: 400 },
+      { say: "Three.", clip: { id: "3", src: "/audio/b/3.mp3" }, ms: 400 },
+    ];
+    const engine = new TutorEngine({ steps, adapter: fakeTool(), env });
+    await engine.init();
+    assert.deepEqual(env.audio.primed, ["/audio/b/1.mp3"]);
+    engine.seekToStep(2, { play: false });
+    assert.equal(env.audio.primed.at(-1), "/audio/b/3.mp3");
   });
 
   it("fast-forwards to a step it has not reached yet, in turbo", async () => {
