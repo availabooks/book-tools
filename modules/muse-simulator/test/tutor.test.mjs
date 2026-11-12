@@ -102,15 +102,20 @@ describe("tutor control", () => {
         el.remove()
     })
 
-    it("denies the checkout that does not match the brief", async () => {
+    it("denies the wrong checkout first, then allows the matching one", async () => {
         const el = await phone("ch2-shopping-approval")
         const inst = await createAdapter().attach(el)
+        assert.match(el.shadowRoot.textContent, /Large/)
         await inst.actions.do({}, ctx())
-        await inst.actions.tap({ label: "Deny" }, ctx())
+        assert.equal(el.lessonState().checks[0].done, true)
+        await inst.actions.do({}, ctx())
+        assert.equal(el.lessonState().checks[1].done, true)
+        assert.match(el.shadowRoot.textContent, /my mistake/)
+        assert.match(el.shadowRoot.textContent, /Medium/)
+        await inst.actions.do({}, ctx())
         const state = el.lessonState()
-        assert.equal(state.checks[0].done, true)
-        assert.equal(state.checks[1].done, true)
-        assert.equal(state.step, 2)
+        assert.equal(state.checks[2].done, true)
+        assert.equal(state.done, true)
         el.remove()
     })
 
@@ -241,5 +246,173 @@ describe("chapter blocks", () => {
         registerTutorAdapter()
         assert.equal(window.availaTutorQueue[0][0], "muse-simulator")
         assert.equal(typeof window.availaTutorQueue[0][1].match, "function")
+    })
+})
+
+describe("host-defined setups", () => {
+    it("builds a setup from a spec and plays it", async () => {
+        const el = await phone("ch1-first-five-minutes")
+        const spec = {
+            title: "Custom trip",
+            checklist: ["Say go", "Allow it"],
+            intro: "Ready when you are.",
+            steps: [
+                { user: "Go", muse: ["Here is the card.", { card: { type: "approval", id: "c1", title: "Buy?", rows: [{ k: "Item", v: "Hat" }] } }] },
+                { allow: "c1", muse: "Done." },
+            ],
+        }
+        await el.loadSetup("custom-trip", spec)
+        assert.equal(el.lessonState().title, "Custom trip")
+        const inst = await createAdapter().attach(el)
+        await inst.actions.do({}, ctx())
+        await inst.actions.do({}, ctx())
+        assert.equal(el.lessonState().done, true)
+        assert.equal(el.lessonState().checks.every((c) => c.done), true)
+        el.remove()
+    })
+
+    it("lets a lesson define a setup with the setup action", async () => {
+        const el = await phone("ch1-first-five-minutes")
+        const inst = await createAdapter().attach(el)
+        await inst.actions.setup({ id: "lesson-made", define: { title: "Lesson made", checklist: ["Tap"], steps: [{ button: "x" }] } }, ctx())
+        assert.equal(el.lessonState().setup, "lesson-made")
+        el.remove()
+    })
+
+    it("keeps a step's own checklist row and activity log", async () => {
+        const el = await phone("ch1-first-five-minutes")
+        await el.loadSetup("own-rows", { title: "Rows", checklist: ["a", "b"], steps: [{ user: "Go", check: 1, log: "Started" }, { button: "x", check: 0 }] })
+        const inst = await createAdapter().attach(el)
+        await inst.actions.do({}, ctx())
+        const state = el.lessonState()
+        assert.equal(state.checks[1].done, true)
+        assert.equal(state.checks[0].done, false)
+        assert.match(JSON.stringify(el._s.activity), /Started/)
+        el.remove()
+    })
+
+    it("does not change the host's spec", async () => {
+        const { defineSetup } = await import("../src/engine.js")
+        const spec = { title: "Shared", checklist: ["a"], steps: [{ expect: { kind: "button", id: "x" }, say: [] }] }
+        defineSetup("shared-one", spec)
+        assert.equal(spec.steps[0].check, undefined)
+    })
+
+    it("refuses a step with nothing to wait for, and refuses built-in ids", async () => {
+        const { defineSetup } = await import("../src/engine.js")
+        assert.throws(() => defineSetup("no-move", { steps: [{ muse: "Hello" }] }), /step 1 has no move/)
+        assert.throws(() => defineSetup("ch2-shopping-approval", { steps: [{ button: "x" }] }), /built-in/)
+        assert.throws(() => defineSetup("shopping-approval", { steps: [{ button: "x" }] }), /built-in/)
+    })
+
+    it("drops old instructions when a setup is redefined without them", async () => {
+        const { defineSetup, MUSE_SIM_INSTRUCT } = await import("../src/engine.js")
+        defineSetup("redo", { steps: [{ button: "x" }], instructions: ["Old line"] })
+        assert.deepEqual(MUSE_SIM_INSTRUCT.redo, ["Old line"])
+        defineSetup("redo", { steps: [{ button: "x" }] })
+        assert.equal(MUSE_SIM_INSTRUCT.redo, undefined)
+    })
+
+    it("loads an existing setup by name when no spec is given", async () => {
+        const el = await phone("ch1-first-five-minutes")
+        await el.loadSetup("browser-shopping")
+        assert.equal(el.lessonState().setup, "ch2-browser-shopping")
+        el.remove()
+    })
+
+    it("reloads a redefined setup even when the attribute already names it", async () => {
+        const el = await phone("ch1-first-five-minutes")
+        const elsewhere = el.capture()
+        await el.loadSetup("same-id", { title: "One", steps: [{ button: "x" }] })
+        // A rewind to another setup leaves the attribute on "same-id".
+        el.applyCapture(elsewhere)
+        assert.equal(el.getAttribute("setup"), "same-id")
+        await el.loadSetup("same-id", { title: "Two", steps: [{ button: "x" }] })
+        assert.equal(el.lessonState().title, "Two")
+        el.remove()
+    })
+
+    it("rewinds onto the setup that was captured, even after a redefine", async () => {
+        const el = await phone("ch1-first-five-minutes")
+        await el.loadSetup("rewind-me", { title: "Before", checklist: ["a"], steps: [{ button: "x" }] })
+        const shot = el.capture()
+        await el.loadSetup("rewind-me", { title: "After", checklist: ["a", "b", "c"], steps: [{ button: "y" }] })
+        el.applyCapture(shot)
+        assert.equal(el.lessonState().title, "Before")
+        assert.equal(el.lessonState().checks.length, 1)
+        el.remove()
+    })
+
+    it("stores an inline setup under its own id, not the chapter alias, and keeps the anchor", async () => {
+        document.body.innerHTML = `<div class="simulator" setup="shopping-approval"><script type="application/json" class="muse-setup">{"title":"Mine","steps":[{"user":"hi"}]}</script></div>`
+        mountAll(document)
+        const block = document.querySelector("div.simulator")
+        assert.equal(block.id, "simulator-shopping-approval")
+        const el = block.querySelector("muse-simulator")
+        el._instant = true
+        await el.whenIdle()
+        assert.equal(el.lessonState().title, "Mine")
+        assert.notEqual(el.lessonState().setup, "ch2-shopping-approval")
+        el.remove()
+    })
+
+    it("rejects a spec with no steps", async () => {
+        const { defineSetup } = await import("../src/engine.js")
+        assert.throws(() => defineSetup("bad", { title: "x" }), /steps/)
+        assert.throws(() => defineSetup("", { steps: [] }), /id/)
+    })
+
+    it("mounts an inline JSON setup", async () => {
+        document.body.innerHTML = `<div class="simulator" id="s-inline"><script type="application/json" class="muse-setup">{"id":"inline-one","title":"Inline","checklist":["a"],"steps":[{"user":"hi"}]}</script></div>`
+        mountAll(document)
+        const el = document.querySelector("#s-inline muse-simulator")
+        el._instant = true
+        await el.whenIdle()
+        assert.equal(el.lessonState().title, "Inline")
+        el.remove()
+    })
+})
+
+describe("browser shopping", () => {
+    it("plays Muse's browser pages, then waits for approval", async () => {
+        const el = await phone("ch2-browser-shopping")
+        const inst = await createAdapter().attach(el)
+        await inst.actions.do({}, ctx())
+        const text = el.shadowRoot.textContent
+        assert.match(text, /shopwell\.example\/cart/)
+        assert.match(text, /Everyday Backpack/)
+        assert.equal(el.shadowRoot.querySelectorAll(".bwin").length, 1)
+        assert.doesNotMatch(text, /Place order/)
+        await inst.actions.do({}, ctx())
+        await inst.actions.do({}, ctx())
+        assert.equal(el.lessonState().done, true)
+        el.remove()
+    })
+
+    it("shows the last browser page after a rewind caught mid-playback", async () => {
+        const el = await phone("ch2-browser-shopping")
+        const inst = await createAdapter().attach(el)
+        await inst.actions.do({}, ctx())
+        const shot = el.capture()
+        const card = shot.messages.find((m) => m.card && m.card.frames).card
+        card.frame = 1
+        el.applyCapture(shot)
+        assert.match(el.shadowRoot.textContent, /shopwell\.example\/cart/)
+        el.remove()
+    })
+})
+
+describe("shopping with approval", () => {
+    it("answers a Deny on the matching card instead of stalling", async () => {
+        const el = await phone("ch2-shopping-approval")
+        const inst = await createAdapter().attach(el)
+        await inst.actions.do({}, ctx())
+        await inst.actions.do({}, ctx())
+        const before = el._s.messages.length
+        await inst.actions.tap({ label: "Deny" }, ctx())
+        assert.ok(el._s.messages.length > before)
+        assert.match(el._s.messages.at(-1).text, /safe to Allow/)
+        assert.equal(el.lessonState().step, 2)
+        el.remove()
     })
 })

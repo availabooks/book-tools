@@ -1,8 +1,10 @@
 // Finds `div.simulator` blocks from the chapter and puts a phone in each one.
+import { defineSetup } from "./engine.js"
 import { resolveSetup } from "./setups.js"
 import { registerTutorAdapter } from "./tutor.js"
 
 const STYLE_ID = "muse-simulator-host-styles"
+let inlineCount = 0
 const CSS = `
 div.simulator { margin: 1.5rem 0; }
 div.simulator > muse-simulator { margin-top: .75rem; }
@@ -23,9 +25,23 @@ function attr(el, name) {
  */
 export function mountBlock(block) {
     if (block.querySelector("muse-simulator")) return
+    // A block can carry its own setup as JSON: <script type="application/json" class="muse-setup">.
+    const inline = block.querySelector('script.muse-setup, script[type="application/json"][data-muse-setup]')
     const requested = attr(block, "setup")
-    const setup = resolveSetup(requested)
-    if (!block.id && requested) block.id = "simulator-" + requested
+    let setup = resolveSetup(requested)
+    if (inline) {
+        try {
+            const spec = JSON.parse(inline.textContent || "{}")
+            // Never store an inline setup under a chapter name or built-in id: those resolve
+            // to the built-in lesson. Without its own id, it gets a unique one.
+            setup = defineSetup(spec.id || "inline-" + (block.id || requested || "setup") + "-" + (++inlineCount), spec)
+        } catch (err) {
+            console.warn("muse-simulator: could not read the inline setup", err)
+        }
+        inline.remove()
+    }
+    // The anchor tutor lessons target comes from the chapter name, not the inline id.
+    if (!block.id && (requested || setup)) block.id = "simulator-" + (requested || setup)
     for (const p of [...block.querySelectorAll(":scope > p")]) {
         if (/interactive simulator appears here/i.test(p.textContent || "")) p.remove()
         else block.before(p)

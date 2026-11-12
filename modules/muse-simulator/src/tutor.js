@@ -215,12 +215,18 @@ export function createAdapter() {
                 },
                 /**
                  * Loads another setup and waits until its first move is ready.
+                 * `{ id, define: {...} }` builds a new setup from the lesson itself, then loads it.
                  * @param {{ id?: string, setup?: string } | string | null} args
                  * @param {{ turbo: boolean }} ctx
                  */
                 async setup(args, ctx) {
-                    const id = resolveSetup(typeof args === "string" ? args : (args && (args.id || args.setup)) || "")
+                    const spec = args && typeof args === "object" ? (args.define || null) : null
                     await paced(element, ctx, async () => {
+                        if (spec) {
+                            await element.loadSetup(args.id || args.setup || spec.id, spec)
+                            return
+                        }
+                        const id = resolveSetup(typeof args === "string" ? args : (args && (args.id || args.setup)) || "")
                         element.setAttribute("setup", id)
                         await element.whenIdle()
                     })

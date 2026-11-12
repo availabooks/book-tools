@@ -34,8 +34,25 @@ Authoring: see "Muse simulator" in `system-files/authoring-chapters.md`.
 | `tab: { id }` | Opens Chat, Feed, Ideas, Goals, or Library. |
 | `goals: {}` | Opens the checklist above the phone. |
 | `setup: { id }` | Loads another setup. Chapter names and catalog ids both work. |
+| `setup: { id, define: {} }` | Builds a new setup from the lesson itself, then loads it. |
 | `reset: {}` | Starts the current setup over. |
 
 `script` then `do` is how a lesson walks the phone. The say line is the teaching.
 `do` types the next line or taps the real control. The phone does not show chips
 or a highlighted next tap.
+
+## Build any setup from the host
+
+A setup is data: `title`, `checklist`, `intro`, `steps`, `outro`, optional `world` and `instructions`. Steps use the same beats as a tutor `script:` list, and may also carry `check`, `log`, `prompt`, `guide`, `nudge` and `target`. A step that names no checklist row ticks the next one. Every step needs a move to wait for, or `defineSetup` throws. Built-in ids and chapter names are reserved, so pick your own id. `loadSetup(id)` with no spec loads an existing setup.
+
+```js
+MuseSimulator.defineSetup("my-trip", { title: "My trip", checklist: ["Ask", "Allow"], intro: "Hi!",
+  steps: [{ user: "Book it", muse: [{ card: { type: "approval", id: "c1", title: "Book?", rows: [] } }] }, { allow: "c1" }] })
+document.querySelector("muse-simulator").loadSetup("my-trip", spec)   // define and load in one call
+```
+
+In a chapter, put the spec inline: `<script type="application/json" class="muse-setup">{...}</script>` inside the `.simulator` block (it gets its own id; the block keeps its `#simulator-<setup>` anchor), or use `setup: { id, define }` in a lesson.
+
+## Muse in a browser
+
+A `browser` card with `frames` plays like a screen recording: each frame has `url`, `caption`, optional `ms` (0 is allowed), and a `page` (`site`, `heading`, `search`, `tiles`, `rows`, `button`, `note`). A rewind shows the card's last page. See `ch2-browser-shopping`, a made-up store, for a full example. Frames work in any setup.
