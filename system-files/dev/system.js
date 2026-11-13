@@ -518,6 +518,7 @@ async function initialize(bookInfo) {
 
 function configureBook() {
     document.body.style.setProperty('--font-zoom', globals.variables.fontZoom);
+    applyFullWidth(globals.settings.get().fullWidth);
     bindImageEnlarge();
 }
 
@@ -554,6 +555,7 @@ function setVariables() {
     globals.settings.subscribe((settings) => {
         globals.variables.fontZoom = settings.fontZoom
         document.body.style.setProperty('--font-zoom', settings.fontZoom)
+        applyFullWidth(settings.fullWidth)
     })
 }
 
@@ -916,6 +918,9 @@ function buildMenu() {
             <button type='button' class='material-symbols-outlined tool' onclick='fontSize(-.1)' aria-label='Smaller text'>text_decrease</button>
             <button type='button' class='material-symbols-outlined tool' onclick='fontSize()' aria-label='Reset text size'>rotate_auto</button>
         </div>
+        <button type='button' id='width-tool' class='tool-row' onclick='toggleFullWidth()' aria-pressed='${Boolean(globals.settings?.get().fullWidth)}'>
+            Use full window width<span class='material-symbols-outlined tool' aria-hidden='true'>fit_width</span>
+        </button>
         <button type='button' id='phone-tool' class='tool-row' onclick='openOnPhone()'>
             Open on phone<span class='material-symbols-outlined tool' aria-hidden='true'>send_to_mobile</span>
         </button>
@@ -1970,6 +1975,18 @@ function qrSvg(qrcode, url) {
     qr.addData(url)
     qr.make()
     return qr.createSvgTag({ cellSize: 6, margin: 4, scalable: true, alt: "QR code for " + url })
+}
+
+// Switches the text between the default reading width and the full window.
+function toggleFullWidth() {
+    const fullWidth = !globals.settings.get().fullWidth
+    globals.settings.set({ ...globals.settings.get(), fullWidth })
+    applyFullWidth(fullWidth)
+}
+
+function applyFullWidth(fullWidth) {
+    document.body.classList.toggle('full-width', Boolean(fullWidth))
+    document.getElementById('width-tool')?.setAttribute('aria-pressed', String(Boolean(fullWidth)))
 }
 
 /**

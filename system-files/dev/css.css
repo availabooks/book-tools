@@ -906,6 +906,13 @@ margin:0 auto;
 padding:clamp(5.2rem, 7vw, 6.25rem) clamp(1.15rem, 4vw, 3.5rem) 4rem;
 background:transparent;
 }
+/* Reader chose "Use full window width" in the menu */
+body.full-width div.post-body{
+max-width:none;
+}
+#width-tool[aria-pressed="true"] .tool{
+color:var(--accent);
+}
 div.index-boxnbt{
 background:var(--surface);
 padding-bottom:2rem;
