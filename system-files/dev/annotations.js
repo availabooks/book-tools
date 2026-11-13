@@ -520,13 +520,14 @@
             type: "button",
             class: "ab-set-button",
             title: "Where new highlights and notes go",
-            "aria-haspopup": "menu",
             "aria-expanded": "false",
         }, [
             element("span", { class: "ab-set-button-text", text: current ? current.title : "My notes" }),
             element("span", { class: "material-symbols-outlined", "aria-hidden": "true", text: "arrow_drop_down" }),
         ])
-        const menu = element("div", { class: "ab-set-menu", role: "menu", "aria-label": "Note set for new notes" })
+        // A list of buttons shown and hidden by the button above (a disclosure), so Tab moves
+        // through it; an ARIA menu would promise arrow-key navigation it doesn't have.
+        const menu = element("div", { class: "ab-set-menu", role: "group", "aria-label": "Note set for new notes" })
         menu.hidden = true
         const pick = (set) => {
             chooseSet(set)
@@ -534,8 +535,7 @@
         }
         const item = (text, onclick, checked) => element("button", {
             type: "button",
-            role: checked === undefined ? "menuitem" : "menuitemradio",
-            ...(checked === undefined ? {} : { "aria-checked": String(checked) }),
+            ...(checked === undefined ? {} : { "aria-pressed": String(checked) }),
             class: checked ? "ab-set-menu-on" : "",
             text,
             onclick,
@@ -562,7 +562,17 @@
         button.addEventListener("click", () => {
             menu.hidden = !menu.hidden
             button.setAttribute("aria-expanded", String(!menu.hidden))
-            if (!menu.hidden) { fill() }
+            if (!menu.hidden) {
+                fill()
+                menu.querySelector("button")?.focus()
+            }
+        })
+        menu.addEventListener("keydown", (event) => {
+            if (event.key !== "Escape") { return }
+            event.stopPropagation()
+            menu.hidden = true
+            button.setAttribute("aria-expanded", "false")
+            button.focus()
         })
         wrap.append(button, menu)
         return wrap

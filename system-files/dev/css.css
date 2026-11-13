@@ -7,14 +7,16 @@ and when running locally, it overwrites what ever is imported from the blog */
 --surface-soft: #f1f5f9;
 --surface-muted: #e2e8f0;
 --text: #172033;
---text-muted: #64748b;
+--text-muted: #556275;
 --heading: #0f172a;
 --accent: #2563eb;
 --accent-strong: #1d4ed8;
 --accent-soft: #dbeafe;
---danger: #dc2626;
+--danger: #b91c1c;
 --warning: #fef3c7;
 --border: #dbe3ee;
+/* Edges of form fields: at least 3:1 against white and --page-bg (WCAG 1.4.11). */
+--field-border: #7b8597;
 --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
 --shadow-md: 0 12px 30px rgba(15, 23, 42, 0.12);
 --shadow-lg: 0 24px 60px rgba(15, 23, 42, 0.18);
@@ -543,7 +545,7 @@ color:var(--text-muted);
 }
 #search{
 width: calc(100% - 2.25rem);
-border:1px solid var(--border);
+border:1px solid var(--field-border);
 border-radius:999px;
 padding:.55rem .85rem;
 font: inherit;
@@ -551,12 +553,14 @@ font-size:.92rem;
 color:var(--text);
 background:var(--surface);
 box-shadow: var(--shadow-sm);
-outline:none;
 transition: border-color .18s ease, box-shadow .18s ease;
 }
 #search:focus{
 border-color:var(--accent);
-box-shadow:0 0 0 4px rgba(37, 99, 235, .13);
+}
+#search:focus-visible{
+outline:2px solid var(--accent);
+outline-offset:2px;
 }
 #search-button{
 padding-left:.45rem;
@@ -691,7 +695,8 @@ transform: translateY(-2px);
 box-shadow: var(--shadow-lg);
 }
 .dim-button:hover{opacity: 1.0;}
-.dim-button{opacity: .35;}
+.dim-button{opacity: .8;}
+.dim-button:focus-visible{opacity: 1.0;}
 .dim-header:hover{opacity: 1.0;}
 .dim-header{opacity: 0;}
 #prior-button {
@@ -906,6 +911,13 @@ margin:0 auto;
 padding:clamp(5.2rem, 7vw, 6.25rem) clamp(1.15rem, 4vw, 3.5rem) 4rem;
 background:transparent;
 }
+/* Reader chose "Use full window width" in the menu */
+body.full-width div.post-body{
+max-width:none;
+}
+#width-tool[aria-pressed="true"] .tool{
+color:var(--accent);
+}
 div.index-boxnbt{
 background:var(--surface);
 padding-bottom:2rem;
@@ -1022,7 +1034,7 @@ border-left:.35rem solid red;
 .caution blockquote p:first-child::before {
 content: "Caution: ";
 font-weight: bold;
-color:rgb(255, 89, 89);
+color:#b91c1c;
 }
 .review blockquote{
 background:#FFF8E1;
@@ -1031,7 +1043,7 @@ border-left:.35rem solid gold;
 .review blockquote p:first-child::before {
   content: "Review: ";
   font-weight: bold;
-  color:rgb(166, 144, 19);;
+  color:#7a5d00;
 }
 
 div.learning {
@@ -1853,7 +1865,7 @@ width: 100%;
 box-sizing: border-box;
 font: inherit;
 padding: 0.4rem;
-border: 1px solid var(--border);
+border: 1px solid var(--field-border);
 border-radius: 0.35rem;
 }
 .ab-body {

@@ -78,7 +78,7 @@ describe("toolbar Submit confirm", () => {
     const { submit, hint } = toolbarParts(page.body);
 
     await submit.onclick();
-    t.mock.timers.tick(3999);
+    t.mock.timers.tick(29999);
     assert.equal(submit.textContent, "Confirm submit");
     t.mock.timers.tick(1);
     assert.equal(submit.textContent, "task_altSubmit");

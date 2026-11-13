@@ -812,7 +812,7 @@
                 font-family: ui-monospace, Consolas, monospace;
                 font-size: .85rem;
                 padding: .5rem;
-                border: 1px solid #99f6e4;
+                border: 1px solid #5f8f8a;
                 border-radius: 4px;
             }
             p.conversation-status { min-height: 1.2em; margin: .25rem 0; font-size: .9rem; color: #115e59; }

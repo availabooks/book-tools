@@ -1097,6 +1097,9 @@ main.screen.is-chat { padding-top: 78px; }
 /* composer and tab bar */
 .composer { padding: 6px 12px 10px; background: var(--bg); }
 .inputrow { display: flex; gap: 6px; align-items: flex-end; background: var(--surface); border: 1px solid var(--line); border-radius: 24px; padding: 4px 6px 4px 4px; box-shadow: 0 2px 14px rgba(0,0,0,.08); }
+/* The textarea has no outline of its own, so the whole input row shows keyboard focus. */
+.inputrow:has(textarea:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .inputrow textarea { flex: 1; box-sizing: border-box; min-height: 40px; max-height: calc(4 * 1.4em + 20px); resize: none; overflow-y: auto; border: none; background: transparent; color: var(--ink); padding: 10px 6px; font: inherit; font-size: 16px; line-height: 1.4; outline: none; min-width: 0; display: block; }
 .inputrow textarea::placeholder { color: var(--muted); }
 .inputrow .plus { width: 40px; height: 40px; border: none; background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
@@ -1572,6 +1575,18 @@ class MuseSimulator extends HTMLElement {
       if (e.isTrusted && this._onUserChange) this._onUserChange();
     });
     this.shadowRoot.addEventListener("keydown", e => {
+      // Escape closes whatever is on top: a sheet, then the menu or a settings view, then the drawer.
+      if (e.key === "Escape" && this._s) {
+        const s = this._s;
+        const action = s.sheet ? "close-sheet" : (s.menu || this._isSheetView(s.view)) ? "close-view" : s.drawer ? "close-drawer" : null;
+        if (action) {
+          e.preventDefault();
+          const stand = document.createElement("button");
+          stand.setAttribute("data-action", action);
+          this._onClick({ target: stand });
+          return;
+        }
+      }
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.target && e.target.id === "composer-input") {
         e.preventDefault();
         this._sendTyped();
@@ -2148,6 +2163,9 @@ class MuseSimulator extends HTMLElement {
     const typed = root.querySelector("#composer-input");
     const keepText = typed ? typed.value : "";
     const keepFocus = !!typed && root.activeElement === typed;
+    // The redraw replaces every element, so note which control had focus to put it back.
+    const focusKey = root.activeElement && !keepFocus ? this._focusKey(root.activeElement) : null;
+    const overlaysWere = this._overlayKeys || {};
     const sheetView = this._isSheetView(s.view);
     const base = sheetView ? "chat" : s.view;
     const overSheet = s.menu || sheetView;
@@ -2168,7 +2186,7 @@ class MuseSimulator extends HTMLElement {
             <button class="rbtn" data-action="toast" data-text="Invites are not part of this practice phone." title="Invite" aria-label="Invite">${MUSE_SIM_ICONS.gift}</button>
           </span>
         </header>` : ""}
-        <main class="screen${base === "chat" ? " is-chat" : ""}" aria-live="polite">${this._screenHtml(step, base)}</main>
+        <main class="screen${base === "chat" ? " is-chat" : ""}">${this._screenHtml(step, base)}</main>
         ${base === "chat" ? this._composerHtml(step) : ""}
         <nav class="tabbar">${["chat", "feed", "ideas", "goals", "library"].map(tab =>
           `<button data-action="tab" data-id="${tab}" data-target="tab-${tab}" class="${base === tab && !overSheet ? "on" : ""}" title="${tab[0].toUpperCase() + tab.slice(1)}" aria-label="${tab[0].toUpperCase() + tab.slice(1)}"${base === tab && !overSheet ? ' aria-current="page"' : ""}>${MUSE_SIM_TAB_ICONS[tab]}</button>`).join("")}
@@ -2189,6 +2207,8 @@ class MuseSimulator extends HTMLElement {
       this._growComposer(input);
       if (keepFocus) { input.focus(); try { input.setSelectionRange(keepText.length, keepText.length); } catch (e) {} }
     } else if (input && keepFocus) input.focus();
+    this._restoreFocus(root, focusKey, overlaysWere, overlayKeys);
+    this._announceNewMessages();
     const main = root.querySelector("main.screen");
     // Chat follows the newest message. A tab keeps its place across redraws and starts at the top when opened.
     if (main) main.scrollTop = base === "chat" ? main.scrollHeight : (this._lastBase === base ? oldTop : 0);
@@ -2208,6 +2228,63 @@ class MuseSimulator extends HTMLElement {
     }
   }
 
+  /** A selector that finds the same control again after a redraw, or null. */
+  _focusKey(el) {
+    if (!el || !el.getAttribute) return null;
+    if (el.id) return "#" + CSS.escape(el.id);
+    const parts = ["data-action", "data-id", "data-target"]
+      .filter(name => el.hasAttribute(name))
+      .map(name => `[${name}="${CSS.escape(el.getAttribute(name))}"]`);
+    return parts.length ? el.tagName.toLowerCase() + parts.join("") : null;
+  }
+
+  /**
+   * Keyboard focus after a redraw: into an overlay that just opened, else back on the same
+   * control, else (when that control is gone) the composer or the first button on the phone.
+   */
+  _restoreFocus(root, focusKey, before, after) {
+    const opened = ["sheet", "top", "drawer"].find(k => after[k] && after[k] !== before[k]);
+    const first = (scope) => scope && scope.querySelector("button, textarea, input, select, a[href]");
+    if (opened && focusKey) {
+      const scope = opened === "drawer" ? root.querySelector(".drawer")
+        : opened === "sheet" ? root.querySelector(".phone > .sheet.open:last-of-type .panel")
+        : root.querySelector(".phone > .sheet.open .panel");
+      const target = first(scope);
+      if (target) { target.focus({ preventScroll: true }); return; }
+    }
+    if (!focusKey) return;
+    const again = root.querySelector(focusKey);
+    if (again) { again.focus({ preventScroll: true }); return; }
+    const fallback = root.querySelector("#composer-input") || first(root.querySelector(".phone"));
+    if (fallback) fallback.focus({ preventScroll: true });
+  }
+
+  /** Reads new messages from Muse aloud to screen readers (the chat itself is redrawn whole). */
+  _announceNewMessages() {
+    const list = (this._s && this._s.messages) || [];
+    const seen = this._announcedCount == null ? list.length : this._announcedCount;
+    this._announcedCount = list.length;
+    if (list.length <= seen) return;
+    const said = list.slice(seen)
+      .filter(m => m && m.from !== "user" && typeof m.text === "string" && m.text.trim())
+      .map(m => (m.from === "agent" ? (this._s.agentName || "Muse") + ": " : "") + m.text);
+    if (said.length) this._say(said.join(" "));
+  }
+
+  _say(text) {
+    if (typeof window.announce === "function") { window.announce(text); return; }
+    let region = document.getElementById("muse-sim-live");
+    if (!region) {
+      region = document.createElement("div");
+      region.id = "muse-sim-live";
+      region.setAttribute("role", "status");
+      region.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;";
+      document.body.appendChild(region);
+    }
+    region.textContent = "";
+    setTimeout(() => { region.textContent = text; }, 50);
+  }
+
   /**
    * A short message at the bottom of the phone for controls this practice phone does not build.
    * @param {string} text
@@ -2217,7 +2294,7 @@ class MuseSimulator extends HTMLElement {
     s.toast = text;
     this._render();
     clearTimeout(this._toastTimer);
-    this._toastTimer = setTimeout(() => { if (this._s === s) { s.toast = ""; this._render(); } }, 2600);
+    this._toastTimer = setTimeout(() => { if (this._s === s) { s.toast = ""; this._render(); } }, 6000);
   }
 
   /** The side chats drawer from the button at the top left of the chat. */
@@ -2489,7 +2566,7 @@ class MuseSimulator extends HTMLElement {
     if (s.sheet === "email") {
       const card = this._findCard("draft1");
       const body = s.shortened && card.bodyShort ? card.bodyShort : card.body;
-      return `<div class="sheet open"><div class="panel">
+      return `<div class="sheet open"><div class="panel" role="dialog" aria-label="Review draft">
         <h3>Review draft</h3>
         <div class="meta">To: ${esc(card.to)}<br>Subject: ${esc(card.subject)}</div>
         <div class="emailbody">${esc(body)}</div>
@@ -2503,7 +2580,7 @@ class MuseSimulator extends HTMLElement {
     }
     if (s.sheet === "data-note") {
       const note = MUSE_SIM_DATA_NOTES[s.dataNote] || { title: "Data controls", body: "This is a practice phone. Nothing here is your account." };
-      return `<div class="sheet open"><div class="panel">
+      return `<div class="sheet open"><div class="panel" role="dialog" aria-label="${esc(note.title)}">
         <h3>${esc(note.title)}</h3>
         <div class="meta">${esc(note.body)}</div>
         <button class="btn" data-action="close-sheet">Close</button>

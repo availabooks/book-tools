@@ -518,6 +518,7 @@ async function initialize(bookInfo) {
 
 function configureBook() {
     document.body.style.setProperty('--font-zoom', globals.variables.fontZoom);
+    applyFullWidth(globals.settings.get().fullWidth);
     bindImageEnlarge();
 }
 
@@ -554,6 +555,7 @@ function setVariables() {
     globals.settings.subscribe((settings) => {
         globals.variables.fontZoom = settings.fontZoom
         document.body.style.setProperty('--font-zoom', settings.fontZoom)
+        applyFullWidth(settings.fullWidth)
     })
 }
 
@@ -916,6 +918,9 @@ function buildMenu() {
             <button type='button' class='material-symbols-outlined tool' onclick='fontSize(-.1)' aria-label='Smaller text'>text_decrease</button>
             <button type='button' class='material-symbols-outlined tool' onclick='fontSize()' aria-label='Reset text size'>rotate_auto</button>
         </div>
+        <button type='button' id='width-tool' class='tool-row' onclick='toggleFullWidth()' aria-pressed='${Boolean(globals.settings?.get().fullWidth)}'>
+            Use full window width<span class='material-symbols-outlined tool' aria-hidden='true'>fit_width</span>
+        </button>
         <button type='button' id='phone-tool' class='tool-row' onclick='openOnPhone()'>
             Open on phone<span class='material-symbols-outlined tool' aria-hidden='true'>send_to_mobile</span>
         </button>
@@ -1767,10 +1772,34 @@ function showToast(message, kind) {
     toastEl.textContent = message;
     toastEl.className = "toast" + (kind ? " " + kind : "");
     toastEl.hidden = false;
+    // The toast itself appears and disappears, which screen readers don't
+    // reliably notice; this region is always on the page, so they read it.
+    announce(message, kind === "error" ? "assertive" : "polite")
     clearTimeout(showToast._t);
-    showToast._t = setTimeout(() => {
-        toastEl.hidden = true;
-    }, 3200);
+    // Long enough to read (WCAG 2.2.1), and held while the pointer is over it.
+    const hide = () => { toastEl.hidden = true; };
+    showToast._t = setTimeout(hide, Math.max(6000, String(message).length * 80));
+    toastEl.onmouseenter = () => clearTimeout(showToast._t);
+    toastEl.onmouseleave = () => { clearTimeout(showToast._t); showToast._t = setTimeout(hide, 2000); };
+}
+
+/**
+ * Says text to screen-reader users through a hidden live region that stays
+ * on the page. politeness is "polite" (waits its turn) or "assertive".
+ */
+function announce(text, politeness = "polite") {
+    const id = politeness === "assertive" ? "sr-alert" : "sr-status"
+    let region = tag(id)
+    if (!region) {
+        region = document.createElement("div")
+        region.id = id
+        region.className = "sr-only"
+        region.setAttribute("role", politeness === "assertive" ? "alert" : "status")
+        document.body.appendChild(region)
+    }
+    region.textContent = ""
+    // A short delay so a repeat of the same text is still announced.
+    setTimeout(() => { region.textContent = text }, 50)
 }
 
 function closeMessage(evt) {
@@ -1781,8 +1810,19 @@ function closeMessage(evt) {
         dialog = elem
     }
     if (dialog) {
-        if (dialog._msgOverlay) dialog._msgOverlay.remove()
-        dialog.remove()
+        removeMessage(dialog)
+    }
+}
+
+// Takes a message() box off the page and, if it had keyboard focus, gives
+// focus back to where it was before the box opened.
+function removeMessage(dialog) {
+    const focusWasInside = dialog.contains(document.activeElement)
+    if (dialog._msgOverlay) dialog._msgOverlay.remove()
+    dialog.remove()
+    document.removeEventListener("keydown", dialog._onKeydown)
+    if (focusWasInside && dialog._returnFocus && document.contains(dialog._returnFocus)) {
+        dialog._returnFocus.focus({ preventScroll: true })
     }
 }
 
@@ -1815,9 +1855,9 @@ function message({ text: messageHtml = "An error occurred.", title: titleText = 
                           box-shadow:0 4px 24px rgba(0,0,0,0.22); position:relative;
                           overflow:hidden; box-sizing:border-box; }
             .msg-title   { padding:10px 36px 8px 14px; font-weight:600; font-size:14px; color:#fff; }
-            .msg-info    .msg-title { background:#2196f3; }
-            .msg-warning .msg-title { background:#ff9800; }
-            .msg-error   .msg-title { background:#f44336; }
+            .msg-info    .msg-title { background:#1565c0; }
+            .msg-warning .msg-title { background:#b45309; }
+            .msg-error   .msg-title { background:#c62828; }
             .msg-message { padding:10px 14px; font-size:13px; color:#333; border-radius:0; }
             .msg-button-bar { display:flex; justify-content:flex-end; gap:8px; padding:8px 14px 12px; }
             .msg-button-bar button { padding:4px 14px; border-radius:4px; border:1px solid #ccc;
@@ -1843,6 +1883,19 @@ function message({ text: messageHtml = "An error occurred.", title: titleText = 
     const dialog = document.createElement("div")
     dialog.className = "msg-dialog msg-" + type
     dialog._msgOverlay = overlay
+    // A box that closes itself is a status message: announce it, leave focus
+    // alone. Any other box is a dialog: focus moves into it and Escape closes it.
+    const transient = Boolean(secondsUntilClose) && !modal
+    const ids = "msg-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+    if (transient) {
+        dialog.setAttribute("role", type === "error" ? "alert" : "status")
+    } else {
+        dialog.setAttribute("role", modal || type !== "info" ? "alertdialog" : "dialog")
+        dialog.setAttribute("aria-labelledby", ids + "-title")
+        dialog.setAttribute("aria-describedby", ids + "-text")
+        if (modal) dialog.setAttribute("aria-modal", "true")
+        dialog._returnFocus = document.activeElement
+    }
 
     // X dismiss button
     const closeBtn = document.createElement("button")
@@ -1860,11 +1913,13 @@ function message({ text: messageHtml = "An error occurred.", title: titleText = 
 
     const titleBar = document.createElement("div")
     titleBar.className = "msg-title"
+    titleBar.id = ids + "-title"
     titleBar.textContent = titleText
     dialog.appendChild(titleBar)
 
     const messagePane = document.createElement("div")
     messagePane.className = "msg-message"
+    messagePane.id = ids + "-text"
     messagePane.innerHTML = messageHtml
     dialog.appendChild(messagePane)
 
@@ -1873,6 +1928,7 @@ function message({ text: messageHtml = "An error occurred.", title: titleText = 
         buttonBar.className = "msg-button-bar"
         for (const cb of callbacks) {
             const button = document.createElement("button")
+            button.type = "button"
             button.textContent = cb.text
             button.addEventListener("click", cb.fn)
             buttonBar.appendChild(button)
@@ -1882,12 +1938,44 @@ function message({ text: messageHtml = "An error occurred.", title: titleText = 
 
     galley.appendChild(dialog)
 
+    if (!transient) {
+        dialog._onKeydown = (event) => {
+            if (!document.contains(dialog)) {
+                document.removeEventListener("keydown", dialog._onKeydown)
+                return
+            }
+            if (event.key === "Escape") {
+                event.preventDefault()
+                removeMessage(dialog)
+                return
+            }
+            // A modal box keeps Tab inside it.
+            if (modal && event.key === "Tab") {
+                const focusable = [...dialog.querySelectorAll("button, a[href], input, select, textarea")]
+                    .filter((el) => !el.disabled)
+                if (focusable.length === 0) return
+                const first = focusable[0]
+                const last = focusable[focusable.length - 1]
+                if (!dialog.contains(document.activeElement)) { event.preventDefault(); first.focus() }
+                else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+                else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+            }
+        }
+        document.addEventListener("keydown", dialog._onKeydown)
+        const firstButton = dialog.querySelector(".msg-button-bar button") || closeBtn
+        firstButton.focus({ preventScroll: true })
+    }
+
     if (secondsUntilClose) {
+        // At least 10 seconds to read it (WCAG 2.2.1), and it stays while the
+        // pointer is over it or it has keyboard focus.
         const timeoutId = setTimeout(() => {
-            if (overlay) overlay.remove()
-            dialog.remove()
-        }, secondsUntilClose * 1000)
-        dialog.addEventListener("mousemove", () => clearTimeout(timeoutId))
+            if (document.contains(dialog)) removeMessage(dialog)
+        }, Math.max(10, secondsUntilClose) * 1000)
+        const keep = () => clearTimeout(timeoutId)
+        dialog.addEventListener("mouseenter", keep)
+        dialog.addEventListener("mousemove", keep)
+        dialog.addEventListener("focusin", keep)
     }
 }
 
@@ -1906,6 +1994,18 @@ function fontSize(adjustment) {
     document.body.style.setProperty('--font-zoom', globals.variables.fontZoom);
     globals.settings.set({ ...globals.settings.get(), fontZoom: globals.variables.fontZoom })
 
+}
+
+// Switches the text between the default reading width and the full window.
+function toggleFullWidth() {
+    const fullWidth = !globals.settings.get().fullWidth
+    globals.settings.set({ ...globals.settings.get(), fullWidth })
+    applyFullWidth(fullWidth)
+}
+
+function applyFullWidth(fullWidth) {
+    document.body.classList.toggle('full-width', Boolean(fullWidth))
+    document.getElementById('width-tool')?.setAttribute('aria-pressed', String(Boolean(fullWidth)))
 }
 
 /**

@@ -25,11 +25,19 @@
         document.removeEventListener("click", closeMenu)
     }
 
+    // Where keyboard focus goes back to when the feedback window closes.
+    let modalReturnFocus = null
+
     function closeModal() {
         if (modalOverlay) {
+            const focusWasInside = modalOverlay.contains(document.activeElement)
             modalOverlay.remove()
             modalOverlay = null
+            if (focusWasInside && modalReturnFocus && document.contains(modalReturnFocus)) {
+                modalReturnFocus.focus({ preventScroll: true })
+            }
         }
+        modalReturnFocus = null
     }
 
     function ensureStyles() {
@@ -130,8 +138,8 @@
                 font-family: inherit;
             }
             .feedback-modal-buttons button.feedback-submit {
-                background: #2196f3;
-                border-color: #2196f3;
+                background: #1565c0;
+                border-color: #1565c0;
                 color: #fff;
             }
             .feedback-modal-buttons button:disabled {
@@ -251,10 +259,14 @@
             if (event.target === modalOverlay) { closeModal() }
         })
 
+        modalReturnFocus = document.activeElement
         const modal = document.createElement("div")
         modal.className = "feedback-modal"
+        modal.setAttribute("role", "dialog")
+        modal.setAttribute("aria-modal", "true")
+        modal.setAttribute("aria-labelledby", "feedback-modal-title")
         modal.innerHTML = `
-            <h2>Send feedback</h2>
+            <h2 id="feedback-modal-title">Send feedback</h2>
             ${highlightedText ? `<p class="feedback-highlight-excerpt">You highlighted: “${escapeHtml(highlightedText)}”</p>` : ""}
             <label for="feedback-name">Your name (optional)</label>
             <input type="text" id="feedback-name" autocomplete="name" />
@@ -298,6 +310,15 @@
         // Ctrl+Enter (Cmd+Enter on Mac) from either field sends, like most
         // chat/comment boxes; plain Enter still adds a newline in the textarea.
         modal.addEventListener("keydown", (event) => {
+            // Keep Tab inside the window while it is open (it is modal).
+            if (event.key === "Tab") {
+                const focusable = [...modal.querySelectorAll("input, textarea, button")].filter((el) => !el.disabled)
+                const first = focusable[0]
+                const last = focusable[focusable.length - 1]
+                if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+                else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+                return
+            }
             if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) { return }
             event.preventDefault()
             if (!submitButton.disabled) { submitButton.click() }

@@ -390,7 +390,7 @@ function addCss(){
       margin-bottom: 0.25rem;
     }
     div.submission-answer.full-credit div.submission-answer-header { color: #2e7d32; }
-    div.submission-answer.partial-credit div.submission-answer-header { color: #b8860b; }
+    div.submission-answer.partial-credit div.submission-answer-header { color: #8a6100; }
     div.submission-answer.no-credit div.submission-answer-header { color: #c62828; }
     div.submission-answer-prompt {
       margin-bottom: 0.25rem;
@@ -593,9 +593,11 @@ function addAssessmentToolbar(){
 // ##### student's limited attempts, so the toolbar's Submit button takes   #####
 // ##### two clicks: the first swaps in "Confirm submit" and a hint, the    #####
 // ##### second (within SUBMIT_CONFIRM_MS) submits. No modal dialog.        #####
+// ##### The window is long (WCAG 2.2.1): a screen reader has to read the   #####
+// ##### hint and the reader has to find the button again.                 #####
 // ##############################################################################
 
-const SUBMIT_CONFIRM_MS = 4000
+const SUBMIT_CONFIRM_MS = 30000
 const SUBMIT_CONFIRM_HINT = "Submitting grades your answers and uses one of your attempts."
 
 /**
