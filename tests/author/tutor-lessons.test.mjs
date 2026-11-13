@@ -70,8 +70,18 @@ describe("injectTutorLessons", () => {
     assert.throws(() => injectTutorLessons(tool + bad, "b", new Set(), "Ch 3"), /Ch 3.*step 1.*only one action/s);
   });
 
-  it("rejects a step with no say", () => {
-    assert.throws(() => injectTutorLessons(tool + lessonPre("- run: {}"), "b", new Set(), "c"), /step 1.*"say"/s);
+  it("rejects a step with neither a say line nor an action", () => {
+    assert.throws(() => injectTutorLessons(tool + lessonPre("- {}"), "b", new Set(), "c"), /step 1.*say.*action/s);
+    assert.throws(() => injectTutorLessons(tool + lessonPre('- say: ""'), "b", new Set(), "c"), /step 1.*empty/s);
+  });
+
+  it("keeps a step with an action and no say as a silent step with no clip", () => {
+    const used = new Set();
+    const { html, tutorClips } = injectTutorLessons(tool + lessonPre('- run: {}\n- say: "Hi."'), "b", used, "c");
+    const steps = lessonOf(html).steps;
+    assert.deepEqual(steps[0], { action: "run", args: {}, silent: true });
+    assert.equal(tutorClips.length, 1);
+    assert.equal(steps[1].say, "Hi.");
   });
 
   it("rejects a lesson with no tool before it", () => {

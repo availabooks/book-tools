@@ -132,6 +132,24 @@ describe("TutorEngine", () => {
     assert.deepEqual(engine.env.audio.played, ["/audio/b/1.mp3"]);
   });
 
+  it("runs a silent step at normal speed: no audio, no padding, no voice to fit", async () => {
+    let remaining
+    const tool = fakeTool({ onAction: async (args, ctx) => { remaining = ctx.remainingMs() } })
+    const steps = [
+      { say: "One.", clip: { id: "1", src: "/audio/b/1.mp3" }, ms: 400, action: "add", args: "a" },
+      { action: "add", args: "b", silent: true },
+    ]
+    const engine = new TutorEngine({ steps, adapter: tool, env: fakeEnv() })
+    await engine.init()
+    // The silent step lasts as long as its action does, not a spoken line's 1.5 seconds.
+    assert.equal(engine.durations[1], 300)
+    engine.play()
+    await until(() => engine.ended)
+    assert.equal(tool.text, "ab")
+    assert.deepEqual(engine.env.audio.played, ["/audio/b/1.mp3"])
+    assert.equal(remaining, Infinity)
+  });
+
   it("preloads the clip the next play starts with: the first one, and the one a jump lands on", async () => {
     const env = fakeEnv();
     env.audio.primed = [];

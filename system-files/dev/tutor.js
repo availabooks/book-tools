@@ -62,6 +62,11 @@
     return Boolean(step.clip) && step.ms > 0
   }
 
+  /** A step with no narration on purpose: its action runs at normal speed, with no voice to fit. */
+  function isSilent(step) {
+    return Boolean(step.silent) || (!step.say && !step.clip)
+  }
+
   /**
    * CSS height that fills the screen under the book header, leaving room for the lesson bar.
    * @param {number} headerPx - How far that header reaches down from the top of the viewport.
@@ -91,6 +96,7 @@
   /** A step's length on the timeline, in milliseconds. */
   function stepDuration(step, adapter) {
     if (hasClip(step)) return step.ms
+    if (isSilent(step)) return Math.max(300, nominalActionMs(step, adapter))
     return Math.max(estimateSayMs(step.say), nominalActionMs(step, adapter) + 400)
   }
 
@@ -169,6 +175,12 @@
       /** Sleeps `ms` of action time (stretched to fit the narration). */
       sleep: function (ms) { return deps.sleep(ms * deps.scale) },
       check: function () { deps.check() },
+      /**
+       * Real milliseconds of voice left in this step. A tool that waits on its own
+       * scripted pauses should fit them inside this, so the action ends with the line.
+       * Infinity when nothing is being narrated.
+       */
+      remainingMs: function () { return deps.remaining ? deps.remaining() : Infinity },
       /** Glides the cursor to a viewport point {x, y}. */
       moveTo: async function (point) {
         if (!cursor) return
@@ -614,8 +626,9 @@
       this._heldFrom = 0
       // Stretch or squeeze the action so it fits the narration.
       var nominal = nominalActionMs(step, this.adapter) + 300
-      var scale = turbo ? 1 : clamp(duration / nominal, MIN_SCALE, MAX_SCALE)
-      var ctx = this._makeCtx(token, turbo, scale)
+      var quiet = isSilent(step)
+      var scale = turbo || quiet ? 1 : clamp(duration / nominal, MIN_SCALE, MAX_SCALE)
+      var ctx = this._makeCtx(token, turbo, scale, quiet ? 0 : duration)
       this._notify()
 
       if (step.action === "wait") {
@@ -639,6 +652,12 @@
 
       // The phone's own reply waits in real time and does not move stepElapsed.
       // Padding from stepElapsed alone played the quiet part of the line twice.
+      // A silent step ends when its action does. Nothing waits for a voice.
+      if (quiet) {
+        this.stepElapsed = Math.max(this.stepElapsed, duration)
+        this._notify()
+        return
+      }
       var spent = turbo ? this.stepElapsed : this._stepSpent()
       var remaining = duration - spent
       if (remaining > 0) await this._sleep(token, remaining, turbo)
@@ -649,7 +668,7 @@
     },
 
     /** What an adapter's action gets to move the cursor, click and wait with. */
-    _makeCtx: function (token, turbo, scale) {
+    _makeCtx: function (token, turbo, scale, duration) {
       var self = this
       return makeActionCtx({
         turbo: turbo,
@@ -658,6 +677,10 @@
         rate: function () { return self.rate },
         check: function () { self._check(token) },
         sleep: function (ms) { return self._sleep(token, ms, turbo) },
+        remaining: function () {
+          if (turbo || !(duration > 0)) return Infinity
+          return Math.max(0, (duration - self._stepSpent()) / self.rate)
+        },
       })
     },
   }
@@ -1405,7 +1428,7 @@
     var track = el("span", { class: "at-track" })
     var caption = el("p", { class: "at-caption", "aria-live": "polite" }, track)
     var promptBox = el("div", { class: "at-prompt", hidden: "" })
-    var silent = steps.some(function (s) { return !hasClip(s) })
+    var silent = steps.some(function (s) { return !hasClip(s) && !isSilent(s) })
     var badge = silent
       ? el("span", { class: "at-badge", title: "Some steps have no narration yet. Build the book signed in, with edge-tts installed, to generate it." },
           "no narration")

@@ -14,6 +14,14 @@ export function simulatorOf(el) {
 }
 
 /**
+ * How much voice time is left, for the phone to fit its replies into.
+ * @param {{ remainingMs?: function(): number }} ctx
+ */
+function budgetOf(ctx) {
+    return typeof ctx.remainingMs === "function" ? () => ctx.remainingMs() : null
+}
+
+/**
  * Clicks a control and waits until that step has finished posting its reply.
  * @param {HTMLElement} element
  * @param {{ turbo: boolean, click: function }} ctx
@@ -29,10 +37,14 @@ async function drive(element, ctx, node) {
             return
         }
         if (typeof node.scrollIntoView === "function") node.scrollIntoView({ block: "nearest" })
+        // The reply plays inside the rest of the voice line, not after it.
+        // Set before the click: the reply starts posting during it.
+        element._budget = budgetOf(ctx)
         await ctx.click(node)
         await element.settled(before)
     } finally {
         element._instant = was
+        element._budget = null
     }
 }
 
@@ -190,8 +202,13 @@ export function createAdapter() {
                         }
                         const before = element.lessonState().step
                         const send = element.shadowRoot.querySelector('[data-action="send"]')
-                        if (send) await ctx.click(send)
-                        await element.settled(before)
+                        element._budget = budgetOf(ctx)
+                        try {
+                            if (send) await ctx.click(send)
+                            await element.settled(before)
+                        } finally {
+                            element._budget = null
+                        }
                     })
                 },
                 /**
