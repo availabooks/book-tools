@@ -412,6 +412,33 @@ The script is built from `tools/modules/muse-simulator`. Setups and screens are
 Don't edit `system-files/dev/muse-simulator.js`; change the source and run
 `npm run build muse-simulator` in `tools/modules`.
 
+## Excel simulator (Simmy)
+
+A `.simmy` div embeds the Availabooks Excel simulator (`<simmy-app>` from
+`cdn.availabooks.com/simmy/simmy.js`). The chapter supplies a YAML module URL;
+after the reader submits, missed tasks get a copyable AI prompt under the
+simulator.
+
+Add `_$_import: simmy` to the chapter's front matter:
+
+```markdown
+::: {.simmy #ch02-practice src="https://simmy-modules.cotc.workers.dev/ch02-managing-workbooks/config.yaml"}
+*The interactive Excel simulator appears here.*
+:::
+```
+
+- `src` is required: the published module URL on the simmy modules host
+  (e.g. `https://simmy-modules.cotc.workers.dev/<name>/config.yaml`).
+- The host always loads the Windows Excel UI (MO exams are Windows-only).
+- Optional attributes: `mode` (`movie`, `kiosk`), `ribbon` (`open`,
+  `collapsed`), `fit-screen="true"`, `cdn` (override the simmy.js URL).
+- The italic "appears here" line is the fallback if the script does not load.
+  The simulator replaces it.
+- Module format and `simmy validate` live in the simmy repo
+  (`~/myeducator/simmy`, skill `skill/simmy`). Don't edit
+  `system-files/dev/simmy.js`; change `tools/modules/simmy` and run
+  `npm run build simmy` in `tools/modules`.
+
 ## Tutor lessons
 
 A `.tutor` div turns a tool on the page into a narrated lesson. A cursor moves around
@@ -440,8 +467,17 @@ Put the div right after the block it teaches. The lesson is a YAML list of steps
 :::
 ````
 
-- Every step needs a `say`: the line that is spoken and shown as a caption. A step
-  has at most one action besides it, and that action is optional.
+- A step has a `say` (the line that is spoken and shown as a caption), an action, or
+  both, and at most one action.
+  - **`say` and an action:** the action is squeezed or stretched to fit the voice, so
+    both end together.
+  - **An action and no `say`:** the step is **silent**. No audio plays, the action runs
+    at its normal speed, with no squeezing or stretching, and the step ends when the
+    action does.
+  - **`say` and no action:** just narration.
+- When an action is too long to squeeze into its line without rushing, split the task
+  in two: a narrated step does the part that fits the voice, then a silent step
+  finishes the rest at normal speed.
 - `wait: 1500` pauses for that many milliseconds. Every other action belongs to the
   tool, so what is available depends on the tool.
 - The lesson belongs to the block just before it. To attach it elsewhere, write

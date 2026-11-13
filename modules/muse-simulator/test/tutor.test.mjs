@@ -416,3 +416,34 @@ describe("shopping with approval", () => {
         el.remove()
     })
 })
+
+describe("replies fit the voice line", () => {
+    it("squeezes or stretches reply pauses to end with the voice", async () => {
+        const el = await phone("ch1-first-five-minutes")
+        const items = [{ from: "agent", text: "Hello there, welcome." }, { from: "agent", text: "A second line." }]
+        el._budget = () => Infinity
+        assert.equal(el._fitScale(items), 1)
+        el._budget = () => 2000
+        const tight = el._fitScale(items)
+        assert.ok(tight < 1 && tight >= 0.25)
+        el._budget = () => 12000
+        const loose = el._fitScale(items)
+        assert.ok(loose > 1 && loose <= 2.5)
+        el._budget = () => 600000
+        assert.equal(el._fitScale(items), 2.5)
+        el._budget = () => 0
+        assert.equal(el._fitScale(items), 0.25)
+    })
+
+    it("hands actions the voice time left", async () => {
+        const el = await phone("ch1-first-five-minutes")
+        const adapter = await createAdapter().attach(el)
+        let seen
+        const c = { ...ctx(true), remainingMs: () => 1234 }
+        const orig = el.settled.bind(el)
+        el.settled = async (b) => { seen = el._budget && el._budget(); return orig(b) }
+        await adapter.actions.tab("feed", c)
+        assert.equal(seen, 1234)
+        assert.equal(el._budget, null)
+    })
+})

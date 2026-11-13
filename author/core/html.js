@@ -396,8 +396,8 @@ function injectBlockIds(html, usedIds) {
  * never narrates it or gives it a block id.
  *
  * The lesson is a YAML list of steps, or `{ target, steps }`. A step is one
- * optional action key (`type`, `run`, `wait`, ...) plus a required `say`
- * (its narration). Each `say` gets a content-hash clip id from
+ * optional action key (`type`, `run`, `wait`, ...) plus an optional `say`
+ * (its narration; a step with no `say` is silent and runs at normal speed). Each `say` gets a content-hash clip id from
  * paragraphHashId, so unchanged lines keep their audio across rebuilds.
  * The lesson's tool is the element just before the div, unless the div has
  * `target="<css selector>"`. A tool may have only one lesson.
@@ -447,12 +447,22 @@ function injectTutorLessons(html, bookSlug, usedIds, chapterName = "chapter") {
         throw new Error(`${stepWhere}: a step must be a mapping like "type: {...}" plus "say: ...".`);
       }
       const { say, ...rest } = step;
-      if (typeof say !== "string" || !say.trim()) {
-        throw new Error(`${stepWhere}: every step needs a "say" line (its narration).`);
-      }
       const actionKeys = Object.keys(rest);
       if (actionKeys.length > 1) {
         throw new Error(`${stepWhere}: a step may have only one action, found ${actionKeys.join(", ")}.`);
+      }
+      // A step with no `say` is silent: no audio, and its action runs at normal speed.
+      if (say === undefined || say === null || (typeof say === "string" && !say.trim())) {
+        if (say !== undefined && say !== null) {
+          throw new Error(`${stepWhere}: "say" is empty. Leave it out for a step with no narration.`);
+        }
+        if (actionKeys.length === 0) {
+          throw new Error(`${stepWhere}: a step needs a "say" line, an action, or both.`);
+        }
+        return { action: actionKeys[0], args: rest[actionKeys[0]] ?? null, silent: true };
+      }
+      if (typeof say !== "string") {
+        throw new Error(`${stepWhere}: "say" must be text.`);
       }
       const text = say.replace(/\s+/g, " ").trim();
       const id = paragraphHashId(`tutor:${text}`, usedIds);

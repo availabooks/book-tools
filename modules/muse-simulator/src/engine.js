@@ -1704,11 +1704,35 @@ class MuseSimulator extends HTMLElement {
     this._render();
   }
 
+  /**
+   * How much to squeeze or stretch a reply's pauses so it ends with the tutor's
+   * voice line: between a quarter and two and a half times normal speed.
+   * @param {Array<object>} items
+   * @returns {number} 1 when there is no voice to fit.
+   */
+  _fitScale(items) {
+    const left = this._budget ? this._budget() : Infinity;
+    if (!isFinite(left)) return 1;
+    let natural = 0;
+    for (const m of items) {
+      if (m.from === "agent") {
+        const t = this._replyTiming(m);
+        natural += 650 + t.typing + t.read;
+      } else natural += 400;
+      const f = m.card && m.card.type === "browser" && m.card.frames;
+      if (f) for (let i = 1; i < f.length; i++) natural += typeof f[i].ms === "number" ? f[i].ms : 1500;
+    }
+    if (!natural) return 1;
+    return Math.min(2.5, Math.max(0.25, (left - 250) / natural));
+  }
+
   async _postAll(list, run) {
     const s = this._s;
     const items = list || [];
+    const fit = this._fitScale(items);
+    const pace = (ms) => this._pace(ms * fit);
     if (items.some(m => m.from === "agent")) {
-      await this._pace(650);
+      await pace(650);
       if (run !== this._run) return;
     }
     for (const m of items) {
@@ -1719,14 +1743,14 @@ class MuseSimulator extends HTMLElement {
         read = timing.read;
         s.typing = true;
         this._render();
-        await this._pace(timing.typing);
+        await pace(timing.typing);
         if (run !== this._run) return;
         s.typing = false;
       }
       const posted = JSON.parse(JSON.stringify(m));
       s.messages.push(posted);
       this._render();
-      await this._pace(read);
+      await pace(read);
       // A browser card with frames plays like a screen recording: Muse works
       // through the pages while the reader watches.
       const frames = posted.card && posted.card.type === "browser" && posted.card.frames;
@@ -1735,7 +1759,7 @@ class MuseSimulator extends HTMLElement {
           if (run !== this._run) return;
           posted.card.frame = i;
           this._render();
-          await this._pace(typeof frames[i].ms === "number" ? frames[i].ms : 1500);
+          await pace(typeof frames[i].ms === "number" ? frames[i].ms : 1500);
         }
       }
     }
