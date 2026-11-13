@@ -314,8 +314,10 @@
     }
 
     function openPanel(at) {
+        const opener = document.activeElement
         closePanel()
         hideMarker()
+        state.returnFocus = opener && opener !== document.body ? opener : null
         state.panelAt = at
         const overlay = el("div", "lp-overlay")
         overlay.addEventListener("click", (event) => {
@@ -357,16 +359,33 @@
         window.visualViewport.addEventListener("scroll", fitToScreen)
     }
 
+    // Escape closes the panel; Tab stays inside it while it is open (it is modal).
     function closeOnEscape(event) {
-        if (event.key === "Escape") closePanel()
+        if (event.key === "Escape") {
+            closePanel()
+            return
+        }
+        if (event.key !== "Tab" || !state.panel) return
+        const focusable = [...state.panel.querySelectorAll("a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])")]
+            .filter((node) => !node.disabled && node.offsetParent !== null)
+        if (focusable.length === 0) return
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (!state.panel.contains(document.activeElement)) { event.preventDefault(); first.focus() }
+        else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
     }
 
     function closePanel() {
         if (!state.panel) return
+        const focusWasInside = state.panel.contains(document.activeElement)
         state.panel.parentElement.remove()
         state.panel = null
         state.panelAt = null
         document.removeEventListener("keydown", closeOnEscape)
+        const back = state.returnFocus
+        state.returnFocus = null
+        if (focusWasInside && back && document.contains(back)) back.focus({ preventScroll: true })
     }
 
     function flash(block) {

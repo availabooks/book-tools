@@ -242,6 +242,9 @@
             console.warn("audio-player: could not play", err)
             setPlaying(false)
             statusEl.textContent = `${index + 1} of ${clips.length} · couldn't play this clip`
+            // The "N of M" line changes every paragraph, so it isn't a live region;
+            // say only the problems aloud (announce() is in system.js).
+            if (typeof announce === "function") announce("Narration couldn't play this paragraph.")
         }
         // Tell the chapter walk only once the voice has actually started.
         if (started && typeof started.then === "function") {
@@ -369,6 +372,7 @@
         if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
             pause()
             statusEl.textContent = `${index + 1} of ${clips.length} · no audio for the next paragraphs yet`
+            if (typeof announce === "function") announce("Narration stopped: there's no audio for the next paragraphs yet.")
             return
         }
         advance()

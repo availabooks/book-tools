@@ -452,6 +452,10 @@ function renderAndyFeedback(pass, pointsEarned, points, failures){
   const toolbar = bodyTag.querySelector("div.assessment-toolbar")
   if(toolbar){ toolbar.insertAdjacentElement("beforebegin", pane) }
   else{ bodyTag.appendChild(pane) }
+  // Screen readers don't notice the new pane by itself (announce() is in system.js).
+  if(typeof announce === "function"){
+    announce(pass ? header : `${header}. ${failures.length} item${failures.length === 1 ? "" : "s"} to fix, listed above the toolbar.`)
+  }
 }
 
 /**
@@ -466,6 +470,7 @@ function renderAndySubmitStatus(message, isError){
   const existing = bodyTag.querySelector("p.andy-submit-status")
   if(existing){ existing.remove() }
   const status = p({class: isError ? "andy-submit-status is-error" : "andy-submit-status"}, message)
+  if(typeof announce === "function"){ announce(message, isError ? "assertive" : "polite") }
   const feedback = bodyTag.querySelector("div.andy-assessment-feedback")
   if(feedback){ feedback.insertAdjacentElement("afterend", status) }
   else{

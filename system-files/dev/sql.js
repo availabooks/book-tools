@@ -83,7 +83,7 @@ function sqlassessmentTypeInit(){
       div.sql-feedback-pane.full-credit { border-color: #a5d6a7; }
       div.sql-feedback-pane.full-credit summary.sql-feedback-header { background: #2e7d32; }
       div.sql-feedback-pane.partial-credit { border-color: #e0c04a; }
-      div.sql-feedback-pane.partial-credit summary.sql-feedback-header { background: #b8860b; }
+      div.sql-feedback-pane.partial-credit summary.sql-feedback-header { background: #8a6100; }
       div.sql-feedback-pane.no-credit { border-color: #ef9a9a; }
       div.sql-feedback-pane.no-credit summary.sql-feedback-header { background: #c62828; }
       div.assessment-score-summary {

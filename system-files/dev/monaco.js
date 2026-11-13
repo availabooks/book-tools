@@ -226,10 +226,11 @@
                 container.appendChild(con)
                 pre.after(container)
 
+                defineReaderTheme()
                 codeEditors["code" + x] = monaco.editor.create(editorDiv, {
                     value: code,
                     language: environments[environment].language.syntax,
-                    theme: 'vs-dark',
+                    theme: 'ab-dark',
                     lineHeight: 22,
                     fontSize: 14,
                     folding: false,
@@ -281,6 +282,19 @@
             tool.appendChild(document.createTextNode(label))
             tool.addEventListener("click", fn)
             return tool
+        }
+
+        // vs-dark with comments lightened from #608b4e (4.2:1) to #6a9955 (5.0:1) on the
+        // #1e1e1e editor background, for WCAG 1.4.3.
+        function defineReaderTheme() {
+            if (defineReaderTheme.done) return
+            monaco.editor.defineTheme('ab-dark', {
+                base: 'vs-dark',
+                inherit: true,
+                rules: [{ token: 'comment', foreground: '6a9955' }],
+                colors: {},
+            })
+            defineReaderTheme.done = true
         }
 
         // Monaco's built-in toggle for "Tab moves focus" (editor.action.toggleTabFocusMode).
