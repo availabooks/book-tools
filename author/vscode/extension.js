@@ -921,6 +921,9 @@ class AuthorToolsController {
       case "editAgentInstructions":
         this.handleEditAgentInstructions();
         break;
+      case "editBookNotes":
+        this.handleEditBookNotes();
+        break;
       case "openChapterFile":
         this.handleOpenChapterFile(message.fileName);
         break;
@@ -1881,6 +1884,32 @@ class AuthorToolsController {
       return;
     }
     await openAgentInstructions(ctx.bookDir, ctx.config);
+  }
+
+  /**
+   * Resolves the active book, then opens its notes.txt (the author's private
+   * notes, such as the narration voice used) in a normal text editor,
+   * creating it empty first if needed. Builds never read notes.txt.
+   */
+  async handleEditBookNotes() {
+    const ctx = this.requireBookAndConfig();
+    if (!ctx) {
+      return;
+    }
+    const name = await ensureOwnDraftReady(ctx.bookDir, (text) => this.log(text));
+    if (name === null) {
+      return;
+    }
+    const filePath = path.join(ctx.bookDir, "notes.txt");
+    try {
+      if (!fs.existsSync(filePath)) {
+        fs.writeFileSync(filePath, "");
+      }
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
+      await vscode.window.showTextDocument(doc, { preview: false });
+    } catch (error) {
+      vscode.window.showErrorMessage(`Could not open ${filePath}: ${error.message || error}`);
+    }
   }
 
   /**

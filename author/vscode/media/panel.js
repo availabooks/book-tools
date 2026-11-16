@@ -530,8 +530,8 @@ function AiPromptsBody() {
 }
 
 /**
- * Row in the Edit task's "Book" sub-section (its only row — AGENTS.md lives
- * under "Plan and Generate") that opens the book info editor
+ * Row in the Edit task's "Book" sub-section (AGENTS.md lives under "Plan and
+ * Generate") that opens the book info editor
  * (title, authors, versions, ...) — a structured editor for config.json, in
  * the main editor area rather than expanding in place. Styled just like a
  * chapter/assignment file row so it reads as part of the same kind of list.
@@ -544,6 +544,22 @@ function BookInfoRow() {
       onclick: () => vscode.postMessage({ type: "editBookInfo" }),
     },
     "Book Info",
+  );
+}
+
+/**
+ * Row under Book Info that opens the book's notes.txt: the author's private
+ * notes about the book (e.g. which narration voice was used). The build never
+ * reads it, so nothing in it reaches the published book.
+ */
+function BookNotesRow() {
+  return button(
+    {
+      type: "button",
+      class: "file-row",
+      onclick: () => vscode.postMessage({ type: "editBookNotes" }),
+    },
+    "Notes",
   );
 }
 
@@ -680,7 +696,7 @@ function EditSubSection(id, label, onAdd, body) {
 }
 
 /**
- * The Edit task's body: four sub-sections — "Book" (the Book Info row),
+ * The Edit task's body: four sub-sections — "Book" (the Book Info and Notes rows),
  * "Chapters" (every chapter markdown file, plus a "+" to add one),
  * "Assignments" (every assessment file by title, plus a "+" to add one), and
  * "Images" (every images/ file, plus a "+" to add one from disk).
@@ -693,7 +709,7 @@ function EditChaptersBody() {
         "book",
         "Book",
         undefined,
-        div({ class: "checklist" }, BookInfoRow()),
+        div({ class: "checklist" }, BookInfoRow(), BookNotesRow()),
       ),
       EditSubSection(
         "chapters",
