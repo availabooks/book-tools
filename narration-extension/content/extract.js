@@ -80,7 +80,8 @@ function collectParagraphs(node, out) {
   if (node.nodeType !== Node.ELEMENT_NODE) {
     return; // comments, etc.
   }
-  if (PARAGRAPH_TAGS.has(node.tagName)) {
+  // A long paragraph narrated in parts: each part is one run of text.
+  if (PARAGRAPH_TAGS.has(node.tagName) || node.classList.contains("audio-chunk")) {
     const text = node.textContent.replace(/\s+/g, " ").trim();
     if (text) out.push(text);
     return;

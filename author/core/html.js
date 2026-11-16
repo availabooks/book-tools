@@ -288,8 +288,13 @@ function paragraphHashId(text, usedIds) {
  *   build — the caller must create ONE Set per book (not per chapter) and
  *   pass the same instance to every chapter's call, since ids now share a
  *   single flat namespace across the whole book rather than one per chapter.
+ * @param {{ chunkWords?: number }} [options] - chunkWords is config.json's
+ *   audioChunkWords: a <p> or <li> longer than that is narrated as several
+ *   clips, each a run of whole sentences wrapped in
+ *   `<span class="audio-chunk" data-audio-id>` (see wrapAudioChunks). A
+ *   shorter block keeps one clip and the same id as before. 0 never splits.
  */
-function injectChapterAudio(html, bookSlug, usedIds) {
+function injectChapterAudio(html, bookSlug, usedIds, { chunkWords = DEFAULT_AUDIO_CHUNK_WORDS } = {}) {
   const $ = loadFragment(html);
   const audioClips = [];
 
@@ -312,9 +317,12 @@ function injectChapterAudio(html, bookSlug, usedIds) {
     if (!text) {
       continue;
     }
-    const id = paragraphHashId(text, usedIds);
-    $(el).attr("data-audio-id", id);
-    audioClips.push({ id, src: `/audio/${bookSlug}/${id}.mp3` });
+    const chunks = wrapAudioChunks($, el, chunkWords);
+    for (const target of chunks.length ? chunks : [el]) {
+      const id = paragraphHashId(chunks.length ? blockText($, target) : text, usedIds);
+      $(target).attr("data-audio-id", id);
+      audioClips.push({ id, src: `/audio/${bookSlug}/${id}.mp3` });
+    }
   }
 
   return { html: $.html(), audioClips };
@@ -357,6 +365,210 @@ function chapterBlocks($) {
  */
 function blockText($, el) {
   return $(el).text().replace(/\s+/g, " ").trim();
+}
+
+// Default for config.json's audioChunkWords: a block longer than this many
+// words is narrated as several clips, cut at sentence ends.
+const DEFAULT_AUDIO_CHUNK_WORDS = 120;
+
+// A final chunk shorter than this joins the one before it, so a long
+// paragraph doesn't end on a clip of a few words.
+const MIN_TAIL_CHUNK_WORDS = 30;
+
+// A sentence "ending" with one of these is really an abbreviation, so the
+// sentence goes on. Case-insensitive; each is matched as a whole word.
+const NON_FINAL_ABBREVIATIONS = [
+  "mr", "mrs", "ms", "messrs", "dr", "st", "mt", "ft", "gen", "col", "capt", "lt", "maj", "sgt", "gov", "rev", "hon",
+  "jr", "sr", "prof", "pres", "sen", "rep", "no", "vol", "ch", "pp", "cf", "vs", "viz", "e\\.g", "i\\.e", "a\\.m", "p\\.m",
+];
+const ABBREVIATION_END = new RegExp(`(?:^|[\\s("“'‘])(?:${NON_FINAL_ABBREVIATIONS.join("|")})\\.["”'’)]*\\s*$`, "i");
+// "J. Smith", "U.S. Grant": a single capital letter and a period.
+const INITIAL_END = /(?:^|[\s(."“'‘])[A-Z]\.\s*$/;
+
+/** Words in a string (runs of non-space). */
+function wordCount(text) {
+  const words = text.trim().match(/\S+/g);
+  return words ? words.length : 0;
+}
+
+/**
+ * Splits text into sentences, each with its offsets into `text`. The
+ * pieces cover `text` exactly, in order: a sentence's trailing space is
+ * part of it. Uses Intl.Segmenter, then joins back breaks it made after an
+ * abbreviation ("Mr.", "e.g."), an initial ("J."), or before a lowercase
+ * word.
+ * @param {string} text
+ * @returns {{ start: number, end: number, text: string }[]}
+ */
+function splitSentences(text) {
+  const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
+  const sentences = [];
+  for (const { segment, index } of segmenter.segment(text)) {
+    const piece = { start: index, end: index + segment.length, text: segment };
+    const previous = sentences[sentences.length - 1];
+    const joinsPrevious = previous && (
+      ABBREVIATION_END.test(previous.text) ||
+      INITIAL_END.test(previous.text) ||
+      /^\s*[a-z]/.test(segment) ||
+      !segment.trim()
+    );
+    if (joinsPrevious) {
+      previous.end = piece.end;
+      previous.text += segment;
+    } else {
+      sentences.push(piece);
+    }
+  }
+  return sentences;
+}
+
+/**
+ * Groups sentences into narration chunks of at most `maxWords` words. A
+ * sentence longer than that is a chunk of its own, and a last chunk under
+ * `minTail` words joins the one before it.
+ * @param {{ start: number, end: number, text: string }[]} sentences - From splitSentences.
+ * @param {{ maxWords?: number, minTail?: number }} [options]
+ * @returns {{ start: number, end: number, words: number }[]}
+ */
+function chunkSentences(sentences, { maxWords = DEFAULT_AUDIO_CHUNK_WORDS, minTail = MIN_TAIL_CHUNK_WORDS } = {}) {
+  const chunks = [];
+  let current = null;
+  for (const sentence of sentences) {
+    const words = wordCount(sentence.text);
+    if (current && current.words + words <= maxWords) {
+      current.end = sentence.end;
+      current.words += words;
+      continue;
+    }
+    current = { start: sentence.start, end: sentence.end, words };
+    chunks.push(current);
+  }
+  if (chunks.length > 1 && chunks[chunks.length - 1].words < minTail) {
+    const tail = chunks.pop();
+    const last = chunks[chunks.length - 1];
+    last.end = tail.end;
+    last.words += tail.words;
+  }
+  return chunks;
+}
+
+// Tags that make a block more than one run of text; such a block (a callout,
+// a list item holding a sub-list) is always narrated whole.
+const BLOCK_LEVEL_TAGS = "p, div, ul, ol, li, blockquote, table, pre, figure, section, h1, h2, h3, h4, h5, h6";
+
+/**
+ * Wraps a long block's text in `<span class="audio-chunk">` runs, one per
+ * narration chunk, and returns those spans (empty when the block stays one
+ * clip). Only plain <p> and <li> blocks of inline content are split.
+ * Chunk boundaries fall only at sentence ends between the block's own
+ * children, never inside an inline element (an <em>, a link, a footnote
+ * marker), so the markup inside the block is never cut.
+ * @param {import("cheerio").CheerioAPI} $
+ * @param {import("domhandler").Element} el - One of chapterBlocks($).
+ * @param {number} maxWords - config.json's audioChunkWords; 0 never splits.
+ * @returns {import("domhandler").Element[]}
+ */
+function wrapAudioChunks($, el, maxWords) {
+  const tagName = el.tagName ? el.tagName.toLowerCase() : "";
+  if (!maxWords || (tagName !== "p" && tagName !== "li") || $(el).find(BLOCK_LEVEL_TAGS).length) {
+    return [];
+  }
+  const raw = $(el).text();
+  if (wordCount(raw) <= maxWords) {
+    return [];
+  }
+  // A sentence that ends inside an inline element (`<em>two dogs. They</em>`)
+  // runs on into the next, since a chunk can only end between children.
+  const inside = [];
+  let offset = 0;
+  for (const child of el.children) {
+    const length = child.type === "text" ? child.data.length : $(child).text().length;
+    if (child.type !== "text") inside.push([offset, offset + length]);
+    offset += length;
+  }
+  const sentences = [];
+  for (const sentence of splitSentences(raw)) {
+    const previous = sentences[sentences.length - 1];
+    if (previous && inside.some(([start, end]) => previous.end > start && previous.end < end)) {
+      previous.end = sentence.end;
+      previous.text += sentence.text;
+    } else {
+      sentences.push({ ...sentence });
+    }
+  }
+  const chunks = chunkSentences(sentences, { maxWords });
+  if (chunks.length < 2) {
+    return [];
+  }
+  const cuts = chunks.slice(0, -1).map((chunk) => chunk.end);
+
+  // Sort the block's children into groups, splitting text nodes at the cuts.
+  // Nothing in the block changes until every group is known.
+  const groups = [[]];
+  let position = 0;
+  let cutIndex = 0;
+  for (const child of el.children) {
+    if (child.type === "text") {
+      let rest = child.data;
+      let restStart = position;
+      while (cutIndex < cuts.length && cuts[cutIndex] < restStart + rest.length) {
+        const at = cuts[cutIndex] - restStart;
+        cutIndex += 1;
+        if (at > 0) {
+          groups[groups.length - 1].push(new child.constructor(rest.slice(0, at)));
+          rest = rest.slice(at);
+          restStart += at;
+        }
+        if (groups[groups.length - 1].length) groups.push([]);
+      }
+      if (rest) groups[groups.length - 1].push(new child.constructor(rest));
+      position = restStart + rest.length;
+      continue;
+    }
+    groups[groups.length - 1].push(child);
+    position += $(child).text().length;
+    let crossed = false;
+    while (cutIndex < cuts.length && cuts[cutIndex] <= position) {
+      cutIndex += 1;
+      crossed = true;
+    }
+    if (crossed) groups.push([]);
+  }
+
+  const hasText = (group) => group.some((node) => $(node).text().trim());
+  if (groups.filter(hasText).length < 2) {
+    return [];
+  }
+  // A group with no text (stray whitespace) stays as it is, between spans.
+  const spans = [];
+  const children = [];
+  for (const group of groups) {
+    if (!hasText(group)) {
+      children.push(...group);
+      continue;
+    }
+    const span = $('<span class="audio-chunk"></span>').get(0);
+    setChildren(span, group);
+    spans.push(span);
+    children.push(span);
+  }
+  setChildren(el, children);
+  return spans;
+}
+
+/**
+ * Replaces a node's children, linking parent, prev and next the way
+ * domhandler expects. (Cheerio's before/after do nothing on a text node.)
+ * @param {import("domhandler").Element} parent
+ * @param {import("domhandler").ChildNode[]} nodes
+ */
+function setChildren(parent, nodes) {
+  parent.children = nodes;
+  nodes.forEach((node, index) => {
+    node.parent = parent;
+    node.prev = nodes[index - 1] || null;
+    node.next = nodes[index + 1] || null;
+  });
 }
 
 /**
@@ -941,6 +1153,8 @@ module.exports = {
   makeAiConversation,
   runPreProcess,
   injectChapterAudio,
+  splitSentences,
+  chunkSentences,
   injectBlockIds,
   injectTutorLessons,
   injectTutorActs,

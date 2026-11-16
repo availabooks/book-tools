@@ -70,7 +70,8 @@ function collectParagraphs($, node, out) {
   if (node.type !== "tag") {
     return;
   }
-  if (PARAGRAPH_TAGS.has(node.name)) {
+  // A long paragraph narrated in parts: each part is one run of text.
+  if (PARAGRAPH_TAGS.has(node.name) || $(node).hasClass("audio-chunk")) {
     const text = $(node).text().replace(/\s+/g, " ").trim();
     if (text) out.push(text);
     return;

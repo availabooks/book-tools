@@ -43,13 +43,14 @@ afterEach(() => dom && dom.window.close())
  * @param {(url: string) => boolean} [options.exists] - Which clip URLs can be loaded. Defaults to all.
  * @param {string} [options.url] - The page's URL.
  * @param {boolean} [options.volume] - Whether page-volume.js is loaded first.
+ * @param {(ids: string[]) => string} [options.body] - The chapter's markup; one <p> per clip by default.
  */
-async function load({ count = 3, exists = () => true, url = "https://app.availabooks.com/blaw/6.html", volume = false } = {}) {
+async function load({ count = 3, exists = () => true, url = "https://app.availabooks.com/blaw/6.html", volume = false, body } = {}) {
   const ids = Array.from({ length: count }, (_, i) => String.fromCharCode(97 + i))
   const manifest = JSON.stringify(ids.map((id) => ({ id, src: `/audio/blaw/${id}.mp3` })))
   dom = new JSDOM(
     `<!doctype html><body><script id="audio-manifest" type="application/json">${manifest}</script>` +
-      ids.map((id) => `<p data-audio-id="${id}">Paragraph ${id}</p>`).join("") + "</body>",
+      (body ? body(ids) : ids.map((id) => `<p data-audio-id="${id}">Paragraph ${id}</p>`).join("")) + "</body>",
     { url, runScripts: "outside-only", pretendToBeVisual: true },
   )
   const { window } = dom
@@ -182,6 +183,49 @@ describe("playing", { skip: SKIP }, () => {
     await until(() => page.status.textContent === "2 of 3", "the next paragraph")
     assert.ok(page.mainSrc().endsWith("/b.mp3"))
     await until(() => page.main.playCalls >= 2, "the next clip to play")
+  })
+})
+
+describe("a long paragraph narrated in parts", { skip: SKIP }, () => {
+  // Clip a is a whole paragraph; b and c are the two parts of the next one.
+  const body = ([a, b, c]) =>
+    `<p data-audio-id="${a}">Short.</p>` +
+    `<p id="long"><span class="audio-chunk" data-audio-id="${b}">First part. </span>` +
+    `<span class="audio-chunk" data-audio-id="${c}">Second part.</span></p>`
+
+  it("highlights the part being read, and marks its paragraph", async () => {
+    const page = await load({ body })
+    page.click(page.next)
+    const [first, second] = page.document.querySelectorAll(".audio-chunk")
+    const paragraph = page.document.getElementById("long")
+    assert.ok(first.classList.contains("now-reading"))
+    assert.ok(paragraph.classList.contains("now-reading-parent"))
+    page.click(page.next)
+    assert.ok(!first.classList.contains("now-reading"))
+    assert.ok(second.classList.contains("now-reading"))
+    assert.ok(paragraph.classList.contains("now-reading-parent"), "still in the same paragraph")
+    page.click(page.prev)
+    page.click(page.prev)
+    assert.ok(!paragraph.classList.contains("now-reading-parent"), "left the paragraph")
+  })
+
+  it("fetches the next clip ahead of time, so the next part starts without a pause", async () => {
+    const page = await load({ body })
+    assert.ok(page.audios.some((audio) => audio !== page.main && audio.src.endsWith("/b.mp3")))
+    page.click(page.next)
+    assert.ok(page.audios.some((audio) => audio !== page.main && audio.src.endsWith("/c.mp3")))
+  })
+
+  it("jumps to a part the reader clicks while it plays, but not while paused", async () => {
+    const page = await load({ body })
+    const second = page.document.querySelectorAll(".audio-chunk")[1]
+    page.click(second)
+    assert.equal(page.status.textContent, "1 of 3", "a click while paused is just a click")
+    page.click(page.toggle)
+    await until(() => page.clipEvents() >= 1, "narration to start")
+    page.click(second)
+    assert.equal(page.status.textContent, "3 of 3")
+    assert.ok(page.mainSrc().endsWith("/c.mp3"))
   })
 })
 

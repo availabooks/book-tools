@@ -1468,6 +1468,22 @@ right: .75rem;
 }
 }
 /* Chapter audio narration (see tools/system-files/<version>/audio-player.js) */
+/* A long paragraph is narrated in parts (span.audio-chunk): the paragraph
+   keeps the side bar, and the part being read gets the background. */
+.now-reading-parent {
+box-shadow: inset 3px 0 0 #f59e0b;
+border-radius: var(--radius-sm);
+padding-left: .6rem;
+margin-left: -.6rem;
+}
+.audio-chunk.now-reading {
+box-shadow: none;
+padding-left: 0;
+margin-left: 0;
+border-radius: 2px;
+-webkit-box-decoration-break: clone;
+box-decoration-break: clone;
+}
 .now-reading {
 background: #fef3c7;
 box-shadow: inset 3px 0 0 #f59e0b;

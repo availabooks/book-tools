@@ -292,6 +292,9 @@
     var prev = el.previousElementSibling
     while (prev) {
       if (prev.getAttribute && prev.getAttribute("data-audio-id")) return prev.getAttribute("data-audio-id")
+      // A long paragraph narrated in parts: the act follows its last part.
+      var parts = prev.querySelectorAll ? prev.querySelectorAll(":scope > .audio-chunk[data-audio-id]") : []
+      if (parts.length) return parts[parts.length - 1].getAttribute("data-audio-id")
       prev = prev.previousElementSibling
     }
     return null

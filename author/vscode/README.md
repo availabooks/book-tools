@@ -119,7 +119,13 @@ Audio is off until you turn it on for a book. In **Edit Book Info**, the
 learning objectives, one for body text), and the speaking rate. Click **Save**.
 
 Turning audio on takes effect the next time you stage or publish, because that's
-when each paragraph gets its audio id. So stage or publish once more, then run
+when each paragraph gets its audio id.
+
+A paragraph longer than 120 words is narrated in parts of whole sentences, each
+its own clip, so a listener can skip within it and the highlight follows along.
+To change the limit, set `audioChunkWords` in config.json (`0` keeps every
+paragraph as one clip). Changing it gives the long paragraphs new clip ids, so
+they need recording again. So stage or publish once more, then run
 **Generate Chapter Audio**. If you run it on a book without audio, the error has
 an **Enable Audio** button that turns it on and offers to restage.
 

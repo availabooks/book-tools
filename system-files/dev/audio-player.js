@@ -84,6 +84,29 @@
         return document.querySelector(`[data-audio-id="${CSS.escape(id)}"]`)
     }
 
+    /**
+     * The paragraph a clip's element is one part of, or null for a whole
+     * block. A long paragraph is narrated as several clips, each a
+     * `span.audio-chunk` (tools/author/core/html.js's wrapAudioChunks).
+     * @param {Element} el - A clip's element.
+     */
+    function readingParent(el) {
+        return el.classList.contains("audio-chunk") ? el.parentElement : null
+    }
+
+    // Fetches the clip after i ahead of time, so the next part of a long
+    // paragraph starts without a pause. Clips are served as immutable, so
+    // the browser keeps this copy for when the player asks for it.
+    const preloader = new Audio()
+    preloader.preload = "auto"
+    preloader.muted = true
+
+    /** @param {number} i - The clip now current. */
+    function preloadAfter(i) {
+        const next = clips[i + 1]
+        if (next && preloader.src !== next.src) { preloader.src = next.src }
+    }
+
     const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.75]
 
     let index = 0
@@ -177,7 +200,11 @@
         const previous = clips[index]
         if (previous) {
             const previousEl = narrationEl(previous.id)
-            if (previousEl) { previousEl.classList.remove("now-reading") }
+            if (previousEl) {
+                previousEl.classList.remove("now-reading")
+                const previousParent = readingParent(previousEl)
+                if (previousParent) { previousParent.classList.remove("now-reading-parent") }
+            }
         }
         index = i
         const clip = clips[index]
@@ -191,8 +218,11 @@
         audio.src = clip.src
         audio.playbackRate = SPEEDS[speedIndex]
         const currentEl = narrationEl(clip.id)
+        preloadAfter(index)
         if (currentEl) {
             currentEl.classList.add("now-reading")
+            const parent = readingParent(currentEl)
+            if (parent) { parent.classList.add("now-reading-parent") }
             const rect = currentEl.getBoundingClientRect()
             const inView = rect.top >= 0 && rect.bottom <= window.innerHeight
             if (!inView) {
@@ -459,6 +489,14 @@
     function narrationTarget(event) {
         const target = event.target
         if (!(target instanceof Element)) { return null }
+
+        // While the narration plays, a click on part of a long paragraph
+        // jumps there — but not a click that ends a text selection.
+        const chunk = target.closest(".audio-chunk[data-audio-id]")
+        if (chunk) {
+            const selection = window.getSelection()
+            return playing && !(selection && !selection.isCollapsed) ? chunk : null
+        }
 
         const sectionNumber = target.closest(".header-section-number")
         if (sectionNumber) { return sectionNumber.closest("[data-audio-id]") }

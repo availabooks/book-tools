@@ -418,7 +418,9 @@ async function buildOneVersion(
       entry.audioClips = [];
       continue;
     }
-    const { html: withAudioIds, audioClips } = injectChapterAudio(headed, bookSlug, usedAudioIds);
+    const { html: withAudioIds, audioClips } = injectChapterAudio(headed, bookSlug, usedAudioIds, {
+      chunkWords: config.audioChunkWords,
+    });
     entry.html = withAudioIds + buildAudioManifestScript(audioClips);
     entry.audioClips = audioClips;
   }
