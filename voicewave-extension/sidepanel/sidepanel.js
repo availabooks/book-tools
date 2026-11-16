@@ -17,6 +17,42 @@ const $ = (id) => document.getElementById(id);
 let currentJob = null;
 // Chapters the user has expanded, kept across re-renders (by href).
 const openChapters = new Set();
+// During a run, the chapter opened because it holds the clip being made
+// (null when the user had it open already), and the clip last scrolled to.
+let autoOpenedChapter = null;
+let lastActiveKey = null;
+
+const ACTIVE_STATUSES = new Set(["generating", "uploading"]);
+
+/** The clip a running job is working on, or null. */
+function activeItem(job) {
+  if (!job?.running) return null;
+  for (const [chapterIndex, chapter] of job.chapters.entries()) {
+    const item = chapter.items.find((candidate) => ACTIVE_STATUSES.has(candidate.status));
+    if (item) return { chapterIndex, chapter, item, key: `${chapterIndex}:${item.id}` };
+  }
+  return null;
+}
+
+/**
+ * Opens the chapter holding the clip being made, closing one opened this way
+ * before once the run moves to another chapter (never one the user opened).
+ * Between two clips nothing is active for a moment; that changes nothing, and
+ * the chapter stays open when the run ends. Returns the active clip, if any.
+ */
+function followActiveChapter(job) {
+  const active = activeItem(job);
+  const href = active?.chapter.href || null;
+  if (href && autoOpenedChapter && autoOpenedChapter !== href) {
+    openChapters.delete(autoOpenedChapter);
+    autoOpenedChapter = null;
+  }
+  if (href && !openChapters.has(href)) {
+    openChapters.add(href);
+    autoOpenedChapter = href;
+  }
+  return active;
+}
 
 // ---------------------------------------------------------------------------
 // Failure alert (copied from the Revoicer extension's panel): beep when an
@@ -95,7 +131,9 @@ function renderProgress(job) {
 
 function renderItem(job, chapterIndex, item) {
   const li = document.createElement("li");
+  li.dataset.key = `${chapterIndex}:${item.id}`;
   if (item.hasExistingAudio) li.classList.add("existing-audio");
+  if (job.running && ACTIVE_STATUSES.has(item.status)) li.classList.add("current");
 
   const checkbox = document.createElement("input");
   checkbox.type = "checkbox";
@@ -148,6 +186,7 @@ function renderChapter(job, chapterIndex, chapter) {
   details.className = "chapter";
   details.open = openChapters.has(chapter.href);
   details.addEventListener("toggle", () => {
+    if (autoOpenedChapter === chapter.href) autoOpenedChapter = null; // the user's choice now
     if (details.open) {
       openChapters.add(chapter.href);
       if (!details.querySelector("ul")) details.appendChild(renderItems(job, chapterIndex, chapter));
@@ -220,9 +259,18 @@ function renderJob(job) {
   const itemCount = job.chapters.reduce((sum, chapter) => sum + chapter.items.length, 0);
   $("book-summary").textContent = `${job.bookTitle} (${job.audioSlug}): ${job.chapters.length} chapters, ${itemCount} clips`;
   renderProgress(job);
+  const active = followActiveChapter(job);
   for (const [chapterIndex, chapter] of job.chapters.entries()) {
     chaptersEl.appendChild(renderChapter(job, chapterIndex, chapter));
   }
+  // Scroll only when the run moves to another clip, so the user can look
+  // around the list between updates.
+  const activeKey = active?.key || null;
+  if (activeKey && activeKey !== lastActiveKey) {
+    const li = chaptersEl.querySelector(`li[data-key="${CSS.escape(activeKey)}"]`);
+    if (li) li.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  lastActiveKey = activeKey;
 }
 
 function renderVoices(voices) {

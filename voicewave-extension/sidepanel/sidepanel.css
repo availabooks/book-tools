@@ -211,6 +211,12 @@ ul.items li {
 .status-uploading {
   color: #b8860b;
 }
+
+/* The clip a run is making now (sidepanel.js scrolls it into view). */
+ul.items li.current {
+  background: #fff8e1;
+  box-shadow: inset 3px 0 0 #b8860b;
+}
 .status-done {
   color: #2e7d32;
 }
