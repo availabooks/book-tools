@@ -86,9 +86,12 @@ generate → upload run):
   ones) render slower.
 
 If you need to change any of this, it's all editable on the extension's
-**Options** page. Click **Grant access to this origin** there too (a
-one-time permission prompt — Chrome requires it before the extension can
-run anything on Revoicer's pages).
+**Options** page. The default Revoicer origin (`https://revoicer.app`) and
+audio host (`https://revoicer.s3.amazonaws.com`) are in the manifest's
+`host_permissions`, so they need no grant. If you change either to a
+different origin, click **Grant access to this origin** there (a one-time
+permission prompt — Chrome requires it before the extension can run anything
+on that origin).
 
 ## Use
 
@@ -131,8 +134,12 @@ clips**, review the list, then confirm the delete. See
   content hashes already baked into the page (`#audio-manifest`,
   `tools/author/core/html.js`'s `paragraphHashId`), so the extension just
   reads and reuses them — no guessing at numbering or hostname→slug maps.
-- **Auth is just the browser's existing cookie.** `credentials: "include"`
-  on the upload fetch is sufficient; there's no sign-in flow to build into
+- **Auth is just the browser's existing cookie.** The app's session cookie
+  is Partitioned, so Chrome only sends it when the top-level site is
+  availabooks.com — never on a fetch from the extension's service worker.
+  Uploads and prunes therefore run inside an open availabooks.com tab
+  (`background/appFetch.js`, `credentials: "include"`), so keep a chapter
+  tab open during a run. There's no sign-in flow to build into
   the extension (contrast `tools/author/core/authClient.js`'s VS Code
   magic-link flow, which exists only because a VS Code extension has no
   browser cookie jar to inherit from).

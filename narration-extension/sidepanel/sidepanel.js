@@ -34,7 +34,51 @@ function updateSelectAllNoneButton() {
   }
 }
 
+// The service worker can't play sound, so the panel does: it compares each
+// render with the last one and beeps when a paragraph newly turns "failed".
+// null until the first render, so opening the panel on a job that already
+// has failures stays quiet.
+let lastStatuses = null;
+let audioContext = null;
+
+// Two short descending tones, made with Web Audio so no sound file is needed.
+// Chrome lets this page play sound once the user has clicked in it (e.g. Start).
+function playFailureAlert() {
+  try {
+    audioContext ??= new AudioContext();
+    audioContext.resume();
+    const start = audioContext.currentTime;
+    [880, 587].forEach((frequency, index) => {
+      const at = start + index * 0.22;
+      const oscillator = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      oscillator.type = "square";
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(0.2, at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.2);
+      oscillator.connect(gain).connect(audioContext.destination);
+      oscillator.start(at);
+      oscillator.stop(at + 0.2);
+    });
+  } catch (err) {
+    console.warn("Could not play the failure alert:", err);
+  }
+}
+
+function alertOnNewFailures(job) {
+  const statuses = new Map((job?.items || []).map((item) => [item.id, item.status]));
+  if (lastStatuses) {
+    const newlyFailed = [...statuses].some(([id, status]) => status === "failed" && lastStatuses.get(id) !== "failed");
+    if (newlyFailed) {
+      playFailureAlert();
+    }
+  }
+  lastStatuses = statuses;
+}
+
 function renderJob(job) {
+  alertOnNewFailures(job);
   const chapterSummary = document.getElementById("chapter-summary");
   const revoicerSummary = document.getElementById("revoicer-summary");
   const progressSummary = document.getElementById("progress-summary");
@@ -105,6 +149,15 @@ function renderJob(job) {
       link.title = "Open audio clip in a new tab";
       link.textContent = "▶";
       li.appendChild(link);
+    }
+
+    // Shown as its own line, not only in the tooltip, so a failed row says
+    // why without hovering.
+    if (item.status === "failed" && item.error) {
+      const errorEl = document.createElement("div");
+      errorEl.className = "item-error";
+      errorEl.textContent = item.error;
+      li.appendChild(errorEl);
     }
 
     itemsEl.appendChild(li);

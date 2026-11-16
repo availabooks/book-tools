@@ -4,6 +4,7 @@
 // Job shape:
 // {
 //   slug: string, chapterTitle: string, url: string,
+//   chapterTabId: number | null,   // tab extracted from; uploads go through it (appFetch.js)
 //   revoicerTabId: number | null,
 //   running: boolean,
 //   error: string | null,          // set when the whole job can't proceed

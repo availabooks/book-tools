@@ -15,7 +15,9 @@
   "permissions": ["storage", "scripting", "tabs", "sidePanel"],
   "host_permissions": [
     "https://availabooks.com/*",
-    "https://app.availabooks.com/*"
+    "https://app.availabooks.com/*",
+    "https://revoicer.app/*",
+    "https://revoicer.s3.amazonaws.com/*"
   ],
   "optional_host_permissions": ["*://*/*"],
   "content_scripts": [

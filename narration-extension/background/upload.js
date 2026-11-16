@@ -1,56 +1,51 @@
 // See CHROME_EXTENSION_AUDIO_INTEGRATION.md — reuses the browser's own
-// Availabooks session cookie (credentials: "include"), no token handling
-// needed here.
+// Availabooks session cookie. The PUT goes through an open availabooks.com
+// tab (appFetch.js), because the cookie is Partitioned and is never sent on
+// a fetch from this service worker.
+
+import { appFetch } from "./appFetch.js";
 
 const APP_ORIGIN = "https://app.availabooks.com";
 
-function base64ToBytes(base64) {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
-
 /**
  * PUTs one paragraph's clip. Returns { ok: true } or { ok: false, error }
- * with a message suitable to show directly in the popup.
+ * with a message suitable to show directly in the side panel.
  * @param {string} slug - Book slug.
  * @param {string} id - Paragraph hash id, verbatim from the manifest.
  * @param {string} audioBase64
+ * @param {number | null} [chapterTabId] - The tab the chapter was extracted from, used first.
  */
-export async function uploadClip(slug, id, audioBase64) {
-  const response = await fetch(`${APP_ORIGIN}/audio/${slug}/${id}.mp3`, {
-    method: "PUT",
-    credentials: "include",
-    headers: { "Content-Type": "audio/mpeg" },
-    body: base64ToBytes(audioBase64),
-  });
-
-  if (response.ok) {
-    return { ok: true };
+export async function uploadClip(slug, id, audioBase64, chapterTabId) {
+  let response;
+  try {
+    response = await appFetch({
+      url: `${APP_ORIGIN}/audio/${slug}/${id}.mp3`,
+      method: "PUT",
+      contentType: "audio/mpeg",
+      bodyText: audioBase64,
+      bodyIsBase64: true,
+      preferredTabId: chapterTabId,
+    });
+  } catch (err) {
+    return { ok: false, error: err.message };
   }
 
-  if (response.status === 401) {
+  const { status, payload } = response;
+  if (status >= 200 && status < 300) {
+    return { ok: true };
+  }
+  if (status === 401) {
     return {
       ok: false,
       error: "Not signed in at app.availabooks.com — sign in there in a normal tab, then retry.",
     };
   }
-  if (response.status === 403) {
+  if (status === 403) {
     return { ok: false, error: "This account doesn't have publish access to this book." };
-  }
-
-  let payload = {};
-  try {
-    payload = await response.json();
-  } catch {
-    // non-JSON error body — fall through to the generic message below
   }
   return {
     ok: false,
-    error: payload.error ? `Upload failed: ${payload.error}` : `Upload failed: HTTP ${response.status}`,
+    error: payload.error ? `Upload failed: ${payload.error}` : `Upload failed: HTTP ${status}`,
   };
 }
 

@@ -2,7 +2,10 @@
 // every audio id a book's published chapters currently reference, then asks
 // the server to delete any R2 clip under that book's audio/<slug>/ prefix
 // that isn't in that list. pruneAudio reuses the browser's own Availabooks
-// session cookie (credentials: "include"), same as upload.js.
+// session cookie through an open availabooks.com tab, same as upload.js
+// (see appFetch.js for why).
+
+import { appFetch } from "./appFetch.js";
 
 const SITE_ORIGIN = "https://availabooks.com";
 const APP_ORIGIN = "https://app.availabooks.com";
@@ -78,34 +81,33 @@ export async function getAudioIds(slug) {
  * @param {boolean} confirm - false (default): report what would be deleted, without deleting. true: actually delete.
  */
 export async function pruneAudio(slug, keepIds, confirm) {
-  const response = await fetch(`${APP_ORIGIN}/audio/${slug}/prune`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ keepIds, confirm: Boolean(confirm) }),
-  });
+  let response;
+  try {
+    response = await appFetch({
+      url: `${APP_ORIGIN}/audio/${slug}/prune`,
+      method: "POST",
+      contentType: "application/json",
+      bodyText: JSON.stringify({ keepIds, confirm: Boolean(confirm) }),
+    });
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+  const { status, payload } = response;
 
-  if (response.status === 401) {
+  if (status === 401) {
     return {
       ok: false,
       error: "Not signed in at app.availabooks.com — sign in there in a normal tab, then retry.",
     };
   }
-  if (response.status === 403) {
+  if (status === 403) {
     return { ok: false, error: "This account doesn't have publish access to this book." };
   }
 
-  let payload = {};
-  try {
-    payload = await response.json();
-  } catch {
-    // non-JSON error body — fall through to the generic message below
-  }
-
-  if (!response.ok) {
+  if (status < 200 || status >= 300) {
     return {
       ok: false,
-      error: payload.error ? `Prune failed: ${payload.error}` : `Prune failed: HTTP ${response.status}`,
+      error: payload.error ? `Prune failed: ${payload.error}` : `Prune failed: HTTP ${status}`,
     };
   }
 

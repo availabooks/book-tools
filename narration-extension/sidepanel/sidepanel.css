@@ -89,6 +89,7 @@ ul#items {
 
 ul#items li {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 4px 4px;
   border-bottom: 1px solid #f0f0f0;
@@ -101,6 +102,7 @@ ul#items li.existing-audio {
 
 .item-text {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -123,6 +125,15 @@ ul#items li.existing-audio {
 }
 .status-failed {
   color: #b00020;
+}
+
+.item-error {
+  flex-basis: 100%;
+  padding-left: 22px;
+  color: #b00020;
+  font-size: 0.9em;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .play-link {

@@ -81,6 +81,7 @@ async function extractCurrentTab() {
     slug: response.slug,
     chapterTitle: response.chapterTitle,
     url: response.url,
+    chapterTabId: tab.id,
     revoicerTabId: existing?.revoicerTabId ?? null,
     running: false,
     error: null,
@@ -234,7 +235,7 @@ async function runLoop() {
     }
 
     await setItemStatus(next.id, "uploading");
-    const result = await uploadClip(job.slug, next.id, audioBase64);
+    const result = await uploadClip(job.slug, next.id, audioBase64, job.chapterTabId);
     if (!result.ok) {
       await setItemStatus(next.id, "failed", result.error);
       await sleep(1000);
@@ -255,6 +256,9 @@ async function runLoop() {
 async function setItemStatus(id, status, error = null, extra = {}) {
   const job = await getJob();
   if (!job) return;
+  if (status === "failed") {
+    console.warn(`Narration failed for ${id}: ${error}`);
+  }
   const items = job.items.map((item) => (item.id === id ? { ...item, status, error, ...extra } : item));
   await setJob({ ...job, items });
 }
