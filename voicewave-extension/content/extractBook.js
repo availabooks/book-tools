@@ -156,36 +156,57 @@ async function fetchChapterItems(baseUrl, href) {
 }
 
 /**
- * The folder holding the current page's book.json, without a trailing
- * slash: "/js" for "/js/3.html", and "/js/2e" for a book with several
- * versions ("/js/2e/3.html"), since each version has its own book.json.
- * Null on the site's home page.
+ * Folders that might hold the current page's book.json, nearest first,
+ * without a trailing slash. For "/js/2e/3.html" or "/js/2e/3" (the site
+ * serves chapters without ".html"): "/js/2e/3", "/js/2e", "/js". A book with
+ * several versions has a book.json per version folder, so the nearest one
+ * that exists wins.
  * @param {string} pathname
  */
-function bookSitePath(pathname) {
+function bookSitePathCandidates(pathname) {
   const segments = pathname.split("/").filter(Boolean);
   if (segments.length && /\.[a-z0-9]+$/i.test(segments[segments.length - 1])) {
     segments.pop(); // a page such as "3.html" or "index.html"
   }
-  return segments.length ? `/${segments.join("/")}` : null;
+  const candidates = [];
+  for (let length = segments.length; length > 0; length--) {
+    candidates.push(`/${segments.slice(0, length).join("/")}`);
+  }
+  return candidates;
+}
+
+/**
+ * The nearest book.json above the current page. A missing one can come back
+ * as the site's HTML page with status 200, so only a JSON response counts.
+ * @returns {Promise<{ sitePath: string, book: any } | null>}
+ */
+async function findBook() {
+  for (const sitePath of bookSitePathCandidates(location.pathname)) {
+    const response = await fetch(`${location.origin}${sitePath}/book.json`, { cache: "no-cache" });
+    if (!response.ok || !(response.headers.get("content-type") || "").includes("json")) {
+      continue;
+    }
+    try {
+      return { sitePath, book: await response.json() };
+    } catch {
+      // not JSON after all; try the folder above
+    }
+  }
+  return null;
 }
 
 /**
  * The whole book the current page belongs to.
  */
 async function extractBook() {
-  const sitePath = bookSitePath(location.pathname);
-  if (!sitePath) {
-    return { ok: false, error: "This doesn't look like a page of an Availabooks book." };
+  const found = await findBook();
+  if (!found) {
+    return { ok: false, error: "Couldn't find this book's book.json. Open a chapter of an Availabooks book on availabooks.com." };
   }
+  const { sitePath, book } = found;
   const slug = sitePath.split("/").filter(Boolean)[0];
   const baseUrl = `${location.origin}${sitePath}`;
 
-  const bookResponse = await fetch(`${baseUrl}/book.json`, { cache: "no-cache" });
-  if (!bookResponse.ok) {
-    return { ok: false, error: `Could not load ${slug}/book.json (HTTP ${bookResponse.status}).` };
-  }
-  const book = await bookResponse.json();
   const chapterList = Array.isArray(book.chapters) ? book.chapters : [];
   if (chapterList.length === 0) {
     return { ok: false, error: `${slug}/book.json lists no chapters.` };
