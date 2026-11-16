@@ -1,0 +1,348 @@
+function sendMessage(message) {
+  return chrome.runtime.sendMessage(message);
+}
+
+// Public GET, no auth — the same path background/upload.js PUTs to.
+const APP_ORIGIN = "https://app.availabooks.com";
+
+// `version` busts the cache: clips are served Cache-Control: immutable, so a
+// clip re-made under the same id needs a new URL. The server ignores it.
+function audioUrl(audioSlug, id, version) {
+  const base = `${APP_ORIGIN}/audio/${audioSlug}/${id}.mp3`;
+  return version ? `${base}?v=${version}` : base;
+}
+
+const $ = (id) => document.getElementById(id);
+
+let currentJob = null;
+// Chapters the user has expanded, kept across re-renders (by href).
+const openChapters = new Set();
+
+// ---------------------------------------------------------------------------
+// Failure alert (copied from the Revoicer extension's panel): beep when an
+// item newly turns "failed", since a whole-book run is left unattended.
+// ---------------------------------------------------------------------------
+
+let lastStatuses = null;
+let audioContext = null;
+
+function playFailureAlert() {
+  try {
+    audioContext ??= new AudioContext();
+    audioContext.resume();
+    const start = audioContext.currentTime;
+    [880, 587].forEach((frequency, index) => {
+      const at = start + index * 0.22;
+      const oscillator = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      oscillator.type = "square";
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(0.2, at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.2);
+      oscillator.connect(gain).connect(audioContext.destination);
+      oscillator.start(at);
+      oscillator.stop(at + 0.2);
+    });
+  } catch (err) {
+    console.warn("Could not play the failure alert:", err);
+  }
+}
+
+function alertOnNewFailures(job) {
+  const statuses = new Map();
+  for (const [chapterIndex, chapter] of (job?.chapters || []).entries()) {
+    for (const item of chapter.items) statuses.set(`${chapterIndex}:${item.id}`, item.status);
+  }
+  if (lastStatuses) {
+    const newlyFailed = [...statuses].some(([key, status]) => status === "failed" && lastStatuses.get(key) !== "failed");
+    if (newlyFailed) playFailureAlert();
+  }
+  lastStatuses = statuses;
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------
+
+function formatDuration(ms) {
+  const minutes = Math.round(ms / 60000);
+  if (minutes < 1) return "under a minute";
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+function renderProgress(job) {
+  const selected = job.chapters.flatMap((chapter) => chapter.items).filter((item) => item.selected);
+  const done = selected.filter((item) => item.status === "done").length;
+  const failed = selected.filter((item) => item.status === "failed").length;
+  const remaining = selected.filter((item) => item.status !== "done" && item.status !== "failed").length;
+
+  let text = `${done} of ${selected.length} selected done`;
+  if (failed) text += `, ${failed} failed`;
+  if (job.running) {
+    text += " · running";
+    if (job.stats?.clips > 0 && remaining > 0) {
+      text += ` · about ${formatDuration((job.stats.ms / job.stats.clips) * remaining)} left`;
+    }
+  }
+  $("progress-summary").textContent = text;
+  $("bar-fill").style.width = selected.length ? `${(100 * (done + failed)) / selected.length}%` : "0";
+  $("job-error").textContent = job.error || "";
+  $("start-btn").disabled = job.running;
+  $("pause-btn").disabled = !job.running;
+}
+
+function renderItem(job, chapterIndex, item) {
+  const li = document.createElement("li");
+  if (item.hasExistingAudio) li.classList.add("existing-audio");
+
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.checked = Boolean(item.selected);
+  checkbox.title = item.hasExistingAudio ? "Already has audio. Check to make it again." : "No audio yet";
+  checkbox.addEventListener("change", () => {
+    sendMessage({ type: "SET_ITEM_SELECTED", chapterIndex, id: item.id, selected: checkbox.checked });
+  });
+  li.appendChild(checkbox);
+
+  const role = document.createElement("span");
+  role.className = "role";
+  role.textContent = item.role === "heading" ? "H" : "B";
+  role.title = item.role === "heading" ? "Heading voice" : "Body voice";
+  li.appendChild(role);
+
+  const textEl = document.createElement("span");
+  textEl.className = "item-text";
+  textEl.title = item.text;
+  textEl.textContent = item.text.slice(0, 80) || "(no text)";
+  li.appendChild(textEl);
+
+  const statusEl = document.createElement("span");
+  statusEl.className = `status status-${item.status}`;
+  statusEl.textContent = item.status;
+  li.appendChild(statusEl);
+
+  if (item.hasExistingAudio || item.status === "done") {
+    const link = document.createElement("a");
+    link.className = "play-link";
+    link.href = audioUrl(job.audioSlug, item.id, item.audioVersion);
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.title = "Open the clip in a new tab";
+    link.textContent = "▶";
+    li.appendChild(link);
+  }
+
+  if (item.status === "failed" && item.error) {
+    const errorEl = document.createElement("div");
+    errorEl.className = "item-error";
+    errorEl.textContent = item.error;
+    li.appendChild(errorEl);
+  }
+  return li;
+}
+
+function renderChapter(job, chapterIndex, chapter) {
+  const details = document.createElement("details");
+  details.className = "chapter";
+  details.open = openChapters.has(chapter.href);
+  details.addEventListener("toggle", () => {
+    if (details.open) {
+      openChapters.add(chapter.href);
+      if (!details.querySelector("ul")) details.appendChild(renderItems(job, chapterIndex, chapter));
+    } else {
+      openChapters.delete(chapter.href);
+    }
+  });
+
+  const summary = document.createElement("summary");
+  const selectedCount = chapter.items.filter((item) => item.selected).length;
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.checked = selectedCount > 0 && selectedCount === chapter.items.length;
+  checkbox.indeterminate = selectedCount > 0 && selectedCount < chapter.items.length;
+  checkbox.disabled = chapter.items.length === 0;
+  checkbox.addEventListener("change", () => {
+    sendMessage({ type: "SET_CHAPTER_SELECTED", chapterIndex, selected: checkbox.checked });
+  });
+  summary.appendChild(checkbox);
+
+  const title = document.createElement("span");
+  title.className = "chapter-title";
+  title.textContent = `${chapter.label}: ${chapter.title}`;
+  title.title = title.textContent;
+  summary.appendChild(title);
+
+  const counts = document.createElement("span");
+  counts.className = "chapter-counts";
+  if (chapter.items.length === 0) {
+    counts.textContent = "no audio";
+  } else {
+    const existing = chapter.items.filter((item) => item.hasExistingAudio || item.status === "done").length;
+    const failed = chapter.items.filter((item) => item.selected && item.status === "failed").length;
+    counts.textContent = `${existing}/${chapter.items.length} have audio · ${selectedCount} selected`;
+    if (failed) {
+      const failedEl = document.createElement("span");
+      failedEl.className = "failed";
+      failedEl.textContent = ` · ${failed} failed`;
+      counts.appendChild(failedEl);
+    }
+  }
+  summary.appendChild(counts);
+  details.appendChild(summary);
+
+  if (details.open) details.appendChild(renderItems(job, chapterIndex, chapter));
+  return details;
+}
+
+function renderItems(job, chapterIndex, chapter) {
+  const ul = document.createElement("ul");
+  ul.className = "items";
+  for (const item of chapter.items) ul.appendChild(renderItem(job, chapterIndex, item));
+  return ul;
+}
+
+function renderJob(job) {
+  currentJob = job;
+  alertOnNewFailures(job);
+  const chaptersEl = $("chapters");
+  chaptersEl.innerHTML = "";
+
+  if (!job) {
+    $("book-summary").textContent = "No book loaded yet. Open any chapter of the book on availabooks.com.";
+    $("progress-summary").textContent = "";
+    $("job-error").textContent = "";
+    $("bar-fill").style.width = "0";
+    return;
+  }
+
+  const itemCount = job.chapters.reduce((sum, chapter) => sum + chapter.items.length, 0);
+  $("book-summary").textContent = `${job.bookTitle} (${job.audioSlug}): ${job.chapters.length} chapters, ${itemCount} clips`;
+  renderProgress(job);
+  for (const [chapterIndex, chapter] of job.chapters.entries()) {
+    chaptersEl.appendChild(renderChapter(job, chapterIndex, chapter));
+  }
+}
+
+function renderVoices(voices) {
+  $("heading-voice").value = voices?.heading || "";
+  $("body-voice").value = voices?.body || "";
+}
+
+// ---------------------------------------------------------------------------
+// Actions
+// ---------------------------------------------------------------------------
+
+async function act(message) {
+  const response = await sendMessage(message);
+  if (!response?.ok) {
+    alert(response?.error || "Something went wrong.");
+    return null;
+  }
+  if (response.job !== undefined) renderJob(response.job);
+  return response;
+}
+
+$("open-options").addEventListener("click", (event) => {
+  event.preventDefault();
+  chrome.runtime.openOptionsPage();
+});
+
+$("load-btn").addEventListener("click", async () => {
+  $("load-btn").disabled = true;
+  try {
+    const response = await act({ type: "LOAD_BOOK" });
+    if (response) {
+      openChapters.clear();
+      renderJob(response.job);
+      renderVoices(response.voices);
+    }
+  } finally {
+    $("load-btn").disabled = false;
+  }
+});
+
+$("start-btn").addEventListener("click", async () => {
+  await saveVoices();
+  act({ type: "START" });
+});
+$("pause-btn").addEventListener("click", () => act({ type: "PAUSE" }));
+$("retry-btn").addEventListener("click", () => act({ type: "RETRY_FAILED" }));
+
+for (const button of document.querySelectorAll("[data-select]")) {
+  button.addEventListener("click", () => act({ type: "SELECT", which: button.dataset.select }));
+}
+
+async function saveVoices() {
+  if (!currentJob) return;
+  await sendMessage({
+    type: "SET_VOICES",
+    voices: { heading: $("heading-voice").value.trim(), body: $("body-voice").value.trim() },
+  });
+}
+$("heading-voice").addEventListener("change", saveVoices);
+$("body-voice").addEventListener("change", saveVoices);
+
+$("load-voices-btn").addEventListener("click", async () => {
+  $("voices-status").textContent = "Loading…";
+  const response = await sendMessage({ type: "LIST_VOICES" });
+  if (!response?.ok) {
+    $("voices-status").textContent = "";
+    alert(response?.error || "Couldn't load voices.");
+    return;
+  }
+  const list = $("voice-list");
+  list.innerHTML = "";
+  for (const voice of response.voices) {
+    const option = document.createElement("option");
+    option.value = voice.id;
+    option.label = voice.name || voice.id;
+    list.appendChild(option);
+  }
+  $("voices-status").textContent = response.voices.length
+    ? `${response.voices.length} voices. Click a voice box to pick one.`
+    : "No voice-list request is set up on the Options page; type voice ids instead.";
+});
+
+/** A sample for a voice: the book's first item read by that voice, trimmed. */
+function sampleText(role) {
+  const item = currentJob?.chapters.flatMap((chapter) => chapter.items).find((candidate) => candidate.role === role && candidate.text);
+  const text = item?.text || (role === "heading" ? "Chapter one. Learning objectives." : "This is how the body text of this book will sound.");
+  return text.length > 220 ? `${text.slice(0, 220).replace(/\s+\S*$/, "")}.` : text;
+}
+
+async function preview(role, button) {
+  const voice = $(`${role}-voice`).value.trim();
+  button.disabled = true;
+  button.textContent = "…";
+  try {
+    const response = await sendMessage({ type: "PREVIEW_VOICE", voice, text: sampleText(role) });
+    if (!response?.ok) {
+      alert(response?.error || "Preview failed.");
+      return;
+    }
+    new Audio(`data:audio/mpeg;base64,${response.audioBase64}`).play();
+  } finally {
+    button.disabled = false;
+    button.textContent = "▶";
+  }
+}
+$("preview-heading").addEventListener("click", (event) => preview("heading", event.currentTarget));
+$("preview-body").addEventListener("click", (event) => preview("body", event.currentTarget));
+
+// ---------------------------------------------------------------------------
+// Live updates
+// ---------------------------------------------------------------------------
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "local") return;
+  if (changes.voicewaveJob) renderJob(changes.voicewaveJob.newValue || null);
+  if (changes.voicewaveLoadProgress) $("load-progress").textContent = changes.voicewaveLoadProgress.newValue || "";
+});
+
+(async () => {
+  const response = await sendMessage({ type: "GET_STATE" });
+  renderJob(response?.job || null);
+  renderVoices(response?.voices);
+})();

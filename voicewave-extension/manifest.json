@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "VoiceWave Narration for Availabooks",
+  "version": "0.1.0",
+  "description": "Narrates a whole Availabooks book with VoiceWave, using one voice for headings and callouts and another for body text, and uploads each clip to Availabooks.",
+  "action": {},
+  "side_panel": {
+    "default_path": "sidepanel/sidepanel.html"
+  },
+  "options_page": "options/options.html",
+  "background": {
+    "service_worker": "background/worker.js",
+    "type": "module"
+  },
+  "permissions": ["storage", "unlimitedStorage", "scripting", "tabs", "sidePanel"],
+  "host_permissions": [
+    "https://availabooks.com/*",
+    "https://app.availabooks.com/*",
+    "https://voicewave.ai/*",
+    "https://*.voicewave.ai/*",
+    "https://*.linodeobjects.com/*"
+  ],
+  "optional_host_permissions": ["*://*/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://availabooks.com/*"],
+      "js": ["content/extractBook.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
