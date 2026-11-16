@@ -140,7 +140,7 @@
     }
   },
   "scripts": {
-    "package": "npm install --install-links --no-save && npm_config_install_links=true npx vsce package; status=$?; npm install; exit $status",
+    "package": "node scripts/package.js",
     "build:chapter-editor": "node scripts/buildChapterEditor.js",
     "roundtrip-check": "node scripts/roundTripCheck.js"
   },
