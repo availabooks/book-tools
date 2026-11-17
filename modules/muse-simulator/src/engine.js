@@ -1088,6 +1088,18 @@ main.screen.is-chat { padding-top: 78px; }
 .spacecard .meta { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
 .spacecard .meta .th { width: 34px; height: 34px; border-radius: 9px; background: var(--surface2); display: flex; align-items: center; justify-content: center; font-size: 19px; }
 .spacecard h4 { margin: 0; font-size: 15px; font-weight: 600; } .spacecard p { margin: 1px 0 0; font-size: 13px; color: var(--muted); }
+.spacecard.open { cursor: pointer; }
+.spacecard.open:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.spaceview { position: absolute; inset: 0; z-index: 25; background: var(--bg); display: flex; flex-direction: column; padding: 12px 12px 0; }
+.spaceview .subhead { margin: 0 0 8px; }
+.kindbadge { display: inline-block; font-size: 11px; font-weight: 600; color: var(--muted); background: var(--surface2); border-radius: 999px; padding: 2px 8px; vertical-align: 2px; white-space: nowrap; }
+.spaceview .subhead { flex-wrap: wrap; }
+.spaceview .subhead h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spaceacts { display: flex; gap: 6px; flex: 0 0 100%; padding-left: 44px; }
+.spacestatus { font-size: 12.5px; color: var(--muted); margin: 0 0 8px 2px; }
+.sheet.over { z-index: 40; }
+.btn.danger { background: #c62828; color: #fff; border-color: #c62828; }
+.spaceframe { flex: 1; width: 100%; border: 1px solid var(--line); border-bottom: none; border-radius: 16px 16px 0 0; background: #fff; }
 .emptystate { text-align: center; padding: 44px 22px; }
 .emptystate .es-ic { width: 58px; height: 58px; border-radius: 50%; background: var(--surface2); display: inline-flex; align-items: center; justify-content: center; font-size: 27px; margin-bottom: 12px; }
 .emptystate h4 { font-size: 17px; margin: 0 0 7px; font-weight: 600; }
@@ -1358,6 +1370,20 @@ const MUSE_SIM_DATA_NOTES = {
 
 /* ---------------- The component ---------------- */
 
+/**
+ * Gives an inline Space page `window.muse`: get(key), set(key, value), remove(key), all().
+ * Each returns a promise. What a page saves stays in the phone and survives a redraw.
+ * @param {string} html
+ */
+function withBridge(html) {
+  const script = '<script>(function(){var n=0,p={};window.addEventListener("message",function(e){var m=e.data;if(m&&m.muse==="reply"&&p[m.id]){var f=p[m.id];delete p[m.id];m.error?f[1](new Error(m.error)):f[0](m.value)}});function c(o,k,v){return new Promise(function(a,b){var i=++n;p[i]=[a,b];parent.postMessage({muse:"space",id:i,op:o,key:k,value:v},"*")})}window.muse={get:function(k){return c("get",k)},set:function(k,v){return c("set",k,v)},remove:function(k){return c("remove",k)},all:function(){return c("all")}}})()<\/script>';
+  const head = html.match(/<head[^>]*>/i);
+  if (head) return html.slice(0, head.index + head[0].length) + script + html.slice(head.index + head[0].length);
+  const doctype = html.match(/^\s*<!doctype[^>]*>/i);
+  if (doctype) return doctype[0] + script + html.slice(doctype[0].length);
+  return script + html;
+}
+
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -1578,7 +1604,7 @@ class MuseSimulator extends HTMLElement {
       // Escape closes whatever is on top: a sheet, then the menu or a settings view, then the drawer.
       if (e.key === "Escape" && this._s) {
         const s = this._s;
-        const action = s.sheet ? "close-sheet" : (s.menu || this._isSheetView(s.view)) ? "close-view" : s.drawer ? "close-drawer" : null;
+        const action = s.sheet ? "close-sheet" : (s.menu || s.view === "space" || this._isSheetView(s.view)) ? "close-view" : s.drawer ? "close-drawer" : null;
         if (action) {
           e.preventDefault();
           const stand = document.createElement("button");
@@ -1586,6 +1612,11 @@ class MuseSimulator extends HTMLElement {
           this._onClick({ target: stand });
           return;
         }
+      }
+      if ((e.key === "Enter" || e.key === " ") && e.target && e.target.getAttribute && e.target.getAttribute("data-action") === "open-space") {
+        e.preventDefault();
+        this._onClick({ target: e.target });
+        return;
       }
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.target && e.target.id === "composer-input") {
         e.preventDefault();
@@ -1595,10 +1626,16 @@ class MuseSimulator extends HTMLElement {
   }
 
   connectedCallback() {
+    this._onSpaceMsg = this._onSpaceMsg || (e => this._spaceMessage(e));
+    window.addEventListener("message", this._onSpaceMsg);
     if (!this._booted) {
       this._booted = true;
       this._load(this.getAttribute("setup") || "ch1-first-five-minutes");
     }
+  }
+
+  disconnectedCallback() {
+    if (this._onSpaceMsg) window.removeEventListener("message", this._onSpaceMsg);
   }
 
   attributeChangedCallback(name, oldV, newV) {
@@ -1650,7 +1687,7 @@ class MuseSimulator extends HTMLElement {
       sc, stepIdx: -1, view: "chat", messages: [], checks: new Set(),
       activity: [], resolved: {}, ideaState: {}, guide: null,
       sheet: null, shortened: false, typing: false, done: false, busy: false, nudge: null, goalsOpen: false,
-      drawer: false, menu: false, stubTitle: "", exploreChat: "main", chatStore: null, agentName: null,
+      drawer: false, menu: false, space: null, prefill: "", stubTitle: "", exploreChat: "main", chatStore: null, agentName: null,
       improveModels: true, dataNote: "",
       world: sc ? JSON.parse(JSON.stringify(sc.world || {})) : {}
     };
@@ -1793,6 +1830,7 @@ class MuseSimulator extends HTMLElement {
       case "nav": return expect.id === act.id;
       case "setrow": return expect.id === act.id;
       case "toggle": return expect.id === act.id && expect.want === act.want;
+      case "space": case "share": case "publish": case "delete": return !expect.id || expect.id === act.id;
     }
     return false;
   }
@@ -1832,7 +1870,9 @@ class MuseSimulator extends HTMLElement {
       const a = step.apply;
       if (a.setName && act.kind === "chip") { const nm = a.setName[act.value]; if (nm) s.agentName = nm; }
       if (a.addGoal) { s.world.goals.push(a.addGoal); s.activity.unshift({ when: "Just now", text: "Created goal: " + a.addGoal.title }); }
-      if (a.addLibrary) s.world.library.push(a.addLibrary);
+      if (a.addLibrary) this._addLibrary(a.addLibrary);
+      if (a.updateSpace) this._updateSpace(a.updateSpace);
+      if (a.deleteSpace) this._deleteSpace(String(a.deleteSpace));
       if (a.connect) {
         const c = s.world.connectors.find(x => x.id === a.connect);
         if (c) { c.state = "connected"; s.activity.unshift({ when: "Just now", text: "Connected " + c.name }); }
@@ -1882,7 +1922,8 @@ class MuseSimulator extends HTMLElement {
     if (action === "close-drawer") { s.drawer = false; this._render(); return; }
     if (action === "close-view") {
       s.menu = false; s.sheet = null; s.dataNote = "";
-      if (this._isSheetView(s.view)) s.view = "chat";
+      if (s.view === "space") { s.view = "library"; s.space = null; }
+      else if (this._isSheetView(s.view)) s.view = "chat";
       this._render();
       return;
     }
@@ -1917,6 +1958,7 @@ class MuseSimulator extends HTMLElement {
         this._try({ kind: "setrow", id });
         return;
       }
+      if (id === "space-create") { this._startSpaceChat(); this._try({ kind: "setrow", id }); return; }
       if (id === "connectors") s.view = "connectors";
       else if (id === "general") s.view = "general";
       else if (id === "data") s.view = "data";
@@ -1951,6 +1993,57 @@ class MuseSimulator extends HTMLElement {
       }
       if (id === "improve-models") s.improveModels = !s.improveModels;
       this._render();
+      return;
+    }
+    if (action === "new-space") { this._startSpaceChat(); return; }
+    if (action === "pin-space") {
+      if (s.space) { s.space.pinned = !s.space.pinned; this._render(); }
+      return;
+    }
+    if (action === "share-space") {
+      if (!s.space) return;
+      s.sheet = "share"; this._render();
+      this._try({ kind: "share", id: s.space.id });
+      return;
+    }
+    if (action === "share-connection") {
+      if (s.space) {
+        s.space.sharedWithConnection = true;
+        s.activity.unshift({ when: "Just now", text: "Shared " + s.space.title + " with a connection" });
+        this._render();
+      }
+      return;
+    }
+    if (action === "publish-space") {
+      const li = s.space;
+      if (!li || li.kind === "stores" || li.id !== t.getAttribute("data-id")) return;
+      li.published = { version: li.version || 1, url: "https://muse.example/p/" + li.id };
+      s.activity.unshift({ when: "Just now", text: "Published " + li.title + " (version " + li.published.version + ")" });
+      this._render();
+      this._try({ kind: "publish", id: li.id });
+      return;
+    }
+    if (action === "delete-space-ask") {
+      if (s.space) { s.sheet = "delete"; this._render(); }
+      return;
+    }
+    if (action === "delete-space") {
+      const id = t.getAttribute("data-id");
+      const li = this._spaceById(id);
+      if (!li) return;
+      s.activity.unshift({ when: "Just now", text: "Deleted " + li.title });
+      this._deleteSpace(id);
+      this._render();
+      this._try({ kind: "delete", id });
+      return;
+    }
+    if (action === "open-space") {
+      const id = t.getAttribute("data-id");
+      const li = this._spaceById(id);
+      if (!li) return;
+      s.space = li; s.view = "space"; s.sheet = null; s.menu = false; s.drawer = false;
+      this._render();
+      this._try({ kind: "space", id });
       return;
     }
     if (action === "stub-back") { s.view = "chat"; this._render(); return; }
@@ -2122,6 +2215,209 @@ class MuseSimulator extends HTMLElement {
     return list[s.stepIdx] || step.nudge || "Follow the pulsing highlight in the app.";
   }
 
+  /**
+   * How to show a library item as a space, or null when it is only a listing.
+   * `html` is inline markup. `src` is a hosted http(s) page. Both run sandboxed:
+   * no access to the host page, and a hosted page keeps its own storage only
+   * when it lives on a different origin than this one.
+   * @param {{ html?: string, src?: string }} li
+   */
+  _spaceFrame(li) {
+    if (!li) return null;
+    if (typeof li.html === "string" && li.html) {
+      return { sandbox: "allow-scripts allow-forms", attr: `srcdoc="${esc(li.html)}"` };
+    }
+    if (typeof li.src === "string" && li.src) {
+      let u;
+      try { u = new URL(li.src, document.baseURI); } catch (e) { return null; }
+      if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+      const sandbox = "allow-scripts allow-forms allow-popups" + (u.origin !== window.location.origin ? " allow-same-origin" : "");
+      return { sandbox, attr: `src="${esc(u.href)}"` };
+    }
+    return null;
+  }
+
+  /** Creating a space starts in Chat, with the start of the request typed for the reader to finish. */
+  _startSpaceChat() {
+    const s = this._s;
+    s.view = "chat"; s.menu = false; s.sheet = null; s.drawer = false; s.space = null;
+    s.prefill = "I want to create a space about ";
+    this._render();
+  }
+
+  /* ---------- spaces ---------- */
+
+  /** A library item that carries a page is a Space. */
+  _isSpace(li) { return !!this._spaceFrame(li); }
+
+  /** The Spaces in this phone's library, pinned first. */
+  _spaces() {
+    const list = this._s.world.library.filter(li => this._isSpace(li));
+    return [...list.filter(x => x.pinned), ...list.filter(x => !x.pinned)];
+  }
+
+  _spaceById(id) { return this._s.world.library.find(x => x.id === id && this._isSpace(x)) || null; }
+
+  /** Adds a library item. A Space starts as a page at version 1, in the sidebar. */
+  _addLibrary(item) {
+    const li = JSON.parse(JSON.stringify(item));
+    if (li.html || li.src) {
+      if (li.kind !== "stores") li.kind = "page";
+      if (li.sidebar == null) li.sidebar = true;
+      if (!li.version) li.version = 1;
+    }
+    this._s.world.library.push(li);
+  }
+
+  /**
+   * Edits a Space in place, the way a chat request does: same Space, new version.
+   * `{ id, html?, src?, title?, icon?, kind?, sidebar?, meta? }`
+   */
+  _updateSpace(spec) {
+    const li = this._spaceById(String(spec && spec.id));
+    if (!li) return;
+    const changed = spec.html != null || spec.src != null;
+    for (const k of ["html", "src", "title", "icon", "kind", "sidebar", "meta"]) if (spec[k] != null) li[k] = spec[k];
+    if (li.kind !== "stores") li.kind = "page";
+    if (changed) { li.version = (li.version || 1) + 1; if (spec.meta == null) delete li.meta; }
+    if (this._s.space === li) this._s.space = li;
+  }
+
+  /** Deleting is permanent: the Space, what it stored, its hosting, and any public share. */
+  _deleteSpace(id) {
+    const s = this._s;
+    const i = s.world.library.findIndex(x => x.id === id && this._isSpace(x));
+    if (i < 0) return;
+    s.world.library.splice(i, 1);
+    if (s.space && s.space.id === id) { s.space = null; if (s.view === "space") s.view = "library"; }
+    if (s.sheet === "share" || s.sheet === "delete") s.sheet = null;
+  }
+
+  /** Spaces that sit in the sidebar. A Space moved to Library-only is left out. */
+  _sidebarSpaces() { return this._spaces().filter(x => x.sidebar !== false); }
+
+  _spaceKindLabel(li) { return li.kind === "stores" ? "Stores information" : "Page"; }
+
+  _spaceMetaText(li) {
+    const bits = [li.meta || ("Version " + (li.version || 1))];
+    if (li.published) bits.push(li.published.version === (li.version || 1) ? "Published" : "Published, changes not shared");
+    return bits.join(" · ");
+  }
+
+  /** The chat card Muse shows when it finishes building: open it from here. */
+  _spaceCardHtml(card) {
+    const li = this._spaceById(card.id);
+    if (!li) return `<div class="card"><h4>🧩 ${esc(card.title || "Space")}</h4><div class="sub">This Space is gone.</div></div>`;
+    return `<div class="card spacechat" data-target="card-${esc(card.id)}"><h4>${esc(li.icon)} ${esc(card.title || li.title)}</h4>
+      <div class="sub">${esc(card.body || this._spaceKindLabel(li))}</div>
+      <div class="btnrow"><button class="btn primary" data-action="open-space" data-id="${esc(li.id)}" data-target="space-${esc(li.id)}">Open</button></div></div>`;
+  }
+
+  /**
+   * How to show a library item as a space, or null when it is only a listing.
+   * `html` is inline markup. `src` is a hosted http(s) page. Both run sandboxed:
+   * no access to the host page, and a hosted page keeps its own storage only
+   * when it lives on a different origin than this one. A Space that stores
+   * information gets `window.muse` (get, set, remove, all) in inline html.
+   * @param {{ html?: string, src?: string, kind?: string }} li
+   */
+  _spaceFrame(li) {
+    if (!li) return null;
+    if (typeof li.html === "string" && li.html) {
+      const doc = li.kind === "stores" ? withBridge(li.html) : li.html;
+      return { sandbox: "allow-scripts allow-forms", attr: `srcdoc="${esc(doc)}"` };
+    }
+    if (typeof li.src === "string" && li.src) {
+      let u;
+      try { u = new URL(li.src, document.baseURI); } catch (e) { return null; }
+      if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+      const sandbox = "allow-scripts allow-forms allow-popups" + (u.origin !== window.location.origin ? " allow-same-origin" : "");
+      return { sandbox, attr: `src="${esc(u.href)}"` };
+    }
+    return null;
+  }
+
+  /**
+   * A message from the open Space's page. Only a Space that stores information is
+   * answered, only from its own frame, and what it saves stays in this phone.
+   */
+  _spaceMessage(e) {
+    const s = this._s;
+    const m = e && e.data;
+    if (!s || !m || m.muse !== "space" || s.view !== "space" || !s.space) return;
+    const frame = this.shadowRoot && this.shadowRoot.querySelector("iframe.spaceframe");
+    if (!frame || e.source !== frame.contentWindow) return;
+    const reply = (extra) => { try { e.source.postMessage(Object.assign({ muse: "reply", id: m.id }, extra), "*"); } catch (err) {} };
+    const li = s.space;
+    if (li.kind !== "stores") return reply({ error: "This Space is a page. It does not store information." });
+    if (!li.data || typeof li.data !== "object") li.data = {};
+    const key = String(m.key == null ? "" : m.key);
+    if (["__proto__", "constructor", "prototype"].includes(key)) return reply({ error: "That name cannot be used." });
+    if (m.op === "all") return reply({ value: JSON.parse(JSON.stringify(li.data)) });
+    if (m.op === "get") return reply({ value: Object.prototype.hasOwnProperty.call(li.data, key) ? li.data[key] : null });
+    if (m.op === "remove") { delete li.data[key]; return reply({ value: true }); }
+    if (m.op === "set") {
+      let text;
+      try { text = JSON.stringify(m.value); } catch (err) { return reply({ error: "That value cannot be saved." }); }
+      if (text == null || text.length > 100000) return reply({ error: "That value is too big to save." });
+      li.data[key] = JSON.parse(text);
+      return reply({ value: true });
+    }
+    reply({ error: "Unknown request." });
+  }
+
+  /** A space opened full screen over the Library, with its page in a sandboxed iframe. */
+  _spaceViewHtml() {
+    const s = this._s;
+    const sp = s.space || {};
+    const fr = this._spaceFrame(sp);
+    return `<div class="spaceview" role="dialog" aria-label="${esc(sp.title || "Space")}"><div class="subhead"><button class="back" data-action="close-view" aria-label="Back to Library">${MUSE_SIM_ICONS.back}</button><h2>${esc(sp.title || "Space")}</h2>
+        <span class="kindbadge">${esc(this._spaceKindLabel(sp))}</span>
+        <span class="spaceacts"><button class="pillbtn${sp.pinned ? " blue" : ""}" data-action="pin-space" data-id="${esc(sp.id)}" aria-pressed="${sp.pinned ? "true" : "false"}">${sp.pinned ? "Pinned" : "Pin"}</button>
+        <button class="pillbtn" data-action="share-space" data-id="${esc(sp.id)}" data-target="share-${esc(sp.id)}">Share</button>
+        <button class="pillbtn" data-action="delete-space-ask" data-id="${esc(sp.id)}" data-target="delete-${esc(sp.id)}">Delete</button></span></div>
+      <div class="spacestatus">${esc(this._spaceMetaText(sp))}</div>
+      ${fr ? `<iframe class="spaceframe" title="${esc(sp.title || "Space")}" sandbox="${fr.sandbox}" ${fr.attr}></iframe>` : ""}</div>`;
+  }
+
+  /** The Share sheet: a public link for a page, connection sharing for either kind. */
+  _shareSheetHtml() {
+    const li = this._s.space;
+    if (!li) return `<div class="sheet"></div>`;
+    const stores = li.kind === "stores";
+    const cur = li.version || 1;
+    const pub = li.published;
+    let body;
+    if (stores) {
+      body = `<div class="meta"><b>A Space that stores information cannot get a public link.</b> Its data stays private in your Muse, on purpose. To show it to people, share it with a connection, or show it yourself in person or with screenshots.</div>`;
+    } else if (pub) {
+      const stale = pub.version !== cur;
+      body = `<div class="meta">Published: <b>${esc(pub.url)}</b><br>${stale ? `This link shows version ${pub.version}. The Space is now version ${cur}, so the link is out of date. Publishing again needs a fresh approval.` : "This link shows the Space as it is now. After a fix, publish again."}</div>
+        <div class="meta">Check what is about to be shared for private information first.</div>
+        <button class="btn primary" data-action="publish-space" data-id="${esc(li.id)}" data-target="btn-publish-space">${stale ? "Approve and publish the update" : "Approve and publish again"}</button>`;
+    } else {
+      body = `<div class="meta">Anyone with the link can open this page. A published page is a snapshot of how it looks now. It does not update itself, so after a fix you publish again. Every publish needs your approval.</div>
+        <div class="meta">Check what is about to be shared for private information first.</div>
+        <button class="btn primary" data-action="publish-space" data-id="${esc(li.id)}" data-target="btn-publish-space">Approve and publish</button>`;
+    }
+    const conn = li.sharedWithConnection
+      ? `<div class="meta">✓ Shared with a connection. It opens this Space under that connection's rules. Nothing is published.</div>`
+      : `<button class="btn" data-action="share-connection" data-id="${esc(li.id)}">Share with a connection</button>`;
+    return `<div class="sheet open over"><div class="panel" role="dialog" aria-label="Share ${esc(li.title)}">
+      <h3>Share ${esc(li.title)}</h3>${body}${conn}
+      <button class="btn" data-action="close-sheet">Close</button></div></div>`;
+  }
+
+  _deleteSheetHtml() {
+    const li = this._s.space;
+    if (!li) return `<div class="sheet"></div>`;
+    return `<div class="sheet open over"><div class="panel" role="dialog" aria-label="Delete ${esc(li.title)}">
+      <h3>Delete ${esc(li.title)}?</h3>
+      <div class="meta">This is permanent. It removes the Space, everything stored in it, its hosting, and any public share. There is no trash to recover it from.</div>
+      <button class="btn danger" data-action="delete-space" data-id="${esc(li.id)}" data-target="btn-delete-space">Delete for good</button>
+      <button class="btn" data-action="close-sheet">Keep it</button></div></div>`;
+  }
+
   /** Views that open as a bottom sheet over the chat instead of replacing it. */
   _isSheetView(v) { return v === "settings" || v === "general" || v === "data" || v === "connectors" || v === "stub"; }
 
@@ -2167,7 +2463,7 @@ class MuseSimulator extends HTMLElement {
     const focusKey = root.activeElement && !keepFocus ? this._focusKey(root.activeElement) : null;
     const overlaysWere = this._overlayKeys || {};
     const sheetView = this._isSheetView(s.view);
-    const base = sheetView ? "chat" : s.view;
+    const base = sheetView ? "chat" : (s.view === "space" ? "library" : s.view);
     const overSheet = s.menu || sheetView;
     // An overlay that was already open must not replay its open animation (the flashing)
     // or lose its scroll position when the phone is redrawn.
@@ -2192,7 +2488,7 @@ class MuseSimulator extends HTMLElement {
           `<button data-action="tab" data-id="${tab}" data-target="tab-${tab}" class="${base === tab && !overSheet ? "on" : ""}" title="${tab[0].toUpperCase() + tab.slice(1)}" aria-label="${tab[0].toUpperCase() + tab.slice(1)}"${base === tab && !overSheet ? ' aria-current="page"' : ""}>${MUSE_SIM_TAB_ICONS[tab]}</button>`).join("")}
           <button data-action="open-menu" data-target="menu-tab" class="${overSheet ? "on" : ""}" title="Menu" aria-label="Menu">${MUSE_SIM_TAB_ICONS.menu}</button>
         </nav>
-        ${s.menu ? this._menuSheetHtml() : (sheetView ? this._viewSheetHtml() : "")}
+        ${s.menu ? this._menuSheetHtml() : (sheetView ? this._viewSheetHtml() : (s.view === "space" ? this._spaceViewHtml() : ""))}
         ${this._sheetHtml()}
         ${s.menu || sheetView ? `<div class="sheetavatar"><span class="avatar">🦉</span><span class="aname">${esc(s.agentName || "Muse")}</span></div><button class="sheetclose show" data-action="close-view" title="Close" aria-label="Close">${MUSE_SIM_ICONS.close}</button>` : ""}
         ${this._drawerHtml()}
@@ -2207,6 +2503,13 @@ class MuseSimulator extends HTMLElement {
       this._growComposer(input);
       if (keepFocus) { input.focus(); try { input.setSelectionRange(keepText.length, keepText.length); } catch (e) {} }
     } else if (input && keepFocus) input.focus();
+    if (input && s.prefill) {
+      input.value = s.prefill;
+      this._growComposer(input);
+      input.focus();
+      try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) {}
+      s.prefill = "";
+    }
     this._restoreFocus(root, focusKey, overlaysWere, overlayKeys);
     this._announceNewMessages();
     const main = root.querySelector("main.screen");
@@ -2311,6 +2614,7 @@ class MuseSimulator extends HTMLElement {
       <button class="d-row ${s.view === "chat" && s.exploreChat === "main" ? "on" : ""}" data-action="drawer-main"><span class="t">Main chat</span></button>
       <div class="d-label"><span>Side chats ${MUSE_SIM_ICONS.down.replace('class="i"', 'class="i" style="width:16px;height:16px;vertical-align:-3px"')}</span><button data-action="drawer-new" title="New chat" aria-label="New chat">${MUSE_SIM_ICONS.plus}</button></div>
       ${side.map(c => `<button class="d-row ${s.exploreChat === c.id && s.view === "chat" ? "on" : ""}" data-action="drawer-chat" data-id="${c.id}"><span class="t">${esc(c.title)}</span>${c.id === "inbox" ? '<span class="d-dot"></span>' : ""}</button>`).join("")}
+      ${this._sidebarSpaces().length ? `<div class="d-label"><span>Spaces</span></div>` + this._sidebarSpaces().map(sp => `<button class="d-row" data-action="open-space" data-id="${esc(sp.id)}"><span class="t">${esc(sp.icon)} ${esc(sp.title)}</span></button>`).join("") : ""}
     </aside>`;
   }
 
@@ -2325,7 +2629,8 @@ class MuseSimulator extends HTMLElement {
         return `<button class="mrow ${on ? "on" : ""}" data-action="drawer-nav" data-id="${tn[0]}"><span class="sp">${MUSE_SIM_TAB_ICONS[tn[0]].replace("<svg ", '<svg class="i" ')}</span><span class="lab">${tn[1]}</span>${tn[0] === "chat" ? "" : `<span class="end">${MUSE_SIM_ICONS.more}</span>`}</button>`;
       }).join("")}
       <div class="slabel">Spaces</div>
-      <button class="mrow" data-action="setrow" data-id="space-open" data-title="Family trip"><span class="sp">🧩</span><span class="lab">Family trip</span><span class="end">${MUSE_SIM_ICONS.more}</span></button>
+      ${this._sidebarSpaces().length ? this._sidebarSpaces().map(sp => `<button class="mrow" data-action="open-space" data-id="${esc(sp.id)}" data-target="space-${esc(sp.id)}"><span class="sp">${esc(sp.icon)}</span><span class="lab">${esc(sp.title)}</span>${sp.pinned ? `<span class="end">📌</span>` : ""}</button>`).join("")
+        : (this._spaces().length ? "" : `<button class="mrow" data-action="setrow" data-id="space-open" data-title="Family trip"><span class="sp">🧩</span><span class="lab">Family trip</span><span class="end">${MUSE_SIM_ICONS.more}</span></button>`)}
       <button class="mrow hl" data-action="setrow" data-id="space-create" data-title="Create a space"><span class="sp">${MUSE_SIM_ICONS.compose}</span><span class="lab">Create a space</span></button>
       <div class="mdiv"></div>
       <button class="mrow" data-action="setrow" data-id="report" data-title="Report an issue"><span class="sp">${MUSE_SIM_ICONS.bug}</span><span class="lab">Report an issue</span></button>
@@ -2466,10 +2771,10 @@ class MuseSimulator extends HTMLElement {
     if (v === "library") {
       return `<div class="headrow"><div class="screenhead">Spaces ${MUSE_SIM_ICONS.down.replace('class="i"', 'class="i" style="width:18px;height:18px;vertical-align:2px;color:var(--muted)"')}</div><span class="acts">
           <button class="roundbtn" data-action="toast" data-text="Space options are not part of this practice phone." aria-label="More options">${MUSE_SIM_ICONS.more}</button>
-          <button class="roundbtn blue" data-action="toast" data-text="Creating a space is not part of this practice phone." aria-label="Create">${MUSE_SIM_ICONS.plus}</button></span></div>` +
+          <button class="roundbtn blue" data-action="new-space" data-target="space-new" aria-label="Create a space">${MUSE_SIM_ICONS.plus}</button></span></div>` +
         `<div class="recent">Recent</div>` +
         (s.world.library.length ? s.world.library.map(li =>
-          `<div class="spacecard"><div class="prev">${esc(li.icon)}</div><div class="meta"><span class="th">${esc(li.icon)}</span><div><h4>${esc(li.title)}</h4><p>${esc(li.meta || "")}</p></div></div></div>`).join("")
+          `<div class="spacecard${this._spaceFrame(li) ? " open" : ""}"${this._spaceFrame(li) ? ` role="button" tabindex="0" data-action="open-space" data-id="${esc(li.id)}" data-target="space-${esc(li.id)}"` : ""}><div class="prev">${esc(li.icon)}</div><div class="meta"><span class="th">${esc(li.icon)}</span><div><h4>${esc(li.title)}${this._isSpace(li) ? ` <span class="kindbadge">${esc(this._spaceKindLabel(li))}</span>` : ""}</h4><p>${esc(this._isSpace(li) ? this._spaceMetaText(li) : (li.meta || ""))}</p></div></div></div>`).join("")
           : this._emptyHtml("📚", "Your Library is empty", "In the real app, documents, pages, and files your agent makes collect here."));
     }
     return this._emptyHtml("🧩", "Nothing on this screen", "The practice phone leaves this view blank on purpose.");
@@ -2486,6 +2791,7 @@ class MuseSimulator extends HTMLElement {
 
   _cardHtml(card) {
     const s = this._s;
+    if (card.type === "space") return this._spaceCardHtml(card);
     if (card.type === "approval") {
       const res = s.resolved[card.id];
       return `<div class="card" data-target="card-${card.id}"><h4>${esc(card.title)}</h4>
@@ -2578,6 +2884,8 @@ class MuseSimulator extends HTMLElement {
         <button class="btn" data-action="close-sheet">Close</button>
       </div></div>`;
     }
+    if (s.sheet === "share") return this._shareSheetHtml();
+    if (s.sheet === "delete") return this._deleteSheetHtml();
     if (s.sheet === "data-note") {
       const note = MUSE_SIM_DATA_NOTES[s.dataNote] || { title: "Data controls", body: "This is a practice phone. Nothing here is your account." };
       return `<div class="sheet open"><div class="panel" role="dialog" aria-label="${esc(note.title)}">
