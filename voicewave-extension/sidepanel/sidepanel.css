@@ -236,3 +236,14 @@ ul.items li.current {
   text-decoration: none;
   flex: none;
 }
+
+/* Selecting the clips that contain a word or phrase. */
+.phrase-row input {
+  flex: 1;
+  min-width: 0;
+}
+.item-text mark {
+  background: #ffe082;
+  color: inherit;
+  padding: 0 1px;
+}

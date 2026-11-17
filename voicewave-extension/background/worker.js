@@ -37,7 +37,10 @@ async function handleMessage(message) {
         chapterIndex === message.chapterIndex ? { ...item, selected: Boolean(message.selected) } : item,
       );
     case "SELECT":
-      return updateItems((item) => ({ ...item, selected: selectionRule(message.which)(item) }));
+      if (message.which === "phrase" && !normalizeForSearch(message.phrase || "")) {
+        return { ok: false, error: "Type a word or phrase to look for." };
+      }
+      return updateItems((item) => ({ ...item, selected: selectionRule(message.which, message.phrase)(item) }));
     case "SET_VOICES":
       return setVoices(message.voices);
     case "LIST_VOICES":
@@ -49,8 +52,26 @@ async function handleMessage(message) {
   }
 }
 
-function selectionRule(which) {
+/**
+ * Text as compared by the phrase search: lowercase, curly quotes made
+ * straight, and runs of spaces as one, so "&C" finds "&c" and "don't" finds
+ * "don’t".
+ * @param {string} text
+ */
+export function normalizeForSearch(text) {
+  return String(text).toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
+}
+
+/**
+ * @param {string} which - missing, all, none, heading, body or phrase.
+ * @param {string} [phrase] - For "phrase": clips whose text contains it.
+ */
+function selectionRule(which, phrase) {
   switch (which) {
+    case "phrase": {
+      const needle = normalizeForSearch(phrase || "");
+      return (item) => Boolean(item.text) && normalizeForSearch(item.text).includes(needle);
+    }
     case "missing":
       return (item) => !item.hasExistingAudio && item.status !== "done";
     case "all":

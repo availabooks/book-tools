@@ -53,6 +53,11 @@
       <button data-select="heading" title="Only items read by the heading voice">Headings</button>
       <button data-select="body" title="Only items read by the body voice">Body</button>
     </div>
+    <div class="select-row phrase-row">
+      <input id="phrase-input" type="search" placeholder="Word or phrase, such as &amp;c" />
+      <button id="phrase-btn" title="Select only the clips whose text contains this, for example after fixing how it is pronounced">Select clips with it</button>
+    </div>
+    <p id="phrase-status" class="muted"></p>
     <p class="legend muted"><span class="legend-swatch existing-audio"></span> already has audio · <b>H</b> heading voice · <b>B</b> body voice</p>
 
     <div id="chapters"></div>

@@ -79,6 +79,9 @@ login goes along. If the page sends a token from `localStorage` or a CSRF token 
    is set up, and **▶** plays a short sample in that voice (this uses VoiceWave credits).
 5. Adjust the selection: **Missing / All / None / Headings / Body**, a chapter's checkbox, or individual items inside an
    expanded chapter. To change a voice for clips that already exist, select them (e.g. **Headings**) and Start.
+   After fixing how a word is pronounced (for example `&c`, read "and-see" instead of "et cetera"), type it in the
+   phrase box and click **Select clips with it**: only clips whose text contains it are selected (ignoring case,
+   curly quotes and extra spaces), their chapters open, and each one shows its text around the match.
 6. **Start.** It works through the book in order, one clip at a time, with the delay set on the Options page. The panel
    shows progress and an estimate of the time left, and beeps when a clip fails.
 

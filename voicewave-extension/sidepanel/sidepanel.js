@@ -24,6 +24,37 @@ let lastActiveKey = null;
 
 const ACTIVE_STATUSES = new Set(["generating", "uploading"]);
 
+// The phrase last used to select clips. Each clip's text is shown around it,
+// marked, until another selection button is used.
+let currentPhrase = "";
+
+/** Same as the worker's normalizeForSearch. */
+function normalizeForSearch(text) {
+  return String(text).toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Fills el with about 80 characters of text around the first match of
+ * phrase, the match in a <mark>. Returns false when the text has no match.
+ * Searches a copy with spaces collapsed, which is also what is shown.
+ */
+function renderMatch(el, text, phrase) {
+  const shown = String(text).replace(/\s+/g, " ").trim();
+  const at = normalizeForSearch(shown).indexOf(normalizeForSearch(phrase));
+  if (at === -1) return false;
+  const length = normalizeForSearch(phrase).length;
+  const start = Math.max(0, at - 30);
+  const end = Math.min(shown.length, at + length + 40);
+  const mark = document.createElement("mark");
+  mark.textContent = shown.slice(at, at + length);
+  el.append(
+    (start > 0 ? "…" : "") + shown.slice(start, at),
+    mark,
+    shown.slice(at + length, end) + (end < shown.length ? "…" : ""),
+  );
+  return true;
+}
+
 /** The clip a running job is working on, or null. */
 function activeItem(job) {
   if (!job?.running) return null;
@@ -153,7 +184,9 @@ function renderItem(job, chapterIndex, item) {
   const textEl = document.createElement("span");
   textEl.className = "item-text";
   textEl.title = item.text;
-  textEl.textContent = item.text.slice(0, 80) || "(no text)";
+  if (!(currentPhrase && renderMatch(textEl, item.text, currentPhrase))) {
+    textEl.textContent = item.text.slice(0, 80) || "(no text)";
+  }
   li.appendChild(textEl);
 
   const statusEl = document.createElement("span");
@@ -319,8 +352,43 @@ $("pause-btn").addEventListener("click", () => act({ type: "PAUSE" }));
 $("retry-btn").addEventListener("click", () => act({ type: "RETRY_FAILED" }));
 
 for (const button of document.querySelectorAll("[data-select]")) {
-  button.addEventListener("click", () => act({ type: "SELECT", which: button.dataset.select }));
+  button.addEventListener("click", () => {
+    currentPhrase = "";
+    $("phrase-status").textContent = "";
+    act({ type: "SELECT", which: button.dataset.select });
+  });
 }
+
+/**
+ * Selects only the clips whose text contains the typed phrase, opens the
+ * chapters they are in, and says how many there are. Selecting doesn't record
+ * anything; press Start for that.
+ */
+async function selectPhrase() {
+  const phrase = $("phrase-input").value;
+  if (!normalizeForSearch(phrase)) {
+    $("phrase-status").textContent = "Type a word or phrase first.";
+    return;
+  }
+  const previousPhrase = currentPhrase;
+  currentPhrase = phrase; // before the reply's re-render, so it shows the matches
+  const response = await act({ type: "SELECT", which: "phrase", phrase });
+  if (!response) {
+    currentPhrase = previousPhrase;
+    return;
+  }
+  const chapters = response.job.chapters.filter((chapter) => chapter.items.some((item) => item.selected));
+  const clips = chapters.reduce((sum, chapter) => sum + chapter.items.filter((item) => item.selected).length, 0);
+  for (const chapter of chapters) openChapters.add(chapter.href);
+  renderJob(response.job);
+  $("phrase-status").textContent = clips
+    ? `${clips} clip${clips === 1 ? "" : "s"} in ${chapters.length} chapter${chapters.length === 1 ? "" : "s"} ${clips === 1 ? "contains" : "contain"} “${phrase.trim()}” and are selected. Press Start to record them again.`
+    : `No clip contains “${phrase.trim()}”. Nothing is selected.`;
+}
+$("phrase-btn").addEventListener("click", selectPhrase);
+$("phrase-input").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") selectPhrase();
+});
 
 async function saveVoices() {
   if (!currentJob) return;
