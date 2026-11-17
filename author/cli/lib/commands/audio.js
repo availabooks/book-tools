@@ -3,9 +3,11 @@ const path = require("path");
 
 const authClient = require("availabooks-author-core/authClient");
 const narration = require("availabooks-author-core/narration");
+const audioHost = require("availabooks-author-core/audioHost");
+const { deployPreview } = require("availabooks-author-core/staticDeploy");
 const { versionNames, readConfig } = require("availabooks-author-core/book");
 const { stagedPreviewsFor } = require("availabooks-author-core/stagedPreviews");
-const { initAuth, resolveBook, prepareEdit, translateAuthError } = require("../context");
+const { initAuth, resolveBook, prepareEdit, translateAuthError, authorNameFor } = require("../context");
 const { runSubcommand } = require("../subcommand");
 const { CliError, usageError } = require("../output");
 
@@ -230,6 +232,76 @@ async function deleteClips({ args, flags, out }) {
   out.result({ chapter: chapter.label, deleted: ids }, `Deleted ${ids.length} clip(s) from ${chapter.label}.`);
 }
 
+/** audioHost.audioStatus's result without its id sets, for --json output. */
+function plainStatus(status) {
+  const { liveIds, r2Ids, ...rest } = status;
+  return { ...rest, missingFromR2: status.missingFromR2.length, missingEverywhere: status.missingEverywhere.length };
+}
+
+/**
+ * availabooks audio host [status|pages|r2]: where readers load the book's
+ * clips from. Switching publishes the book, so its pages point at the new place.
+ */
+async function host({ args, flags, out }) {
+  const action = args[0] || "status";
+  const { bookDir, config } = resolveBook(flags.book);
+  initAuth(out);
+  if (action === "status") {
+    const status = await audioHost.audioStatus(bookDir, config, out.log);
+    out.result(plainStatus(status), audioHost.describeStatus(status));
+    return;
+  }
+  if (action !== "pages" && action !== "r2") {
+    throw usageError("Usage: availabooks audio host [status|pages|r2] [--dry-run].");
+  }
+  requireAudioEnabled(config);
+  if (!flags["dry-run"]) {
+    await authorNameFor(bookDir, out.log);
+  }
+  const publish = () => deployPreview(bookDir, config, out.log);
+  const run = action === "pages" ? audioHost.serveFromPages : audioHost.serveFromR2;
+  const result = await run(bookDir, config, { dryRun: Boolean(flags["dry-run"]), publish }, out.log);
+  const where = action === "pages" ? "its Pages site" : "R2";
+  out.result(
+    { ...plainStatus(result), url: result.url || null },
+    flags["dry-run"] ? `Ready to serve audio from ${where}. Run again without --dry-run to switch and publish.` : `Audio is now served from ${where}: ${result.url}`,
+  );
+}
+
+/**
+ * availabooks audio r2 remove|restore: the R2 copy of a book served from Pages.
+ */
+async function r2({ args, flags, out }) {
+  const action = args[0];
+  const { bookDir, config } = resolveBook(flags.book);
+  initAuth(out);
+  const dryRun = Boolean(flags["dry-run"]);
+  if (action === "remove") {
+    const slug = audioHost.audioSlugFor(bookDir);
+    if (!dryRun && flags.confirm !== slug) {
+      throw usageError(
+        `Removing the R2 copy deletes every clip this book has in R2. Say --confirm ${slug} to go ahead, or --dry-run to only check.`,
+        "Restore it later with `availabooks audio r2 restore`.",
+      );
+    }
+    const result = await audioHost.removeR2Copy(bookDir, config, { dryRun }, out.log);
+    out.result({ ...plainStatus(result), deleted: result.deleted }, dryRun ? "Ready to remove the R2 copy." : `Removed ${result.deleted} clip(s) from R2.`);
+    return;
+  }
+  if (action === "restore") {
+    const result = await audioHost.restoreR2Copy(bookDir, config, { dryRun }, out.log);
+    out.result(
+      { ...plainStatus(result), uploaded: result.uploaded, failed: result.failed },
+      dryRun ? `${result.missingFromR2.length} clip(s) would be restored.` : `Restored ${result.uploaded} clip(s) to R2.`,
+    );
+    if (result.failed.length) {
+      process.exitCode = 3;
+    }
+    return;
+  }
+  throw usageError("Usage: availabooks audio r2 remove|restore [--dry-run] [--confirm <slug>].");
+}
+
 async function regenerate({ args, flags, out }) {
   if (args.length < 2) {
     throw usageError("Usage: availabooks audio regenerate <chapter> <clip-id>...");
@@ -244,7 +316,7 @@ async function regenerate({ args, flags, out }) {
 
 module.exports = {
   name: "audio",
-  summary: "Narrate chapters with edge-tts: enable, voices, generate, list, delete.",
+  summary: "Narrate chapters with edge-tts: enable, voices, generate, list, delete; choose where clips are served from.",
   usage: `availabooks audio <action> [options]
 
 Narration clips are made for a deployed site (published, or a staged preview),
@@ -265,6 +337,18 @@ and \`availabooks login\`.
   delete <chapter> <id>...  Delete clips.
   regenerate <chapter> <id>...  Re-record just those clips.
 
+Where readers load clips from (narration is always edited in R2):
+  host [status]             Served from R2 or the book's Pages site, clip
+                            counts, and whether R2 still has a copy.
+  host pages [--dry-run]    Serve clips from the book's Pages site (free to
+                            serve), then publish. Stops if any clip the
+                            published pages use isn't recorded.
+  host r2 [--dry-run]       Serve clips from R2 again, then publish.
+  r2 remove --confirm <slug>  Delete the book's clips from R2 once its Pages
+                            site serves them all (--dry-run to check only).
+  r2 restore [--dry-run]    Copy the clips back into R2 from the Pages site,
+                            to narrate again or serve from R2.
+
 Which site (generate, list, delete, regenerate):
   --site published|staged|<url>   Default published (availabooks.com/<slug>).
                                   staged uses your newest \`availabooks stage\`
@@ -281,10 +365,12 @@ A <chapter> is a published filename (3 or 3.html), its label (Chapter 3), or its
     body: { type: "string" },
     rate: { type: "string" },
     all: { type: "boolean" },
+    "dry-run": { type: "boolean" },
+    confirm: { type: "string" },
   },
   async run(ctx) {
     try {
-      await runSubcommand("audio", ctx, { enable, voices, generate, list: clips, delete: deleteClips, regenerate });
+      await runSubcommand("audio", ctx, { enable, voices, generate, list: clips, delete: deleteClips, regenerate, host, r2 });
     } catch (error) {
       throw translateAuthError(error);
     }

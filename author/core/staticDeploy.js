@@ -164,7 +164,8 @@ async function deployPreview(bookDir, config, log) {
 
   try {
     log(`\nBuilding the manuscript into ${outDir}...`);
-    const { chapterCount } = await buildStaticSite(bookDir, config, outDir, log);
+    // Strict: a publish must know where the book's clips are served from.
+    const { chapterCount } = await buildStaticSite(bookDir, config, outDir, log, undefined, { strictAudioHost: true });
     log(`Built ${chapterCount} chapter page(s).`);
 
     const { token } = await authClient.requestPublishToken(slug, log);

@@ -31,6 +31,7 @@ const { tutorVoiceSettings, actVoiceSettings, ensureTutorClips } = require("./tu
 const { buildTocHtml, buildBookJson } = require("./toc");
 const { buildAssessmentFiles } = require("./staticAssessments");
 const { buildPagefindIndex } = require("./pagefindIndex");
+const { audioSlugFor, resolveBuildAudioHost, clipIdsInHtml, copyClipsIntoSite, removeSiteClips } = require("./audioHost");
 
 // Matches template.html's <head> comment: production's own origin
 // proxies /dev/* and /stable/* here so a plain root-relative
@@ -318,9 +319,15 @@ function actAudioNeeded(config, acts) {
  *   the same value for every version, systemFilesBaseFor logs when it falls
  *   back, and that should only happen once per build, not once per version.
  * @param {(text: string) => void} log - Output sink for progress lines.
+ * @param {{ clipBase: string | null, clipIds: Set<string> }} audio - clipBase:
+ *   for a book whose clips are served from its Pages site, where they are
+ *   relative to this version's pages ("audio/" or "../audio/"), written into
+ *   each chapter as <meta name="availabooks-clip-base">; null when served
+ *   from R2. clipIds collects every clip id this version's pages name.
  */
 async function buildOneVersion(
   bookDir, config, templateHtml, versionOutDir, versionName, allVersionNames, chapterBases, systemVersion, systemFilesBase, log,
+  audio,
 ) {
   const chapterLabel = config.chapterLabel || "Chapter";
   const versionChapters = config.versions[versionName].chapters || [];
@@ -438,6 +445,9 @@ async function buildOneVersion(
   }
   for (const entry of built) {
     entry.html = rewriteFigureLinks(entry.html, figureNumbers, versionChapters);
+    // Every chapter, even ones a partial build doesn't rewrite: a site
+    // served from Pages has to carry the whole book's clips.
+    clipIdsInHtml(entry.html, audio.clipIds);
   }
 
   let writtenCount = 0;
@@ -472,12 +482,16 @@ async function buildOneVersion(
     if (config.comprehensionPromptEnabled) {
       modules.push("comprehension-prompt");
     }
-    const page = insertChapterModuleScripts(
+    let page = insertChapterModuleScripts(
       markPagefindBody(chapterPageHtml(templateHtml, html, chapter.title)),
       modules,
       systemVersion,
       systemFilesBase,
     );
+    if (audio.clipBase) {
+      page = page.replace("</head>", `<meta name="availabooks-clip-base" content="${audio.clipBase}">
+</head>`);
+    }
     fs.writeFileSync(path.join(versionOutDir, chapter.filename), page, "utf8");
     log(`  Wrote ${logPrefix}${chapter.filename}`);
     writtenCount += 1;
@@ -534,8 +548,10 @@ async function buildOneVersion(
  * @param {(text: string) => void} log - Output sink for progress lines.
  * @param {string[]} [chapterBases] - Source chapter bases to (re)build, from a
  *   picker selection. Applies across every version being built.
- * @param {{standalone?: boolean}} [options] - standalone: the site will be
+ * @param {{standalone?: boolean, strictAudioHost?: boolean}} [options] - standalone: the site will be
  *   staged at its own *.pages.dev origin, see systemFilesBaseFor.
+ *   strictAudioHost: stop when the app can't say where the book's clips are
+ *   served from (a publish), rather than assuming R2 (see audioHost.js).
  */
 async function buildStaticSite(bookDir, config, outDir, log, chapterBases, options = {}) {
   const systemVersion = systemVersionFor(config);
@@ -549,13 +565,19 @@ async function buildStaticSite(bookDir, config, outDir, log, chapterBases, optio
   const flat = allVersionNames.length === 1;
   fs.mkdirSync(outDir, { recursive: true });
 
+  // Where readers load clips from (audioHost.js). Clips served from Pages go
+  // once at the deployment root, so a versioned book's pages (one folder
+  // down) reach them with "../audio/".
+  const audioHost = await resolveBuildAudioHost(audioSlugFor(bookDir), { strict: options.strictAudioHost }, log);
+  const audio = { clipBase: audioHost === "pages" ? (flat ? "audio/" : "../audio/") : null, clipIds: new Set() };
+
   let chapterCount = 0;
   let assessmentCount = 0;
   for (const versionName of allVersionNames) {
     const versionOutDir = flat ? outDir : path.join(outDir, versionName);
     const result = await buildOneVersion(
       bookDir, config, templateHtml, versionOutDir, versionName, allVersionNames, chapterBases,
-      systemVersion, systemFilesBase, log,
+      systemVersion, systemFilesBase, log, audio,
     );
     chapterCount += result.chapterCount;
     assessmentCount += result.assessmentCount;
@@ -581,7 +603,17 @@ async function buildStaticSite(bookDir, config, outDir, log, chapterBases, optio
     log("  Wrote index.html (version chooser)");
   }
 
-  writeSystemRedirects(outDir, systemVersion, Boolean(config.audioEnabled));
+  if (audioHost === "pages") {
+    const { copied, total, missing } = await copyClipsIntoSite(bookDir, config, outDir, audio.clipIds, log);
+    log(`  Audio served from this site: ${total} clip(s) in audio/ (${copied} new)`);
+    if (missing.length) {
+      log(`  Warning: ${missing.length} clip(s) aren't recorded yet, so readers' players will look for them in R2: ${missing.slice(0, 10).join(", ")}${missing.length > 10 ? ", ..." : ""}`);
+    }
+  } else {
+    removeSiteClips(outDir);
+  }
+
+  writeSystemRedirects(outDir, systemVersion, Boolean(config.audioEnabled) && audioHost === "r2");
   log("  Wrote _redirects");
 
   return { chapterCount, assessmentCount, outDir };

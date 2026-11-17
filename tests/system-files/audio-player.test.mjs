@@ -44,12 +44,13 @@ afterEach(() => dom && dom.window.close())
  * @param {string} [options.url] - The page's URL.
  * @param {boolean} [options.volume] - Whether page-volume.js is loaded first.
  * @param {(ids: string[]) => string} [options.body] - The chapter's markup; one <p> per clip by default.
+ * @param {string} [options.clipBase] - A <meta name="availabooks-clip-base"> value (a book served from its Pages site).
  */
-async function load({ count = 3, exists = () => true, url = "https://app.availabooks.com/blaw/6.html", volume = false, body } = {}) {
+async function load({ count = 3, exists = () => true, url = "https://app.availabooks.com/blaw/6.html", volume = false, body, clipBase } = {}) {
   const ids = Array.from({ length: count }, (_, i) => String.fromCharCode(97 + i))
   const manifest = JSON.stringify(ids.map((id) => ({ id, src: `/audio/blaw/${id}.mp3` })))
   dom = new JSDOM(
-    `<!doctype html><body><script id="audio-manifest" type="application/json">${manifest}</script>` +
+    `<!doctype html>${clipBase ? `<head><meta name="availabooks-clip-base" content="${clipBase}"></head>` : ""}<body><script id="audio-manifest" type="application/json">${manifest}</script>` +
       (body ? body(ids) : ids.map((id) => `<p data-audio-id="${id}">Paragraph ${id}</p>`).join("")) + "</body>",
     { url, runScripts: "outside-only", pretendToBeVisual: true },
   )
@@ -349,6 +350,42 @@ describe("a clip that only exists on this page (a local preview)", { skip: SKIP 
     assert.equal(page.status.textContent, "2 of 3", "the clip was skipped as if it had failed")
     assert.doesNotMatch(page.status.textContent, /couldn't play|no audio/)
     assert.equal(productionLookups(), lookupsSoFar, "the missing production file was asked for again instead of using the copy already found")
+  })
+})
+
+describe("a book served from its own Pages site", { skip: SKIP }, () => {
+  const SITE = "https://availabooks.com/blaw"
+
+  it("plays clips from the book's site, not the app", async () => {
+    const page = await load({ url: `${SITE}/6.html`, clipBase: "audio/" })
+    page.click(page.toggle)
+    await until(() => page.clipEvents() >= 1, "narration to start")
+    assert.equal(page.mainSrc(), `${SITE}/audio/a.mp3`)
+  })
+
+  it("finds the clips one folder up from a versioned book's pages", async () => {
+    const page = await load({ url: `${SITE}/alpha/6.html`, clipBase: "../audio/" })
+    page.click(page.toggle)
+    await until(() => page.clipEvents() >= 1, "narration to start")
+    assert.equal(page.mainSrc(), `${SITE}/audio/a.mp3`)
+  })
+
+  it("falls back to R2 for a clip the site doesn't have yet", async () => {
+    const exists = (clipUrl) => clipUrl !== `${SITE}/audio/b.mp3`
+    const page = await load({ url: `${SITE}/6.html`, clipBase: "audio/", exists })
+    page.click(page.toggle)
+    await until(() => page.clipEvents() >= 1, "narration to start")
+    page.main.finish()
+    await until(() => page.status.textContent === "2 of 3", "the second clip")
+    await until(() => page.mainSrc() === `${PRODUCTION}/audio/blaw/b.mp3`, "the R2 copy to be used")
+    await until(() => page.clipEvents() >= 2, "the R2 copy to play")
+    assert.doesNotMatch(page.status.textContent, /couldn't play|no audio/)
+  })
+
+  it("shows the bar when only R2 has the opening clips", async () => {
+    const exists = (clipUrl) => clipUrl.startsWith(PRODUCTION)
+    const page = await load({ url: `${SITE}/6.html`, clipBase: "audio/", exists })
+    assert.equal(page.status.textContent, "1 of 3")
   })
 })
 

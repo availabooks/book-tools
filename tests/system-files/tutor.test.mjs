@@ -86,6 +86,19 @@ describe("timeline helpers", () => {
     assert.equal(clipUrl("https://app.availabooks.com/audio/js/0vrhwc.mp3"), "https://app.availabooks.com/audio/js/0vrhwc.mp3");
   });
 
+  it("loads clips from the book's own site when its page says they are served there", () => {
+    const meta = { getAttribute: () => "../audio/" };
+    globalThis.document = {
+      baseURI: "https://availabooks.com/js/alpha/3.html",
+      querySelector: (selector) => (selector === 'meta[name="availabooks-clip-base"]' ? meta : null),
+    };
+    try {
+      assert.equal(clipUrl("/audio/js/0vrhwc.mp3"), "https://availabooks.com/js/audio/0vrhwc.mp3");
+    } finally {
+      delete globalThis.document;
+    }
+  });
+
   it("gives every step a length with no audio at all, so the timeline always exists", async () => {
     const tool = fakeTool();
     const engine = await engineFor(tool, [{ say: "Hi." }, ...silentSteps("a", "b")]);

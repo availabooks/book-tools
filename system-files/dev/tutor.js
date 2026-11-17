@@ -132,12 +132,34 @@
   var CLIP_ORIGIN = "https://app.availabooks.com"
 
   /**
+   * Where a book served from its own Pages site keeps its clips, from
+   * <meta name="availabooks-clip-base"> (tools/author/core/audioHost.js), or
+   * "" for a book served from R2.
+   */
+  function pagesClipBase() {
+    if (typeof document === "undefined") return ""
+    var meta = document.querySelector('meta[name="availabooks-clip-base"]')
+    return meta ? new URL(meta.getAttribute("content") || "audio/", document.baseURI).href : ""
+  }
+
+  /**
    * Resolves a lesson clip path to the app that stores narration.
+   * @param {string} src - Root-relative clip path, or an already-absolute URL.
+   */
+  function r2ClipUrl(src) {
+    if (!src || src.charAt(0) !== "/") return src
+    return CLIP_ORIGIN + src
+  }
+
+  /**
+   * Where a lesson clip plays from: the book's own site when it serves its
+   * clips, otherwise the app.
    * @param {string} src - Root-relative clip path, or an already-absolute URL.
    */
   function clipUrl(src) {
     if (!src || src.charAt(0) !== "/") return src
-    return CLIP_ORIGIN + src
+    var base = pagesClipBase()
+    return base ? base + src.split("/").pop() : CLIP_ORIGIN + src
   }
 
   // ---------------------------------------------------------------------------
@@ -1326,6 +1348,31 @@
     audio.preload = "auto"
     var queued = null
     var swallow = function () {}
+    var wantPlaying = false
+    /**
+     * When a clip from the book's own site fails, tries it once from the app.
+     * @param {HTMLAudioElement} el
+     * @param {string} src - The lesson's clip path.
+     */
+    var armFallback = function (el, src) {
+      // The element is reused for the next clip, so drop the last clip's listener first.
+      if (el._clipFallback) el.removeEventListener("error", el._clipFallback)
+      el._clipFallback = null
+      var r2 = r2ClipUrl(src)
+      if (!r2 || r2 === clipUrl(src)) return
+      var onError = function () {
+        el.removeEventListener("error", onError)
+        el._clipFallback = null
+        if (el.src === r2) return
+        el.src = r2
+        if (el === audio && wantPlaying) {
+          var restarted = el.play()
+          if (restarted && restarted.catch) restarted.catch(swallow)
+        }
+      }
+      el._clipFallback = onError
+      el.addEventListener("error", onError)
+    }
     // The lesson's own volume, scaled by the page's master volume (page-volume.js) so the narration
     // bar's slider and mute control tutor lessons too.
     var ownVolume = 1
@@ -1344,6 +1391,7 @@
         if (!url || (queued && queued.src === url)) return
         var next = new Audio()
         next.preload = "auto"
+        armFallback(next, src)
         next.src = url
         queued = { src: url, el: next }
       },
@@ -1355,8 +1403,10 @@
           queued = null
         } else {
           queued = null
+          armFallback(audio, src)
           audio.src = url
         }
+        wantPlaying = true
         audio.playbackRate = opts.rate
         ownVolume = opts.volume === undefined ? 1 : opts.volume
         applyVolume()
@@ -1364,7 +1414,7 @@
         var started = audio.play()
         if (started && started.catch) started.catch(swallow)
       },
-      pause: function () { audio.pause() },
+      pause: function () { wantPlaying = false; audio.pause() },
       resume: function () {
         if (!audio.ended && audio.src) {
           var started = audio.play()
@@ -1372,6 +1422,7 @@
         }
       },
       stop: function () {
+        wantPlaying = false
         audio.pause()
         try { audio.currentTime = 0 } catch (error) { /* nothing loaded yet */ }
       },

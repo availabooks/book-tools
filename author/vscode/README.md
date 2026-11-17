@@ -137,6 +137,30 @@ audio and a player for the ones that do. Check the rows you want, then click
 selected** to remove the clips. Clips are shared by id between the staged and
 published sites, so deleting one removes it from both.
 
+#### Where readers load audio from
+
+Clips are recorded and stored in R2, and by default readers load them from
+there too. Each clip a reader plays costs a little. Once a book's narration is
+settled, the **Where readers load audio from** card at the top of Manage Chapter
+Audio can move playback to the book's own Pages site, where serving files is
+free:
+
+- **Serve audio from Pages…** checks that every clip the published pages use is
+  recorded, then publishes the book with its clips copied into the site
+  (`audio/<id>.mp3`). Clips are downloaded once into `local/audio-cache/<book>`
+  and reused by later builds.
+- **Serve from R2 again…** publishes the book so its pages load clips from R2.
+- **Remove R2 copy…** deletes the book's clips from R2 to save storage. It only
+  runs once the published site really serves every clip, and asks you to type
+  the book's name.
+- **Restore R2 copy…** puts the clips back into R2, downloading them from the
+  book's site, so the book can be narrated again or served from R2.
+
+You can keep recording while a book is served from Pages: new clips go to R2,
+and each publish copies them into the site. Until then, the player falls back to
+R2 for any clip the site doesn't have. The setting is kept by the app, not
+config.json, so every author's publish uses it. **Edit Book Info** shows it.
+
 ### The wizard
 
 Open your book folder, then look for the **Availabooks book icon in the

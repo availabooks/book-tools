@@ -2509,6 +2509,17 @@ async function manageChapterAudio(context, bookDir, config, controller) {
     chapters,
     initialHref: chapterChoice.chapter.href,
     log,
+    bookDir,
+    config,
+    // Switching where the book's audio is served from publishes it, the same
+    // way Publish Manuscript does.
+    publish: async () => {
+      const authorName = await ensureOwnDraftReady(bookDir, log);
+      if (authorName === null) {
+        throw new Error("Publishing was cancelled, so where the audio is served from takes effect at the next publish.");
+      }
+      return deployPreview(bookDir, config, log);
+    },
     regenerate: async (chapter, ids) => {
       let narration;
       try {
