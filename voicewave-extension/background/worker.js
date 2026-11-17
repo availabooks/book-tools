@@ -2,6 +2,7 @@ import { getJob, setJob, setLoadProgress } from "./state.js";
 import { generateClip, listVoices, findVoicewaveTab } from "./voicewave.js";
 import { uploadClip, checkAudioExists } from "./upload.js";
 import { getSettings, getBookVoices, setBookVoices } from "./settings.js";
+import { currentPronunciations, fetchPronunciations, savePronunciations } from "./pronunciations.js";
 
 // The side panel stays open while switching between the availabooks.com tab
 // and the VoiceWave tab; a popup would close each time.
@@ -46,7 +47,11 @@ async function handleMessage(message) {
     case "LIST_VOICES":
       return voiceList();
     case "PREVIEW_VOICE":
-      return previewVoice(message.voice, message.text);
+      return previewVoice(message.voice, message.text, message.pronunciations);
+    case "GET_PRONUNCIATIONS":
+      return getPronunciations();
+    case "SAVE_PRONUNCIATIONS":
+      return savePronunciationList(message.entries, message.version);
     default:
       return { ok: false, error: `Unknown message type: ${message?.type}` };
   }
@@ -229,12 +234,39 @@ async function voiceList() {
   return { ok: true, voices: await listVoices(await voicewaveTab()) };
 }
 
-async function previewVoice(voice, text) {
+/**
+ * @param {string} voice
+ * @param {string} text
+ * @param {{ written: string, spoken: string }[]} [pronunciations] - The
+ *   panel's list, saved or not, so a row can be heard before saving. The
+ *   saved list when left out.
+ */
+async function previewVoice(voice, text, pronunciations) {
   if (!voice) {
     return { ok: false, error: "Choose a voice first." };
   }
-  const audioBase64 = await generateClip(await voicewaveTab(), text, voice);
+  const job = await getJob();
+  const list = pronunciations || (job ? await currentPronunciations(job.audioSlug).catch(() => []) : []);
+  const audioBase64 = await generateClip(await voicewaveTab(), text, voice, { pronunciations: list });
   return { ok: true, audioBase64 };
+}
+
+// The pronunciation list is shared by every book, but the app checks
+// publish access to a book before saving, so a book must be loaded.
+async function getPronunciations() {
+  const job = await getJob();
+  if (!job) {
+    return { ok: false, error: "Load a book first." };
+  }
+  return { ok: true, list: await fetchPronunciations(job.audioSlug) };
+}
+
+async function savePronunciationList(entries, version) {
+  const job = await getJob();
+  if (!job) {
+    return { ok: false, error: "Load a book first." };
+  }
+  return savePronunciations(job.audioSlug, entries, version ?? null, job.siteTabId);
 }
 
 // ---------------------------------------------------------------------------
@@ -332,7 +364,10 @@ async function runLoop() {
       await setItemStatus(chapterIndex, item.id, "generating");
       let audioBase64;
       try {
-        audioBase64 = await generateClip(await voicewaveTab(), item.text, voice, { midParagraph: item.midParagraph });
+        audioBase64 = await generateClip(await voicewaveTab(), item.text, voice, {
+          midParagraph: item.midParagraph,
+          pronunciations: await currentPronunciations(job.audioSlug),
+        });
       } catch (err) {
         await setItemStatus(chapterIndex, item.id, "failed", err.message);
         if (err.fatal) {

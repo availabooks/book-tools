@@ -6,6 +6,7 @@
 
 import { getSettings, DEFAULT_SETTINGS } from "./settings.js";
 import { toMp3, base64FromBytes, padMp3, mp3DurationMs } from "./audio.js";
+import { applyPronunciations } from "./pronunciations.js";
 
 /** An error that won't go away by retrying the next clip (e.g. logged out). */
 export class FatalError extends Error {
@@ -184,12 +185,13 @@ async function downloadAudio(tabId, audioUrl) {
  * @param {number} tabId - The VoiceWave tab.
  * @param {string} text
  * @param {string} voice - VoiceWave voice id.
- * @param {{ midParagraph?: boolean }} [options] - midParagraph: another part of
- *   the same paragraph follows, so the pause after it is a sentence's, not a
- *   paragraph's.
+ * @param {{ midParagraph?: boolean, pronunciations?: { written: string, spoken: string }[] }} [options] -
+ *   midParagraph: another part of the same paragraph follows, so the pause
+ *   after it is a sentence's, not a paragraph's. pronunciations: the shared
+ *   list (pronunciations.js), applied to the text first.
  */
-export async function generateClip(tabId, text, voice, { midParagraph = false } = {}) {
-  const spoken = speakable(text);
+export async function generateClip(tabId, text, voice, { midParagraph = false, pronunciations = [] } = {}) {
+  const spoken = speakable(applyPronunciations(text, pronunciations));
   const settings = await getSettings();
   // A clip far shorter than its text was cut off by VoiceWave; one more try.
   for (let attempt = 0; ; attempt++) {

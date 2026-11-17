@@ -247,3 +247,31 @@ ul.items li.current {
   color: inherit;
   padding: 0 1px;
 }
+
+/* The shared pronunciation list. */
+#pron-details > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.pron-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 3px 0;
+}
+.pron-row input {
+  min-width: 0;
+}
+.pron-row .pron-written {
+  flex: 2;
+}
+.pron-row .pron-spoken {
+  flex: 3;
+}
+.pron-row button {
+  font-size: 12px;
+  padding: 1px 5px;
+}
+#pron-status.dirty {
+  color: #b8860b;
+}

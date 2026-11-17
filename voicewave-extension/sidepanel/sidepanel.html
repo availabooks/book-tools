@@ -34,6 +34,24 @@
       <span id="voices-status" class="muted"></span>
     </section>
 
+    <section id="pronunciations">
+      <details id="pron-details">
+        <summary>Pronunciations <span id="pron-count" class="muted"></span></summary>
+        <p class="hint">
+          Text sent to VoiceWave is rewritten with this list, such as <b>&amp;c</b> &rarr; <b>et cetera</b>. One list for
+          every book and everyone. Matched exactly, capitals included, and not inside a longer word. &#9654; plays the
+          row with the body voice before you save; <b>Find</b> selects the clips that contain it.
+        </p>
+        <div id="pron-rows"></div>
+        <div class="select-row">
+          <button id="pron-add">Add a row</button>
+          <button id="pron-save">Save</button>
+          <button id="pron-reload" title="Load the list as saved, dropping unsaved changes">Reload</button>
+        </div>
+        <p id="pron-status" class="muted"></p>
+      </details>
+    </section>
+
     <section id="progress">
       <div class="bar"><div id="bar-fill"></div></div>
       <p id="progress-summary"></p>

@@ -338,6 +338,7 @@ $("load-btn").addEventListener("click", async () => {
       openChapters.clear();
       renderJob(response.job);
       renderVoices(response.voices);
+      if ($("pron-details").open && !pron.loaded) loadPronunciationList();
     }
   } finally {
     $("load-btn").disabled = false;
@@ -364,8 +365,8 @@ for (const button of document.querySelectorAll("[data-select]")) {
  * chapters they are in, and says how many there are. Selecting doesn't record
  * anything; press Start for that.
  */
-async function selectPhrase() {
-  const phrase = $("phrase-input").value;
+async function selectPhrase(phrase = $("phrase-input").value) {
+  $("phrase-input").value = phrase;
   if (!normalizeForSearch(phrase)) {
     $("phrase-status").textContent = "Type a word or phrase first.";
     return;
@@ -385,7 +386,7 @@ async function selectPhrase() {
     ? `${clips} clip${clips === 1 ? "" : "s"} in ${chapters.length} chapter${chapters.length === 1 ? "" : "s"} ${clips === 1 ? "contains" : "contain"} “${phrase.trim()}” and are selected. Press Start to record them again.`
     : `No clip contains “${phrase.trim()}”. Nothing is selected.`;
 }
-$("phrase-btn").addEventListener("click", selectPhrase);
+$("phrase-btn").addEventListener("click", () => selectPhrase());
 $("phrase-input").addEventListener("keydown", (event) => {
   if (event.key === "Enter") selectPhrase();
 });
@@ -446,6 +447,203 @@ async function preview(role, button) {
 }
 $("preview-heading").addEventListener("click", (event) => preview("heading", event.currentTarget));
 $("preview-body").addEventListener("click", (event) => preview("body", event.currentTarget));
+
+// ---------------------------------------------------------------------------
+// Pronunciations: the shared list in the app (background/pronunciations.js).
+// Edited here as a whole and saved with the version it was loaded at.
+// ---------------------------------------------------------------------------
+
+const pron = { entries: [], version: null, updatedAt: null, loaded: false, dirty: false };
+
+function pronStatus(text, dirty = false) {
+  $("pron-status").textContent = text;
+  $("pron-status").classList.toggle("dirty", dirty);
+}
+
+function savedStatus() {
+  const when = pron.updatedAt ? `last saved ${new Date(pron.updatedAt).toLocaleString()}` : "not saved yet";
+  return `${pron.entries.length} row${pron.entries.length === 1 ? "" : "s"}, ${when}.`;
+}
+
+function markDirty() {
+  pron.dirty = true;
+  pronStatus("Unsaved changes. Save to use them in recordings.", true);
+}
+
+function renderPronunciations() {
+  const rows = $("pron-rows");
+  rows.innerHTML = "";
+  $("pron-count").textContent = pron.loaded ? `(${pron.entries.length})` : "";
+  pron.entries.forEach((entry, index) => {
+    const row = document.createElement("div");
+    row.className = "pron-row";
+
+    const written = document.createElement("input");
+    written.className = "pron-written";
+    written.placeholder = "Written, e.g. &c";
+    written.value = entry.written;
+    written.addEventListener("input", () => {
+      entry.written = written.value;
+      markDirty();
+    });
+
+    const spoken = document.createElement("input");
+    spoken.className = "pron-spoken";
+    spoken.placeholder = "Say it as, e.g. et cetera";
+    spoken.value = entry.spoken;
+    spoken.addEventListener("input", () => {
+      entry.spoken = spoken.value;
+      markDirty();
+    });
+
+    const play = document.createElement("button");
+    play.textContent = "▶";
+    play.title = "Hear it with the body voice (uses VoiceWave credits)";
+    play.addEventListener("click", () => previewPronunciation(entry, play));
+
+    const find = document.createElement("button");
+    find.textContent = "Find";
+    find.title = "Select the clips that contain it";
+    find.addEventListener("click", () => {
+      if (entry.written.trim()) selectPhrase(entry.written.trim());
+    });
+
+    const remove = document.createElement("button");
+    remove.textContent = "×";
+    remove.title = "Remove this row";
+    remove.addEventListener("click", () => {
+      pron.entries.splice(index, 1);
+      renderPronunciations();
+      markDirty();
+    });
+
+    row.append(written, "→", spoken, play, find, remove);
+    rows.appendChild(row);
+  });
+}
+
+async function loadPronunciationList() {
+  pronStatus("Loading…");
+  const response = await sendMessage({ type: "GET_PRONUNCIATIONS" });
+  if (!response?.ok) {
+    pronStatus(response?.error || "Couldn't load the list.");
+    return;
+  }
+  pron.entries = response.list.entries.map((entry) => ({ ...entry }));
+  pron.version = response.list.version;
+  pron.updatedAt = response.list.updatedAt;
+  pron.loaded = true;
+  pron.dirty = false;
+  renderPronunciations();
+  pronStatus(savedStatus());
+}
+
+/** Rows as they will be saved: trimmed, with fully empty rows left out. */
+function pronunciationsToSave() {
+  return pron.entries
+    .map((entry) => ({ written: entry.written.trim(), spoken: entry.spoken.trim() }))
+    .filter((entry) => entry.written || entry.spoken);
+}
+
+async function savePronunciationList() {
+  if (!pron.loaded) return;
+  $("pron-save").disabled = true;
+  try {
+    const response = await sendMessage({ type: "SAVE_PRONUNCIATIONS", entries: pronunciationsToSave(), version: pron.version });
+    if (response?.ok) {
+      pron.entries = response.entries.map((entry) => ({ ...entry }));
+      pron.version = response.version;
+      pron.updatedAt = response.updatedAt;
+      pron.dirty = false;
+      renderPronunciations();
+      pronStatus(`Saved. ${savedStatus()}`);
+      return;
+    }
+    if (response?.conflict) {
+      const replace = confirm(
+        "Someone else saved the pronunciation list since you loaded it.\n\n" +
+          "OK loads their list (your unsaved changes here are dropped). " +
+          "Cancel keeps your changes on screen so you can note them, then Reload and add them again.",
+      );
+      if (replace) {
+        pron.entries = response.conflict.entries.map((entry) => ({ ...entry }));
+        pron.version = response.conflict.version;
+        pron.updatedAt = response.conflict.updatedAt;
+        pron.dirty = false;
+        renderPronunciations();
+        pronStatus(`Loaded the newer list. ${savedStatus()}`);
+      } else {
+        pronStatus("Not saved: the list changed since you loaded it.", true);
+      }
+      return;
+    }
+    pronStatus(response?.error || "Couldn't save the list.", true);
+  } finally {
+    $("pron-save").disabled = false;
+  }
+}
+
+/** About a sentence of book text around the row, so it is heard in context. */
+function pronunciationSample(written) {
+  const needle = normalizeForSearch(written);
+  const item = currentJob?.chapters
+    .flatMap((chapter) => chapter.items)
+    .find((candidate) => normalizeForSearch(candidate.text || "").includes(needle));
+  if (!item) return written;
+  const text = item.text.replace(/\s+/g, " ").trim();
+  const at = normalizeForSearch(text).indexOf(needle);
+  const start = text.lastIndexOf(" ", Math.max(0, at - 50)) + 1;
+  const endSpace = text.indexOf(" ", at + written.length + 50);
+  return text.slice(start, endSpace === -1 ? text.length : endSpace);
+}
+
+async function previewPronunciation(entry, button) {
+  const written = entry.written.trim();
+  if (!written || !entry.spoken.trim()) {
+    pronStatus("Fill in both sides of the row first.", true);
+    return;
+  }
+  button.disabled = true;
+  try {
+    const response = await sendMessage({
+      type: "PREVIEW_VOICE",
+      voice: $("body-voice").value.trim(),
+      text: pronunciationSample(written),
+      // The rows on screen, saved or not, so a change can be heard first.
+      pronunciations: pronunciationsToSave().filter((row) => row.written && row.spoken),
+    });
+    if (!response?.ok) {
+      alert(response?.error || "Preview failed.");
+      return;
+    }
+    new Audio(`data:audio/mpeg;base64,${response.audioBase64}`).play();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$("pron-add").addEventListener("click", () => {
+  if (!pron.loaded) {
+    pronStatus("Load a book first.");
+    return;
+  }
+  pron.entries.push({ written: "", spoken: "" });
+  renderPronunciations();
+  markDirty();
+  const inputs = $("pron-rows").querySelectorAll(".pron-written");
+  inputs[inputs.length - 1]?.focus();
+});
+$("pron-save").addEventListener("click", savePronunciationList);
+$("pron-reload").addEventListener("click", () => {
+  if (pron.dirty && !confirm("Drop your unsaved changes to the pronunciation list?")) return;
+  loadPronunciationList();
+});
+// Loaded when first opened, once a book is loaded.
+$("pron-details").addEventListener("toggle", () => {
+  if (!$("pron-details").open || pron.loaded) return;
+  if (currentJob) loadPronunciationList();
+  else pronStatus("Load a book first.");
+});
 
 // ---------------------------------------------------------------------------
 // Live updates

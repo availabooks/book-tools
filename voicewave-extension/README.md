@@ -28,6 +28,12 @@ they upload unchanged; `background/audio.js` stops with a clear error if that ev
 To keep clips from sounding cut off (`generateClip` in `background/voicewave.js`):
 - Text without closing punctuation, such as a heading, gets a period, because voices tend to swallow the last word
   otherwise. The clip id still comes from the page's text.
+- The shared **pronunciation list** (the side panel's Pronunciations section) is applied first: each written form,
+  such as `&c`, is sent as its spoken form, such as "et cetera". Matching is exact (capitals included), longest form
+  first, and a form starting or ending with a letter or digit isn't matched inside a longer word. There is one list
+  for every book and everyone, kept in the app's R2 (`GET`/`PUT /audio/<audioSlug>/pronunciations`; saving needs
+  publish access to the loaded book). A run reloads it at most once a minute, so a saved change reaches the next clips.
+  After changing a row, **Find** selects the clips that contain it; press **Start** to record them again.
 - Years are sent as words ("1776" → "seventeen seventy-six", "1770s" → "seventeen seventies", "1776–1783" →
   "… to …"), because VoiceWave stumbles on them (`yearsAsWords`). Amounts such as `1,776`, `$1776` or `1776.5` are
   left alone.
@@ -98,6 +104,7 @@ works for any book.
 
 ## Files
 
+- `background/pronunciations.js`: loads, saves and applies the shared pronunciation list.
 - `content/extractBook.js`: reads `book.json` and every chapter's `#audio-manifest`. The text rules are copied from
   `../narration-extension/content/extract.js`, and the voice rule from `narration.js`. Keep all three in sync.
 - `background/worker.js`: loads the book, the queue, Start/Pause/Retry, selection.
