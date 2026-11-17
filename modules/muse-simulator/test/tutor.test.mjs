@@ -447,3 +447,192 @@ describe("replies fit the voice line", () => {
         assert.equal(el._budget, null)
     })
 })
+
+describe("spaces", () => {
+    const html = "<!doctype html><title>Trip</title><h1>Family trip</h1>"
+    const setup = (item) => ({
+        title: "Space", checklist: ["Open it"], intro: "Hi",
+        world: { library: [item] },
+        steps: [{ tab: "library" }, { space: "trip", muse: "That is your space." }],
+    })
+
+    it("opens a library space as a sandboxed iframe and advances the script", async () => {
+        const el = await phone("ch1-first-run")
+        await el.loadSetup("space-inline", setup({ id: "trip", icon: "🧩", title: "Family trip", meta: "v1", html }))
+        const inst = await createAdapter().attach(el)
+        await inst.actions.do({}, ctx())
+        const card = el.shadowRoot.querySelector('.spacecard[data-action="open-space"]')
+        assert.ok(card)
+        await inst.actions.do({}, ctx())
+        const frame = el.shadowRoot.querySelector("iframe.spaceframe")
+        assert.ok(frame)
+        assert.equal(frame.getAttribute("srcdoc"), html)
+        assert.equal(frame.getAttribute("sandbox"), "allow-scripts allow-forms")
+        assert.equal(el.lessonState().done, true)
+        el.shadowRoot.querySelector('[aria-label="Back to Library"]').click()
+        assert.equal(el.shadowRoot.querySelector("iframe"), null)
+        assert.equal(el.lessonState().view, "library")
+        el.remove()
+    })
+
+    it("hosts a space by link, and refuses a link that is not http(s)", async () => {
+        const el = await phone("ch1-first-run")
+        await el.loadSetup("space-link", setup({ id: "trip", icon: "🧩", title: "Trip", src: "https://spaces.example/trip/" }))
+        const inst = await createAdapter().attach(el)
+        await inst.actions.do({}, ctx())
+        await inst.actions.do({}, ctx())
+        const frame = el.shadowRoot.querySelector("iframe.spaceframe")
+        assert.equal(frame.getAttribute("src"), "https://spaces.example/trip/")
+        assert.match(frame.getAttribute("sandbox"), /allow-same-origin/)
+        el.remove()
+
+        const bad = await phone("ch1-first-run")
+        await bad.loadSetup("space-bad", setup({ id: "trip", icon: "🧩", title: "Trip", src: "javascript:alert(1)" }))
+        const inst2 = await createAdapter().attach(bad)
+        await inst2.actions.do({}, ctx())
+        assert.equal(bad.shadowRoot.querySelector('.spacecard[data-action="open-space"]'), null)
+        bad.remove()
+    })
+
+    it("keeps a plain listing a listing", async () => {
+        const el = await phone("ch1-first-run")
+        await el.loadSetup("space-plain", setup({ id: "trip", icon: "🧩", title: "Trip", meta: "v1" }))
+        const inst = await createAdapter().attach(el)
+        await inst.actions.do({}, ctx())
+        assert.equal(el.shadowRoot.querySelector('.spacecard[data-action="open-space"]'), null)
+        el.remove()
+    })
+})
+
+describe("creating a space", () => {
+    it("opens Chat with the request started, from the + button and the menu row", async () => {
+        const el = await phone("ch1-first-run")
+        await el.loadSetup("space-new", { title: "New", checklist: [], intro: "Hi", steps: [{ tab: "goals" }] })
+        const root = el.shadowRoot
+        root.querySelector('[data-action="tab"][data-id="library"]').click()
+        root.querySelector('[data-action="new-space"]').click()
+        assert.equal(el.lessonState().view, "chat")
+        assert.equal(root.querySelector("#composer-input").value, "I want to create a space about ")
+
+        root.querySelector('[data-action="tab"][data-id="library"]').click()
+        root.querySelector('[data-action="open-menu"]').click()
+        root.querySelector('[data-action="setrow"][data-id="space-create"]').click()
+        assert.equal(el.lessonState().view, "chat")
+        assert.equal(root.querySelector("#composer-input").value, "I want to create a space about ")
+        el.remove()
+    })
+})
+
+describe("space model", () => {
+    const page = "<!doctype html><title>P</title><p>hi</p>"
+    const base = (steps, world) => ({ title: "S", checklist: [], intro: "Hi", world, steps })
+    const lib = (extra) => ({ library: [{ id: "a", icon: "🧩", title: "A", html: page, ...extra }] })
+    const root = (el) => el.shadowRoot
+
+    it("shows a chat card that opens the space, and badges the kind", async () => {
+        const el = await phone("ch1-first-run")
+        await el.loadSetup("sp-card", base([{ user: "Go", muse: [{ card: { type: "space", id: "a", title: "A" } }] }, { space: "a" }], lib({ kind: "stores" })))
+        const inst = await createAdapter().attach(el)
+        await inst.actions.do({}, ctx())
+        assert.match(root(el).textContent, /Stores information/)
+        await inst.actions.do({}, ctx())
+        assert.ok(root(el).querySelector("iframe.spaceframe"))
+        assert.equal(el.lessonState().done, true)
+        el.remove()
+    })
+
+    it("lists sidebar spaces in the menu and leaves out a Library-only one", async () => {
+        const el = await phone("ch1-first-run")
+        await el.loadSetup("sp-menu", base([{ tab: "goals" }], { library: [
+            { id: "a", icon: "🧩", title: "InSidebar", html: page },
+            { id: "b", icon: "📦", title: "LibraryOnly", html: page, sidebar: false }] }))
+        root(el).querySelector('[data-action="open-menu"]').click()
+        const menu = root(el).querySelector(".menusheet").textContent
+        assert.match(menu, /InSidebar/)
+        assert.doesNotMatch(menu, /LibraryOnly/)
+        el.remove()
+    })
+
+    it("edits a space in place, bumps its version, and does not add a copy", async () => {
+        const el = await phone("ch1-first-run")
+        await el.loadSetup("sp-edit", base([{ user: "Fix it", apply: { updateSpace: { id: "a", html: page + "<p>v2</p>" } } }], lib()))
+        const inst = await createAdapter().attach(el)
+        await inst.actions.do({}, ctx())
+        root(el).querySelector('[data-action="tab"][data-id="library"]').click()
+        assert.equal(root(el).querySelectorAll(".spacecard").length, 1)
+        assert.match(root(el).textContent, /Version 2/)
+        el.remove()
+    })
+
+    it("answers a storing space and refuses a page", async () => {
+        for (const [kind, ok] of [["stores", true], ["page", false]]) {
+            const el = await phone("ch1-first-run")
+            await el.loadSetup("sp-bridge-" + kind, base([{ tab: "library" }], lib({ kind })))
+            root(el).querySelector('[data-action="tab"][data-id="library"]').click()
+            root(el).querySelector('[data-action="open-space"]').click()
+            const frame = root(el).querySelector("iframe.spaceframe")
+            const got = []
+            const source = { postMessage: (m) => got.push(m) }
+            Object.defineProperty(frame, "contentWindow", { value: source })
+            el._spaceMessage({ source, data: { muse: "space", id: 1, op: "set", key: "k", value: [1, 2] } })
+            el._spaceMessage({ source, data: { muse: "space", id: 2, op: "get", key: "k" } })
+            el._spaceMessage({ source: {}, data: { muse: "space", id: 3, op: "get", key: "k" } })
+            assert.equal(got.length, 2)
+            if (ok) assert.deepEqual(got[1].value, [1, 2])
+            else assert.match(got[0].error, /page/)
+            if (ok) assert.match(frame.getAttribute("srcdoc"), /window\.muse=/)
+            el.remove()
+        }
+    })
+
+    it("publishes a page only on approval, flags stale links, and refuses a storing space", async () => {
+        const el = await phone("ch1-first-run")
+        await el.loadSetup("sp-pub", base([{ tab: "goals" }], { library: [
+            { id: "a", icon: "🧩", title: "A", html: page },
+            { id: "b", icon: "🗂️", title: "B", html: page, kind: "stores" }] }))
+        const r = root(el)
+        r.querySelector('[data-action="tab"][data-id="library"]').click()
+        r.querySelector('[data-action="open-space"][data-id="a"]').click()
+        r.querySelector('[data-action="share-space"]').click()
+        assert.ok(r.querySelector('[data-action="publish-space"]'))
+        r.querySelector('[data-action="publish-space"]').click()
+        assert.match(r.textContent, /muse\.example\/p\/a/)
+        el._updateSpace({ id: "a", html: page + "x" })
+        el._render()
+        assert.match(r.textContent, /out of date/)
+        r.querySelector('[data-action="close-sheet"]').click()
+        r.querySelector('[data-action="close-view"]').click()
+        r.querySelector('[data-action="open-space"][data-id="b"]').click()
+        r.querySelector('[data-action="share-space"]').click()
+        assert.equal(r.querySelector('[data-action="publish-space"]'), null)
+        assert.match(r.textContent, /cannot get a public link/)
+        r.querySelector('[data-action="share-connection"]').click()
+        assert.match(r.textContent, /Shared with a connection/)
+        el.remove()
+    })
+
+    it("deletes only after the confirmation, and then the space is gone", async () => {
+        const el = await phone("ch1-first-run")
+        await el.loadSetup("sp-del", base([{ tab: "goals" }], lib()))
+        const r = root(el)
+        r.querySelector('[data-action="tab"][data-id="library"]').click()
+        r.querySelector('[data-action="open-space"]').click()
+        r.querySelector('[data-action="delete-space-ask"]').click()
+        assert.match(r.textContent, /permanent/)
+        assert.ok(r.querySelector('[data-action="open-space"]') === null || el._spaceById("a"))
+        r.querySelector('[data-action="delete-space"]').click()
+        assert.equal(el._spaceById("a"), null)
+        assert.equal(el.lessonState().view, "library")
+        el.remove()
+    })
+
+    it("lets the tutor do share, publish and delete beats", async () => {
+        const el = await phone("ch1-first-run")
+        await el.loadSetup("sp-beats", base([{ tab: "library" }, { space: "a" }, { share: "a" }, { publish: "a" }, { delete: "a" }], lib()))
+        const inst = await createAdapter().attach(el)
+        for (let i = 0; i < 6; i++) await inst.actions.do({}, ctx())
+        assert.equal(el.lessonState().done, true)
+        assert.equal(el._spaceById("a"), null)
+        el.remove()
+    })
+})

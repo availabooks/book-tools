@@ -68,6 +68,18 @@ export function normalizeBeat(raw) {
     } else if (raw.row) {
         beat.expect = { kind: "setrow", id: String(raw.row) }
         beat.target = String(raw.row)
+    } else if (raw.share) {
+        beat.expect = { kind: "share", id: String(raw.share) }
+        beat.target = "share-" + raw.share
+    } else if (raw.publish) {
+        beat.expect = { kind: "publish", id: String(raw.publish) }
+        beat.target = "btn-publish-space"
+    } else if (raw.delete) {
+        beat.expect = { kind: "delete", id: String(raw.delete) }
+        beat.target = "btn-delete-space"
+    } else if (raw.space) {
+        beat.expect = { kind: "space", id: String(raw.space) }
+        beat.target = "space-" + raw.space
     } else if (raw.toggle) {
         const spec = typeof raw.toggle === "object" ? raw.toggle : { id: raw.toggle }
         beat.expect = { kind: "toggle", id: String(spec.id || ""), want: String(spec.want || "off") }

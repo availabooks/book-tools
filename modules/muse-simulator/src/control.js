@@ -146,6 +146,16 @@ MuseSimulator.prototype.nextControl = function () {
     if (exp.kind === "menu") return root.querySelector(`[data-action="open-menu"]`)
     if (exp.kind === "nav") return root.querySelector(`[data-action="drawer-nav"][data-id="${cssAttr(exp.id)}"]`)
     if (exp.kind === "setrow") return root.querySelector(`[data-action="setrow"][data-id="${cssAttr(exp.id)}"]`)
+    if (exp.kind === "space") return root.querySelector(exp.id ? `[data-action="open-space"][data-id="${cssAttr(exp.id)}"]` : `[data-action="open-space"]`)
+    if (exp.kind === "share" || exp.kind === "publish" || exp.kind === "delete") {
+        const id = cssAttr(exp.id || "")
+        const idq = id ? `[data-id="${id}"]` : ""
+        const confirm = exp.kind === "publish" ? "publish-space" : exp.kind === "delete" ? "delete-space" : ""
+        const opener = exp.kind === "delete" ? "delete-space-ask" : "share-space"
+        return (confirm && root.querySelector(`[data-action="${confirm}"]${idq}`))
+            || root.querySelector(`[data-action="${opener}"]${idq}`)
+            || root.querySelector(`[data-action="open-space"]${idq}`)
+    }
     if (exp.kind === "toggle") return root.querySelector(`[data-action="toggle"][data-id="${cssAttr(exp.id)}"]`)
     return null
 }

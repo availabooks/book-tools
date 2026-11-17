@@ -370,7 +370,7 @@ or `library`. `button` is a control id such as `create-goal`. `allow` and `deny`
 name an approval card. `idea` is `{ id, want }` with `want` of `accept` or
 `dismiss`. `drawer` opens the menu. `nav` is a sidebar destination such as
 `settings`. `row` is a settings row id such as `data`. `toggle` is a switch id,
-or `{ id, want }` with `want` of `off` or `on` (it defaults to off). `muse` is
+or `{ id, want }` with `want` of `off` or `on` (it defaults to off). `space`, `share`, `publish` and `delete` take the `id` of a Library Space (an item with `html` or `src`): the learner opens it, opens its Share sheet, approves a publish, or confirms a delete. See "Spaces" in `tools/modules/muse-simulator/README.md` for `kind`, `updateSpace` and the chat card. `muse` is
 one line or a list of lines. A beat that does not match falls through to free
 use: the tap still happens, and a typed line gets the small explore reply.
 
