@@ -1,7 +1,8 @@
 import { getJob, setJob, setLoadProgress } from "./state.js";
 import { generateClip, listVoices, findVoicewaveTab } from "./voicewave.js";
 import { uploadClip, checkAudioExists } from "./upload.js";
-import { getSettings, getBookVoices, setBookVoices } from "./settings.js";
+import { getSettings } from "./settings.js";
+import { currentBookNarration, fetchBookNarration, saveBookNarration } from "./bookNarration.js";
 import { currentPronunciations, fetchPronunciations, savePronunciations } from "./pronunciations.js";
 
 // The side panel stays open while switching between the availabooks.com tab
@@ -42,8 +43,8 @@ async function handleMessage(message) {
         return { ok: false, error: "Type a word or phrase to look for." };
       }
       return updateItems((item) => ({ ...item, selected: selectionRule(message.which, message.phrase)(item) }));
-    case "SET_VOICES":
-      return setVoices(message.voices);
+    case "SAVE_NARRATION":
+      return saveNarration(message.choices, message.version);
     case "LIST_VOICES":
       return voiceList();
     case "PREVIEW_VOICE":
@@ -130,8 +131,7 @@ function updateItems(change) {
 
 async function getState() {
   const job = await getJob();
-  const voices = job ? await getBookVoices(job.audioSlug) : null;
-  return { ok: true, job, voices };
+  return { ok: true, job, ...(await narrationFor(job)) };
 }
 
 // ---------------------------------------------------------------------------
@@ -202,7 +202,7 @@ async function loadBook() {
     };
     await updateQueue;
     await setJob(job);
-    return { ok: true, job, voices: await getBookVoices(job.audioSlug) };
+    return { ok: true, job, ...(await narrationFor(job)) };
   } finally {
     await setLoadProgress(null);
   }
@@ -212,12 +212,26 @@ async function loadBook() {
 // Voices
 // ---------------------------------------------------------------------------
 
-async function setVoices(voices) {
+/**
+ * The loaded book's narration choices for the panel, as
+ * { narration, narrationError }; both null when no book is loaded.
+ */
+async function narrationFor(job) {
+  if (!job) return { narration: null, narrationError: null };
+  try {
+    return { narration: await fetchBookNarration(job.audioSlug), narrationError: null };
+  } catch (err) {
+    return { narration: null, narrationError: err.message };
+  }
+}
+
+/** Saves the loaded book's voices, speed and notes to the app (bookNarration.js). */
+async function saveNarration(choices, version) {
   const job = await getJob();
   if (!job) {
     return { ok: false, error: "Load a book first." };
   }
-  return { ok: true, voices: await setBookVoices(job.audioSlug, voices) };
+  return saveBookNarration(job.audioSlug, choices, version ?? null, job.siteTabId);
 }
 
 async function voicewaveTab() {
@@ -247,7 +261,8 @@ async function previewVoice(voice, text, pronunciations) {
   }
   const job = await getJob();
   const list = pronunciations || (job ? await currentPronunciations(job.audioSlug).catch(() => []) : []);
-  const audioBase64 = await generateClip(await voicewaveTab(), text, voice, { pronunciations: list });
+  const narration = job ? await currentBookNarration(job.audioSlug).catch(() => null) : null;
+  const audioBase64 = await generateClip(await voicewaveTab(), text, voice, { pronunciations: list, speed: narration?.speed });
   return { ok: true, audioBase64 };
 }
 
@@ -283,7 +298,7 @@ async function startProcessing() {
     return { ok: false, error: "Load a book first." };
   }
 
-  const voices = await getBookVoices(job.audioSlug);
+  const { voices } = await fetchBookNarration(job.audioSlug);
   const selected = job.chapters.flatMap((chapter) => chapter.items).filter((item) => item.selected);
   if (selected.length === 0) {
     return { ok: false, error: "Nothing is selected." };
@@ -358,8 +373,8 @@ async function runLoop() {
       }
 
       const started = Date.now();
-      const voices = await getBookVoices(job.audioSlug);
-      const voice = voices[item.role];
+      const narration = await currentBookNarration(job.audioSlug);
+      const voice = narration.voices[item.role];
 
       await setItemStatus(chapterIndex, item.id, "generating");
       let audioBase64;
@@ -367,6 +382,7 @@ async function runLoop() {
         audioBase64 = await generateClip(await voicewaveTab(), item.text, voice, {
           midParagraph: item.midParagraph,
           pronunciations: await currentPronunciations(job.audioSlug),
+          speed: narration.speed,
         });
       } catch (err) {
         await setItemStatus(chapterIndex, item.id, "failed", err.message);

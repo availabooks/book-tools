@@ -185,14 +185,16 @@ async function downloadAudio(tabId, audioUrl) {
  * @param {number} tabId - The VoiceWave tab.
  * @param {string} text
  * @param {string} voice - VoiceWave voice id.
- * @param {{ midParagraph?: boolean, pronunciations?: { written: string, spoken: string }[] }} [options] -
+ * @param {{ midParagraph?: boolean, pronunciations?: { written: string, spoken: string }[], speed?: number | null }} [options] -
  *   midParagraph: another part of the same paragraph follows, so the pause
  *   after it is a sentence's, not a paragraph's. pronunciations: the shared
- *   list (pronunciations.js), applied to the text first.
+ *   list (pronunciations.js), applied to the text first. speed: the book's
+ *   own speed (bookNarration.js); the Options page's when not set.
  */
-export async function generateClip(tabId, text, voice, { midParagraph = false, pronunciations = [] } = {}) {
+export async function generateClip(tabId, text, voice, { midParagraph = false, pronunciations = [], speed = null } = {}) {
   const spoken = speakable(applyPronunciations(text, pronunciations));
-  const settings = await getSettings();
+  const settings = { ...(await getSettings()) };
+  if (speed) settings.speed = speed;
   // A clip far shorter than its text was cut off by VoiceWave; one more try.
   for (let attempt = 0; ; attempt++) {
     const clip = await requestClip(tabId, spoken, voice, settings);

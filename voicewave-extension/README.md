@@ -82,7 +82,11 @@ login goes along. If the page sends a token from `localStorage` or a CSRF token 
 3. Click the extension's toolbar icon to open the side panel, then **Load this book**. It reads `book.json` and every
    chapter, and checks which clips already exist. Clips that don't exist yet are selected.
 4. Pick the **heading** and **body** voices. **Load VoiceWave's voices** fills the pickers when a voice-list request
-   is set up, and **▶** plays a short sample in that voice (this uses VoiceWave credits).
+   is set up, and **▶** plays a short sample in that voice (this uses VoiceWave credits). **Speed** (blank uses the
+   Options page's) and **Notes** are also the book's own. All four are saved in the app's R2 for everyone narrating
+   the book (`GET`/`PUT /audio/<audioSlug>/narration`, saving needs publish access) as soon as one changes, and Start
+   saves first. Voices picked in this browser before this existed are shown for a book with nothing saved yet, and
+   saved with the next change or Start.
 5. Adjust the selection: **Missing / All / None / Headings / Body**, a chapter's checkbox, or individual items inside an
    expanded chapter. To change a voice for clips that already exist, select them (e.g. **Headings**) and Start.
    After fixing how a word is pronounced (for example `&c`, read "and-see" instead of "et cetera"), type it in the
@@ -104,6 +108,7 @@ works for any book.
 
 ## Files
 
+- `background/bookNarration.js`: loads and saves one book's voices, speed and notes.
 - `background/pronunciations.js`: loads, saves and applies the shared pronunciation list.
 - `content/extractBook.js`: reads `book.json` and every chapter's `#audio-manifest`. The text rules are copied from
   `../narration-extension/content/extract.js`, and the voice rule from `narration.js`. Keep all three in sync.

@@ -145,7 +145,7 @@ function renderProgress(job) {
   const failed = selected.filter((item) => item.status === "failed").length;
   const remaining = selected.filter((item) => item.status !== "done" && item.status !== "failed").length;
 
-  let text = `${done} of ${selected.length} selected done`;
+  let text = `${selected.length} selected · ${done} done`;
   if (failed) text += `, ${failed} failed`;
   if (job.running) {
     text += " · running";
@@ -306,21 +306,78 @@ function renderJob(job) {
   lastActiveKey = activeKey;
 }
 
-function renderVoices(voices) {
-  $("heading-voice").value = voices?.heading || "";
-  $("body-voice").value = voices?.body || "";
+// The loaded book's narration choices (voices, speed, notes), kept in the
+// app for everyone (background/bookNarration.js). `version` is what the next
+// save is checked against.
+let narration = null;
+
+function narrationStatus(text, warn = false) {
+  $("narration-status").textContent = text;
+  $("narration-status").classList.toggle("warn", warn);
+}
+
+function savedNarrationText() {
+  if (!narration?.version) return "Not saved for this book yet.";
+  return `Saved for everyone narrating this book, last ${new Date(narration.updatedAt).toLocaleString()}.`;
+}
+
+/**
+ * Shows a book's choices. `error` is why they couldn't be loaded.
+ * @param {object | null} next
+ * @param {string | null} [error]
+ */
+function renderNarration(next, error) {
+  narration = next;
+  $("heading-voice").value = next?.voices?.heading || "";
+  $("body-voice").value = next?.voices?.body || "";
+  $("book-speed").value = next?.speed ?? "";
+  $("book-notes").value = next?.notes || "";
+  if (error) {
+    narrationStatus(`${error} Changes here can't be saved until it loads.`, true);
+  } else if (!next) {
+    narrationStatus("");
+  } else if (next.fromBrowser) {
+    narrationStatus("These voices were picked in this browser before. Change anything, or press Start, to save them for everyone.", true);
+  } else {
+    narrationStatus(savedNarrationText());
+  }
+}
+
+function narrationOnScreen() {
+  const speedText = $("book-speed").value.trim();
+  return {
+    voices: { heading: $("heading-voice").value.trim(), body: $("body-voice").value.trim() },
+    speed: speedText ? Number(speedText) : null,
+    notes: $("book-notes").value.trim(),
+  };
+}
+
+function sameNarration(a, b) {
+  return a.voices.heading === b.voices.heading && a.voices.body === b.voices.body &&
+    (a.speed ?? null) === (b.speed ?? null) && (a.notes || "") === (b.notes || "");
 }
 
 // ---------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------
 
+/**
+ * Shows why an action didn't happen, next to the Start button. Chrome
+ * silently drops alert() in a side panel, so it can't be used here.
+ * @param {string} text - Empty to clear.
+ */
+function showError(text) {
+  $("action-error").textContent = text;
+  if (text) console.warn(text);
+}
+
 async function act(message) {
   const response = await sendMessage(message);
   if (!response?.ok) {
-    alert(response?.error || "Something went wrong.");
+    showError(response?.error || "Something went wrong.");
     return null;
   }
+  showError("");
   if (response.job !== undefined) renderJob(response.job);
   return response;
 }
@@ -337,7 +394,7 @@ $("load-btn").addEventListener("click", async () => {
     if (response) {
       openChapters.clear();
       renderJob(response.job);
-      renderVoices(response.voices);
+      renderNarration(response.narration, response.narrationError);
       if ($("pron-details").open && !pron.loaded) loadPronunciationList();
     }
   } finally {
@@ -346,7 +403,11 @@ $("load-btn").addEventListener("click", async () => {
 });
 
 $("start-btn").addEventListener("click", async () => {
-  await saveVoices();
+  // The run reads the voices from the app, so they must be saved first.
+  if (!(await saveNarration())) {
+    showError(`Not started: ${$("narration-status").textContent}`);
+    return;
+  }
   act({ type: "START" });
 });
 $("pause-btn").addEventListener("click", () => act({ type: "PAUSE" }));
@@ -391,22 +452,56 @@ $("phrase-input").addEventListener("keydown", (event) => {
   if (event.key === "Enter") selectPhrase();
 });
 
-async function saveVoices() {
-  if (!currentJob) return;
-  await sendMessage({
-    type: "SET_VOICES",
-    voices: { heading: $("heading-voice").value.trim(), body: $("body-voice").value.trim() },
-  });
+/**
+ * Saves the book's choices as shown, when they differ from what is saved
+ * (or were only this browser's picks). Returns false when they couldn't be
+ * saved, with the reason shown.
+ */
+async function saveNarration() {
+  if (!currentJob) return true;
+  if (!narration) {
+    // They load when the panel opens and with "Load this book"; a failed load
+    // (or a panel opened while the service worker was starting) leaves none.
+    // Try once more, keeping whatever is typed in the boxes.
+    const response = await sendMessage({ type: "GET_STATE" });
+    if (!response?.narration) {
+      const reason = response?.narrationError || response?.error || "No answer from the extension's background script.";
+      narrationStatus(`This book's narration settings couldn't be loaded, so they can't be saved. ${reason}`, true);
+      return false;
+    }
+    narration = response.narration;
+    if (!$("heading-voice").value.trim() && !$("body-voice").value.trim()) renderNarration(narration);
+  }
+  const choices = narrationOnScreen();
+  if (choices.speed !== null && !(choices.speed >= 0.5 && choices.speed <= 2)) {
+    narrationStatus("Speed must be from 0.5 to 2, or blank for the default.", true);
+    return false;
+  }
+  if (narration.version && !narration.fromBrowser && sameNarration(choices, narration)) return true;
+  narrationStatus("Saving…");
+  const response = await sendMessage({ type: "SAVE_NARRATION", choices, version: narration.version });
+  if (response?.ok) {
+    renderNarration(response.narration);
+    return true;
+  }
+  if (response?.conflict) {
+    renderNarration(response.conflict);
+    narrationStatus("Someone else changed this book's settings since you loaded them. Theirs are shown now; make your change again.", true);
+    return false;
+  }
+  narrationStatus(response?.error || "Couldn't save this book's narration settings.", true);
+  return false;
 }
-$("heading-voice").addEventListener("change", saveVoices);
-$("body-voice").addEventListener("change", saveVoices);
+for (const id of ["heading-voice", "body-voice", "book-speed", "book-notes"]) {
+  $(id).addEventListener("change", () => saveNarration());
+}
 
 $("load-voices-btn").addEventListener("click", async () => {
   $("voices-status").textContent = "Loading…";
   const response = await sendMessage({ type: "LIST_VOICES" });
   if (!response?.ok) {
     $("voices-status").textContent = "";
-    alert(response?.error || "Couldn't load voices.");
+    showError(response?.error || "Couldn't load voices.");
     return;
   }
   const list = $("voice-list");
@@ -436,7 +531,7 @@ async function preview(role, button) {
   try {
     const response = await sendMessage({ type: "PREVIEW_VOICE", voice, text: sampleText(role) });
     if (!response?.ok) {
-      alert(response?.error || "Preview failed.");
+      showError(response?.error || "Preview failed.");
       return;
     }
     new Audio(`data:audio/mpeg;base64,${response.audioBase64}`).play();
@@ -613,7 +708,7 @@ async function previewPronunciation(entry, button) {
       pronunciations: pronunciationsToSave().filter((row) => row.written && row.spoken),
     });
     if (!response?.ok) {
-      alert(response?.error || "Preview failed.");
+      showError(response?.error || "Preview failed.");
       return;
     }
     new Audio(`data:audio/mpeg;base64,${response.audioBase64}`).play();
@@ -658,5 +753,5 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 (async () => {
   const response = await sendMessage({ type: "GET_STATE" });
   renderJob(response?.job || null);
-  renderVoices(response?.voices);
+  renderNarration(response?.narration || null, response?.narrationError || null);
 })();

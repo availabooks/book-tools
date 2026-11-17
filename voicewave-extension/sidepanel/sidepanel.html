@@ -29,6 +29,14 @@
         <button id="preview-body" class="icon-btn" title="Hear a sample">▶</button>
       </div>
       <p class="hint">Everything else, including figure captions</p>
+      <div class="voice-row">
+        <label for="book-speed">Speed</label>
+        <input id="book-speed" type="number" min="0.5" max="2" step="0.05" placeholder="Default (Options page)" />
+      </div>
+      <p class="hint">This book's speaking speed; 1 is normal. Blank uses the Options page's.</p>
+      <label for="book-notes" class="notes-label">Notes about this book's narration</label>
+      <textarea id="book-notes" rows="3" placeholder="e.g. why these voices, words to watch"></textarea>
+      <p id="narration-status" class="hint"></p>
       <datalist id="voice-list"></datalist>
       <button id="load-voices-btn">Load VoiceWave's voices</button>
       <span id="voices-status" class="muted"></span>
@@ -56,6 +64,7 @@
       <div class="bar"><div id="bar-fill"></div></div>
       <p id="progress-summary"></p>
       <p id="job-error" class="error"></p>
+      <p id="action-error" class="error"></p>
       <div class="actions">
         <button id="start-btn">Start</button>
         <button id="pause-btn">Pause</button>

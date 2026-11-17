@@ -275,3 +275,19 @@ ul.items li.current {
 #pron-status.dirty {
   color: #b8860b;
 }
+
+/* This book's narration choices, saved in the app for everyone. */
+.notes-label {
+  display: block;
+  font-weight: 600;
+  margin-top: 4px;
+}
+#book-notes {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+  resize: vertical;
+}
+#narration-status.warn {
+  color: #b8860b;
+}
