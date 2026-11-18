@@ -2,7 +2,7 @@
   "name": "availabooks-author-tools",
   "displayName": "Availabooks Author Tools",
   "description": "Build and deploy Availabooks chapters/assessments to Cloudflare Pages without Python or API access",
-  "version": "0.0.15",
+  "version": "0.0.18",
   "publisher": "Availabookscom",
   "private": true,
   "repository": {
@@ -111,12 +111,16 @@
         "title": "Availabooks: Add Book…"
       },
       {
-        "command": "authorTools.generateChapterAudio",
-        "title": "Availabooks: Generate Chapter Audio (edge-tts)…"
-      },
-      {
         "command": "authorTools.manageChapterAudio",
         "title": "Availabooks: Manage Chapter Audio…"
+      },
+      {
+        "command": "authorTools.freezeAudio",
+        "title": "Availabooks: Freeze Audio (serve it from the book's Pages site)…"
+      },
+      {
+        "command": "authorTools.unfreezeAudio",
+        "title": "Availabooks: Unfreeze Audio (serve it from R2 to edit it)…"
       },
       {
         "command": "authorTools.adminNewBook",

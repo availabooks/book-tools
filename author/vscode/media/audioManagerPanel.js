@@ -26,13 +26,6 @@ const stamp = van.state(0);
 const selected = van.state(new Set());
 /** Clip number just jumped to (briefly highlighted), or 0. */
 const jumped = van.state(0);
-/**
- * Where the book's audio is served from, as sent by the extension: { host,
- * text, audioSlug, liveCount, r2Count, missingFromR2, missingEverywhere } or
- * { error }; null while it's being read.
- */
-const hosting = van.state(null);
-
 const SNIPPET_LENGTH = 140;
 
 function selectOnly(predicate) {
@@ -154,74 +147,6 @@ function Summary() {
   };
 }
 
-function hostingAction(type) {
-  errorText.val = "";
-  vscode.postMessage({ type, href: currentHref.val });
-}
-
-/**
- * Where readers load this book's clips from, with the one or two changes
- * that make sense from there (see tools/author/core/audioHost.js):
- * R2 → Pages; Pages with an R2 copy → R2 again, or remove the R2 copy;
- * Pages with no R2 copy → restore it.
- */
-function HostingCard() {
-  return () => {
-    const status = hosting.val;
-    const disabled = () => busy.val || hosting.val === null;
-    const actionButton = (type, icon, text, extraClass = "secondary") =>
-      button({ type: "button", class: extraClass, disabled, onclick: () => hostingAction(type) }, Icon(icon), text);
-    let body;
-    if (status === null) {
-      body = [p({ class: "hint" }, "Checking where this book's audio is served from…")];
-    } else if (status.error) {
-      body = [p({ class: "hint" }, `Couldn't check where this book's audio is served from: ${status.error}`)];
-    } else {
-      const actions = [];
-      if (status.host === "r2") {
-        actions.push(actionButton("servePages", "upload", "Serve audio from Pages…"));
-      } else {
-        if (status.r2Count > 0) {
-          actions.push(actionButton("serveR2", "refresh-cw", "Serve from R2 again…"));
-          actions.push(actionButton("removeR2", "x", "Remove R2 copy…", "secondary danger"));
-        }
-        if (status.missingFromR2 > status.missingEverywhere) {
-          actions.push(actionButton("restoreR2", "download", "Restore R2 copy…"));
-        }
-      }
-      const notes = [];
-      if (status.host === "r2" && status.missingEverywhere > 0) {
-        notes.push(`${status.missingEverywhere} clip(s) the published pages use aren't recorded yet; record them before serving from Pages.`);
-      }
-      if (status.host === "pages") {
-        notes.push(
-          status.r2Count > 0
-            ? "Narration is still recorded and edited in R2; changes reach readers at the next publish."
-            : "R2 has no copy, so clips listed below show as missing. Restore the R2 copy before recording or serving from R2.",
-        );
-      }
-      body = [
-        p({ class: "hosting-status" }, status.text),
-        ...notes.map((note) => p({ class: "hint" }, note)),
-        div({ class: "clip-actions" }, ...actions),
-      ];
-    }
-    return section(
-      { class: "card hosting" },
-      div(
-        { class: "toolbar" },
-        span({ class: "summary" }, "Where readers load audio from (published site)"),
-        button(
-          { type: "button", class: "outline", disabled, onclick: () => vscode.postMessage({ type: "refreshHosting" }) },
-          Icon("refresh-cw"),
-          "Check",
-        ),
-      ),
-      ...body,
-    );
-  };
-}
-
 function App() {
   return div(
     { class: "app" },
@@ -254,7 +179,6 @@ function App() {
       ),
     ),
     p({ class: "error", hidden: () => !errorText.val }, errorText),
-    HostingCard(),
     section(
       { class: "card" },
       div(
@@ -345,12 +269,6 @@ window.addEventListener("message", (event) => {
       break;
     case "busy":
       busy.val = message.busy;
-      break;
-    case "hostingLoading":
-      hosting.val = null;
-      break;
-    case "hosting":
-      hosting.val = message.status;
       break;
     case "error":
       errorText.val = message.text;

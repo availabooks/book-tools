@@ -65,8 +65,8 @@ editors (edit the markdown and JSON files directly instead).
 | `info show\|set\|unset\|hero` | Read or change config.json: title, authors, versions, TOC background. | Edit Book Info |
 | `instructions [--print]` | Finds (or creates) the book's `AGENTS.md`. | Edit AI Instructions |
 | `dictionary list\|add` | The book's custom spell-check words. | Spell-check "add word" |
-| `audio enable\|voices\|generate\|list\|delete\|regenerate` | Narration with edge-tts. | Generate / Manage Chapter Audio |
-| `audio host [status\|pages\|r2]`, `audio r2 remove\|restore` | Where readers load clips from (R2 or the book's Pages site), and the R2 copy. | Manage Chapter Audio's "Where readers load audio from" |
+| `audio enable\|voices\|generate\|list\|delete\|regenerate` | Narration with edge-tts. | Manage Chapter Audio |
+| `audio host [status\|pages\|r2]`, `audio r2 remove\|restore` | Where readers load clips from (R2 or the book's Pages site), and the R2 copy. | Manage Audio ▸ Freeze / Unfreeze Audio |
 | `access list\|add\|remove` | Who can publish the book. | Manage Book Access |
 | `init --title <t>` | Turns a freshly cloned empty repo into a new book. | Initialize New Book |
 | `add <repo>` | Clones a book into `./books/` and sets it up. | Add Book |

@@ -125,40 +125,41 @@ A paragraph longer than 120 words is narrated in parts of whole sentences, each
 its own clip, so a listener can skip within it and the highlight follows along.
 To change the limit, set `audioChunkWords` in config.json (`0` keeps every
 paragraph as one clip). Changing it gives the long paragraphs new clip ids, so
-they need recording again. So stage or publish once more, then run
-**Generate Chapter Audio**. If you run it on a book without audio, the error has
+they need recording again. So stage or publish once more, then record them with
+**Manage Chapter Audio**. If you open it on a book without audio, the error has
 an **Enable Audio** button that turns it on and offers to restage.
 
-To fix individual clips, use **Manage Chapter Audio** (under Publish, or
-**Availabooks: Manage Chapter Audio…** in the Command Palette). Pick the site
+To record or fix clips, use **Manage Chapter Audio** (under Manage Audio, or
+**Availabooks: Manage Chapter Audio…** in the Command Palette). It works only
+while the audio is unfrozen (see below). Pick the site
 and chapter, and a panel lists every narrated paragraph with whether it has
-audio and a player for the ones that do. Check the rows you want, then click
+audio and a player for the ones that do. Check the rows you want (**Select ▸
+Missing** picks every paragraph without a clip), then click
 **Regenerate selected** to re-record them with the book's voices, or **Delete
 selected** to remove the clips. Clips are shared by id between the staged and
 published sites, so deleting one removes it from both.
 
-#### Where readers load audio from
+#### Freezing audio
 
-Clips are recorded and stored in R2, and by default readers load them from
-there too. Each clip a reader plays costs a little. Once a book's narration is
-settled, the **Where readers load audio from** card at the top of Manage Chapter
-Audio can move playback to the book's own Pages site, where serving files is
-free:
+The **Manage Audio** group in the sidebar shows whether the book's audio is
+frozen, with one button to change it:
 
-- **Serve audio from Pages…** checks that every clip the published pages use is
-  recorded, then publishes the book with its clips copied into the site
-  (`audio/<id>.mp3`). Clips are downloaded once into `local/audio-cache/<book>`
-  and reused by later builds.
-- **Serve from R2 again…** publishes the book so its pages load clips from R2.
-- **Remove R2 copy…** deletes the book's clips from R2 to save storage. It only
-  runs once the published site really serves every clip, and asks you to type
-  the book's name.
-- **Restore R2 copy…** puts the clips back into R2, downloading them from the
-  book's site, so the book can be narrated again or served from R2.
+- **Unfrozen** (the default) is the editable form. Readers load clips from R2,
+  and **Manage Chapter Audio** can record, re-record and delete them. Each clip a
+  reader plays costs a little.
+- **Freeze Audio** makes the audio available in its stable form, served from the
+  book's own Pages site, where playing it costs nothing. It checks that every
+  clip the published pages use is recorded, then publishes the book with its
+  clips copied into the site (`audio/<id>.mp3`). Clips are downloaded once into
+  `local/audio-cache/<book>` and reused by later builds. Manage Chapter Audio is
+  turned off while the audio is frozen.
+- **Unfreeze Audio** puts the audio back in its editable form. It copies back
+  into R2 any clip R2 no longer has (from the book's site), then publishes the
+  book so its pages load clips from R2 again.
 
-You can keep recording while a book is served from Pages: new clips go to R2,
-and each publish copies them into the site. Until then, the player falls back to
-R2 for any clip the site doesn't have. The setting is kept by the app, not
+Freezing keeps the R2 copy, so unfreezing is quick. To save R2 storage, the CLI
+can remove it (`availabooks audio r2 remove --confirm <book>`) once the book is
+frozen; Unfreeze Audio restores it. The setting is kept by the app, not
 config.json, so every author's publish uses it. **Edit Book Info** shows it.
 
 ### The wizard
@@ -168,7 +169,7 @@ activity bar** (the vertical bar on the left edge of the window). Click it to
 open the "Availabooks" panel — a small wizard, not just a list:
 
 1. Pick a task: **Edit**, **Version Control**, **Preview**, **Publish**,
-   **Manage Access**, or **AI Prompts**.
+   **Manage Audio**, **Manage Access**, or **AI Prompts**.
 2. Click a button. Output streams live into the panel's log pane, with a
    status line at the top of it.
 

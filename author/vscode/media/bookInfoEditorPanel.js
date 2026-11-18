@@ -160,7 +160,7 @@ function voiceLabel(name) {
 /**
  * The "Audio Narration" card: the audioEnabled switch, plus the book's two
  * narration voices and speaking rate (config.json's "narration" block) used
- * by Generate Chapter Audio.
+ * when clips are recorded.
  */
 function AudioSection() {
   const narration = formData.narration || {};
@@ -182,7 +182,7 @@ function AudioSection() {
     ),
     p(
       { class: "field-hint" },
-      "Gives every narratable paragraph a stable audio id and adds the audio player to chapter pages. It takes effect the next time you stage or publish the book, and Generate Chapter Audio works only on a site staged or published with it on.",
+      "Gives every narratable paragraph a stable audio id and adds the audio player to chapter pages. It takes effect the next time you stage or publish the book, and clips can be recorded only for a site staged or published with it on.",
     ),
     div(
       { hidden: () => !audioEnabled.val },
@@ -215,7 +215,7 @@ function AudioSection() {
         ),
         p(
           { class: "field-hint" },
-          "The edge-tts voices every chapter is narrated with. Changing them doesn't re-voice clips you already made: choose \"Regenerate every paragraph\" in Generate Chapter Audio for that. Click Save to keep the change.",
+          "The edge-tts voices every chapter is narrated with. Changing them doesn't re-voice clips you already made: select them in Manage Chapter Audio and click Regenerate selected for that. Click Save to keep the change.",
         ),
         p(
           { class: "field-hint" },

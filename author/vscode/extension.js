@@ -7,7 +7,8 @@ const { listAiPrompts, PROMPTS_DIR } = require("./aiPrompts");
 const { openAssessmentEditor } = require("./assessmentEditor");
 const { ChapterEditorProvider, CHAPTER_EDITOR_VIEW_TYPE } = require("./chapterEditor");
 const { openBookInfoEditor } = require("./bookInfoEditor");
-const { openAudioManager } = require("./audioManager");
+const { openAudioManager, closeAudioManagers } = require("./audioManager");
+const audioHost = require("availabooks-author-core/audioHost");
 const { deployPreview, deployInterviews, stagePreview } = require("./staticDeploy");
 const {
   PUBLIC_SITE_ORIGIN: NARRATION_SITE_ORIGIN,
@@ -46,6 +47,8 @@ const {
 
 let selectedBookPath;
 let extensionContext;
+/** Set in activate(): moves the sidebar to a book chosen from a command's book picker. */
+let selectedBookListener;
 
 // GitHub's own username rule: alphanumerics and single inner hyphens, at
 // most 39 characters.
@@ -137,6 +140,8 @@ async function resolveBook() {
     return undefined;
   }
   rememberSelectedBookPath(picked.bookPath);
+  // Show the book chosen here in the sidebar too.
+  selectedBookListener?.(picked.bookPath);
   return selectedBookPath;
 }
 
@@ -536,7 +541,7 @@ class AuthorToolsController {
     // GitHub login gh is signed in as, for the Admin Tools card: undefined
     // until first checked (when that card opens), "" when signed out.
     this.githubUser = undefined;
-    // Latest Generate Chapter Audio progress shown under its sidebar button
+    // Latest re-recording progress, shown under Manage Chapter Audio's sidebar button
     // (see setAudioProgress), and the source the sidebar's Cancel trips
     // while a run is going.
     this.audioProgress = null;
@@ -545,13 +550,48 @@ class AuthorToolsController {
   }
 
   /**
-   * Shows Generate Chapter Audio's progress under its sidebar button, and
+   * Shows re-recording progress under Manage Chapter Audio's sidebar button, and
    * remembers it so a sidebar that's re-opened mid-run catches up.
    * @param {{ active: boolean, percent?: number, message: string, error?: boolean } | null} update
    */
   setAudioProgress(update) {
     this.audioProgress = update;
     this.broadcast({ type: "audioProgress", progress: update });
+  }
+
+  /**
+   * Looks up whether the selected book's audio is frozen (served from its
+   * Pages site) or editable (served from R2), for the Manage Audio card.
+   * Sends host: null while checking or when the check fails.
+   */
+  async refreshAudioHost() {
+    const bookDir = this.selectedBookPath;
+    const config = bookDir && readConfig(bookDir);
+    const send = (host, checkError) =>
+      this.broadcast({
+        type: "audioHost",
+        bookPath: bookDir,
+        audioEnabled: Boolean(config && config.audioEnabled),
+        host,
+        error: checkError || "",
+      });
+    if (!bookDir || !config) {
+      send(null);
+      return;
+    }
+    send(null);
+    try {
+      const { host } = await audioHost.fetchAudioHosting(audioHost.audioSlugFor(bookDir));
+      if (bookDir === this.selectedBookPath) {
+        this.audioHost = host;
+        send(host);
+      }
+    } catch (error) {
+      if (bookDir === this.selectedBookPath) {
+        this.audioHost = undefined;
+        send(null, `Couldn't check whether the audio is frozen: ${error.message || error}`);
+      }
+    }
   }
 
   /**
@@ -767,7 +807,9 @@ class AuthorToolsController {
    */
   setSelectedBookPath(bookDir) {
     this.selectedBookPath = bookDir;
-    this.context.workspaceState.update(SELECTED_BOOK_KEY, bookDir);
+    // Commands run from the palette or a sidebar button (withBookAndConfig)
+    // read the module-level selection, so keep it in step with the sidebar.
+    rememberSelectedBookPath(bookDir);
   }
 
   /**
@@ -1005,8 +1047,14 @@ class AuthorToolsController {
       case "initializeBook":
         this.handleInitializeBook();
         break;
-      case "generateChapterAudio":
-        vscode.commands.executeCommand("authorTools.generateChapterAudio");
+      case "freezeAudio":
+        vscode.commands.executeCommand("authorTools.freezeAudio");
+        break;
+      case "unfreezeAudio":
+        vscode.commands.executeCommand("authorTools.unfreezeAudio");
+        break;
+      case "refreshAudioHost":
+        this.refreshAudioHost();
         break;
       case "manageChapterAudio":
         vscode.commands.executeCommand("authorTools.manageChapterAudio");
@@ -2174,7 +2222,7 @@ async function offerToEnableAudio(bookDir) {
   }
   const STAGE = "Stage Preview Online";
   const next = await vscode.window.showInformationMessage(
-    "Audio is enabled. Stage the preview (or publish) again so its pages get audio ids, then run Generate Chapter Audio.",
+    "Audio is enabled. Stage the preview (or publish) again so its pages get audio ids, then record them with Manage Chapter Audio.",
     STAGE,
   );
   if (next === STAGE) {
@@ -2224,88 +2272,6 @@ async function pickNarrationSite(bookDir, config, siteSlug) {
     baseUrl = `${baseUrl.replace(/\/$/, "")}/${version}`;
   }
   return baseUrl.replace(/\/$/, "");
-}
-
-/**
- * "Generate Chapter Audio (edge-tts)": narrates one or all chapters of the
- * published book or a staged preview with the book's two edge-tts voices,
- * and uploads every clip (see narration.js). Ids come from the deployed
- * page's #audio-manifest; since they're content hashes, clips made from a
- * staged manuscript are used as-is once it's published.
- * @param {string} bookDir
- * @param {object} config - Parsed config.json.
- * @param {AuthorToolsController} controller - Shows progress in the sidebar.
- */
-async function generateChapterAudio(bookDir, config, controller) {
-  const target = await pickNarrationTarget(bookDir, config);
-  if (!target) {
-    return;
-  }
-  const { baseUrl, isPublished, chapters } = target;
-  const ALL = "$(list-flat) All chapters";
-  const chapterChoice = await vscode.window.showQuickPick(
-    [
-      { label: ALL, description: `${chapters.length} chapters` },
-      ...chapters.map((chapter) => ({ label: chapter.title, description: chapter.label, chapter })),
-    ],
-    { title: `Generate audio for which ${isPublished ? "published" : "staged"} chapter?`, matchOnDescription: true },
-  );
-  if (!chapterChoice) {
-    return;
-  }
-  const selected = chapterChoice.chapter ? [chapterChoice.chapter] : chapters;
-
-  let narration = config.narration || {};
-  const hasVoices = Boolean(narration.headingVoice && narration.bodyVoice);
-  let voicesChanged = false;
-  const modeItems = [
-    { label: "Only paragraphs without audio", description: "Recommended", mode: "missing" },
-    { label: "Regenerate every paragraph", description: "Overwrites existing clips", mode: "all" },
-  ];
-  if (hasVoices) {
-    modeItems.push({
-      label: "$(settings) Change voices…",
-      description: `headings: ${narration.headingVoice} · body: ${narration.bodyVoice}`,
-      mode: "voices",
-    });
-  }
-  let modeChoice = await vscode.window.showQuickPick(modeItems, { title: "Which paragraphs?" });
-  if (!modeChoice) {
-    return;
-  }
-
-  try {
-    if (!hasVoices || modeChoice.mode === "voices") {
-      const chosen = await chooseNarrationVoices(bookDir, narration);
-      if (!chosen) {
-        return;
-      }
-      voicesChanged = hasVoices;
-      narration = chosen;
-    }
-  } catch (error) {
-    vscode.window.showErrorMessage(String(error.message || error));
-    return;
-  }
-  if (modeChoice.mode === "voices") {
-    modeChoice = await vscode.window.showQuickPick(modeItems.slice(0, 2), {
-      title: "Which paragraphs? (choose \"Regenerate every paragraph\" to re-voice existing clips)",
-    });
-    if (!modeChoice) {
-      return;
-    }
-  }
-
-  const scope = selected.length === 1 ? selected[0].label : "all chapters";
-  await runNarrationWithProgress(controller, {
-    baseUrl,
-    isPublished,
-    chapters: selected,
-    mode: modeChoice.mode,
-    narration,
-    scope,
-    voicesChanged,
-  });
 }
 
 /**
@@ -2416,7 +2382,7 @@ async function runNarrationWithProgress(controller, { baseUrl, isPublished, chap
           // Every page predates audioEnabled, so there was nothing to narrate.
           const where = isPublished ? "The published site" : "This staged preview";
           const action = isPublished ? "Publish Manuscript to Web" : "Stage Preview Online";
-          const message = `${where} was built before audio was enabled, so its chapters have no audio ids. ${action} again, then rerun Generate Chapter Audio.`;
+          const message = `${where} was built before audio was enabled, so its chapters have no audio ids. ${action} again, then record them with Manage Chapter Audio.`;
           log(`\n${message}`);
           controller.setAudioProgress({ active: false, message, error: true });
           vscode.window.showErrorMessage(message, action).then((choice) => {
@@ -2491,6 +2457,18 @@ async function narrationVoicesFor(bookDir) {
  * @param {AuthorToolsController} controller - Shows regenerate progress in the sidebar.
  */
 async function manageChapterAudio(context, bookDir, config, controller) {
+  let host;
+  try {
+    ({ host } = await audioHost.fetchAudioHosting(audioHost.audioSlugFor(bookDir)));
+  } catch (error) {
+    vscode.window.showErrorMessage(`Couldn't check whether this book's audio is frozen: ${error.message || error}`);
+    return;
+  }
+  if (host === "pages") {
+    vscode.window.showWarningMessage("This book's audio is frozen. Unfreeze it (Manage Audio ▸ Unfreeze Audio) to edit its clips.");
+    controller.refreshAudioHost();
+    return;
+  }
   const target = await pickNarrationTarget(bookDir, config);
   if (!target) {
     return;
@@ -2510,16 +2488,6 @@ async function manageChapterAudio(context, bookDir, config, controller) {
     initialHref: chapterChoice.chapter.href,
     log,
     bookDir,
-    config,
-    // Switching where the book's audio is served from publishes it, the same
-    // way Publish Manuscript does.
-    publish: async () => {
-      const authorName = await ensureOwnDraftReady(bookDir, log);
-      if (authorName === null) {
-        throw new Error("Publishing was cancelled, so where the audio is served from takes effect at the next publish.");
-      }
-      return deployPreview(bookDir, config, log);
-    },
     regenerate: async (chapter, ids) => {
       let narration;
       try {
@@ -2541,6 +2509,115 @@ async function manageChapterAudio(context, bookDir, config, controller) {
         scope: `${ids.length} clip${ids.length === 1 ? "" : "s"} of ${chapter.label}`,
       });
     },
+  });
+}
+
+/**
+ * Publishes the shared manuscript the way Publish Manuscript does, for a
+ * freeze or unfreeze, which takes effect only once the book is rebuilt.
+ * @param {string} bookDir
+ * @param {object} config - Parsed config.json.
+ */
+async function publishForAudio(bookDir, config) {
+  const authorName = await ensureOwnDraftReady(bookDir, log);
+  if (authorName === null) {
+    throw new Error("Publishing was cancelled. The change takes effect the next time the book is published.");
+  }
+  return deployPreview(bookDir, config, log);
+}
+
+/**
+ * "Freeze Audio": serves the book's narration in its stable form from the
+ * book's own Pages site. Checks first that every clip the published pages use
+ * is recorded, then confirms, switches and publishes (see audioHost.js).
+ * @param {string} bookDir
+ * @param {object} config - Parsed config.json.
+ * @param {AuthorToolsController} controller
+ */
+async function freezeAudio(bookDir, config, controller) {
+  if (!config.audioEnabled) {
+    vscode.window.showWarningMessage("This book doesn't have audio enabled.");
+    return;
+  }
+  const publish = () => publishForAudio(bookDir, config);
+  let check;
+  await runWithProgress("Checking the book's audio", async () => {
+    log("\n$ check: freeze audio (serve it from the book's Pages site)");
+    check = await audioHost.serveFromPages(bookDir, config, { dryRun: true, publish }, log);
+  });
+  if (!check) {
+    return;
+  }
+  const FREEZE = "Freeze and Publish";
+  const choice = await vscode.window.showWarningMessage(
+    "Freeze this book's audio?",
+    {
+      modal: true,
+      detail: `Readers will get the audio in its stable form, served from the book's own Pages site. ${check.liveCount} clips (${(check.liveBytes / 1e6).toFixed(1)} MB) are copied into the site and the shared manuscript is published. Clips can't be edited while the audio is frozen; unfreeze it to edit them again.`,
+    },
+    FREEZE,
+  );
+  if (choice !== FREEZE) {
+    return;
+  }
+  // An open Manage Chapter Audio panel would let clips be edited while frozen.
+  closeAudioManagers(bookDir);
+  await runWithProgress("Freezing audio", async () => {
+    try {
+      const result = await audioHost.serveFromPages(bookDir, config, { publish }, log);
+      vscode.window.showInformationMessage(`Audio is frozen: readers load it from the book's Pages site. ${result.url}`);
+    } finally {
+      controller.refreshAudioHost();
+    }
+  });
+}
+
+/**
+ * "Unfreeze Audio": serves the book's narration in its editable form from R2
+ * again, so its clips can be re-recorded. First copies back into R2 any clip
+ * the published pages use that R2 no longer has, then switches and publishes.
+ * @param {string} bookDir
+ * @param {object} config - Parsed config.json.
+ * @param {AuthorToolsController} controller
+ */
+async function unfreezeAudio(bookDir, config, controller) {
+  const publish = () => publishForAudio(bookDir, config);
+  let status;
+  await runWithProgress("Checking the book's audio", async () => {
+    log("\n$ check: unfreeze audio (serve it from R2)");
+    status = await audioHost.audioStatus(bookDir, config, log);
+  });
+  if (!status) {
+    return;
+  }
+  const toRestore = status.missingFromR2.length - status.missingEverywhere.length;
+  const UNFREEZE = "Unfreeze and Publish";
+  const choice = await vscode.window.showWarningMessage(
+    "Unfreeze this book's audio?",
+    {
+      modal: true,
+      detail: `Readers will get the audio in its editable form, served from R2, so you can re-record and change clips with Manage Chapter Audio. ${toRestore > 0 ? `${toRestore} clips are copied back into R2 from the book's site first. ` : ""}The shared manuscript is published.`,
+    },
+    UNFREEZE,
+  );
+  if (choice !== UNFREEZE) {
+    return;
+  }
+  await runWithProgress("Unfreezing audio", async () => {
+    try {
+      if (toRestore > 0) {
+        const restored = await audioHost.restoreR2Copy(bookDir, config, {}, log);
+        const unrecoverable = new Set(status.missingEverywhere);
+        const failed = restored.failed.filter((id) => !unrecoverable.has(id));
+        if (failed.length) {
+          throw new Error(`${failed.length} clip(s) couldn't be copied back into R2 (see the output), so the audio is still frozen. Try again.`);
+        }
+      }
+      const result = await audioHost.serveFromR2(bookDir, config, { publish }, log);
+      vscode.window.showInformationMessage(`Audio is unfrozen: readers load it from R2, and its clips can be edited. ${result.url}`);
+    } finally {
+      controller.refreshAudioHost();
+    }
   });
 }
 
@@ -2582,7 +2659,8 @@ function activate(context) {
   authClient.init(context);
 
   const controller = new AuthorToolsController(context);
-  const provider = new AuthorToolsViewProvider(context, controller);
+  selectedBookListener = (bookDir) => controller.selectBook(bookDir);
+  const provider =new AuthorToolsViewProvider(context, controller);
   // Picks up a superuser flag the cached profile doesn't have yet (e.g. a
   // session from before /api/auth/me reported it) without ever prompting.
   authClient.refreshProfileQuietly().then(() => controller.pushState());
@@ -2756,12 +2834,16 @@ function activate(context) {
       controller.handleAdminOpenOnGitHub(),
     ),
 
-    vscode.commands.registerCommand("authorTools.generateChapterAudio", () =>
-      withBookAndConfig((bookDir, config) => generateChapterAudio(bookDir, config, controller)),
-    ),
-
     vscode.commands.registerCommand("authorTools.manageChapterAudio", () =>
       withBookAndConfig((bookDir, config) => manageChapterAudio(context, bookDir, config, controller)),
+    ),
+
+    vscode.commands.registerCommand("authorTools.freezeAudio", () =>
+      withBookAndConfig((bookDir, config) => freezeAudio(bookDir, config, controller)),
+    ),
+
+    vscode.commands.registerCommand("authorTools.unfreezeAudio", () =>
+      withBookAndConfig((bookDir, config) => unfreezeAudio(bookDir, config, controller)),
     ),
   );
 }

@@ -55,22 +55,6 @@ button.danger {
   margin-left: 0.5rem;
 }
 
-/* Where readers load audio from (HostingCard). */
-.card.hosting .hosting-status {
-  margin-bottom: 0.5rem;
-  font-weight: 600;
-}
-
-.card.hosting .hint {
-  margin-bottom: 0.5rem;
-}
-
-.card.hosting .clip-actions button {
-  width: auto;
-  margin: 0;
-  padding: 0.25rem 0.65rem;
-}
-
 table.clips {
   width: 100%;
   margin: 0;
