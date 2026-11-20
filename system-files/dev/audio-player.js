@@ -131,6 +131,40 @@
         return el.classList.contains("audio-chunk") ? el.parentElement : null
     }
 
+    // Blocks the reader works through rather than listens to: a RECAP
+    // (recap.js) and an EPIC interview (interview.js). They have no clip of
+    // their own, so narration running on through them would talk over the
+    // reader's work. Playing on its own, the narrator stops at each one with
+    // the clip after it loaded; pressing play carries on from there.
+    const STOP_BLOCK_SELECTOR = "div.recap, div.knowledge-check, div.interview"
+
+    /**
+     * Clip index → the stop block that comes just before that clip's
+     * element. A clip with no element of its own (a chapter act's line)
+     * never starts a gate; the next clip that has one does.
+     */
+    const stopBefore = new Map()
+    {
+        const stops = Array.from(document.querySelectorAll(STOP_BLOCK_SELECTOR))
+            .filter((block) => !block.parentElement || !block.parentElement.closest(STOP_BLOCK_SELECTOR))
+        let lastEl = null
+        let s = 0
+        clips.forEach((clip, i) => {
+            const el = narrationEl(clip.id)
+            if (!el) return
+            let gate = null
+            while (s < stops.length && (stops[s].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+                // Before el, and (since stops run in document order) after lastEl.
+                if (!lastEl || (lastEl.compareDocumentPosition(stops[s]) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+                    gate = gate || stops[s]
+                }
+                s += 1
+            }
+            if (gate) stopBefore.set(i, gate)
+            lastEl = el
+        })
+    }
+
     // Fetches the clip after i ahead of time, so the next part of a long
     // paragraph starts without a pause. Clips are served as immutable, so
     // the browser keeps this copy for when the player asks for it.
@@ -233,7 +267,7 @@
      * text, and points audio.src at the new clip (without starting playback).
      * @param {number} i - Clip index to make current.
      */
-    function loadClip(i) {
+    function loadClip(i, { scroll = true } = {}) {
         const previous = clips[index]
         if (previous) {
             const previousEl = narrationEl(previous.id)
@@ -260,12 +294,45 @@
             currentEl.classList.add("now-reading")
             const parent = readingParent(currentEl)
             if (parent) { parent.classList.add("now-reading-parent") }
-            const rect = currentEl.getBoundingClientRect()
-            const inView = rect.top >= 0 && rect.bottom <= window.innerHeight
-            if (!inView) {
-                currentEl.scrollIntoView({ behavior: "smooth", block: "center" })
-            }
+            if (scroll) { showAboveBar(currentEl) }
         }
+    }
+
+    /**
+     * The lowest point of the window the player's controls leave uncovered.
+     */
+    function visibleBottom() {
+        const control = !bar.hidden ? bar : (!reopenButton.hidden ? reopenButton : null)
+        if (!control) return window.innerHeight
+        const top = control.getBoundingClientRect().top
+        return top > 0 ? Math.min(window.innerHeight, top - 8) : window.innerHeight
+    }
+
+    /**
+     * Scrolls el into the part of the window the player's controls don't
+     * cover, unless it is already there. A block taller than that space is
+     * lined up by its top, so the reading starts in view.
+     * @param {Element} el - The element being read, or a block to show.
+     * @param {"center" | "start"} [align] - Where to put el when it moves.
+     */
+    function showAboveBar(el, align = "center") {
+        const rect = el.getBoundingClientRect()
+        const top = visibleTop()
+        const bottom = visibleBottom()
+        if (rect.top >= top && rect.bottom <= bottom) return
+        const room = Math.max(bottom - top, 0)
+        const offset = align === "start" || rect.height > room * 0.8
+            ? Math.min(room * 0.15, 80)
+            : (room - rect.height) / 2
+        window.scrollTo({ top: window.scrollY + rect.top - top - offset, behavior: "smooth" })
+    }
+
+    /** The highest point of the window below the chapter's fixed header. */
+    function visibleTop() {
+        const header = document.querySelector(".entry-header")
+        if (!header) return 0
+        const rect = header.getBoundingClientRect()
+        return rect.bottom > 0 && rect.top <= 0 && getComputedStyle(header).position === "fixed" ? rect.bottom + 8 : 0
     }
 
     function setPlaying(next) {
@@ -278,6 +345,7 @@
     function play() {
         resumeBy = null
         setPlaying(true)
+        statusEl.textContent = `${index + 1} of ${clips.length}`
         // Only one voice at a time: a playing tutor lesson (tutor.js) stops talking.
         document.dispatchEvent(new CustomEvent("availatutor:pause-request"))
         // loadClip points at the clip's first source. If that already failed while paused, use
@@ -353,10 +421,37 @@
     function advance() {
         if (index + 1 >= clips.length) {
             pause()
+            // The chapter's narration is done: fold the bar down to its
+            // headphones button, out of the way of the end of the chapter.
+            minimize()
             return
         }
-        loadClip(index + 1)
+        const next = index + 1
+        const stop = stopBefore.get(next)
+        if (stop) {
+            // A RECAP or EPIC block comes next: stop for the reader to work
+            // through it. The clip after it is loaded, so play carries on there.
+            pause()
+            loadClip(next, { scroll: false })
+            emitAudio("availaaudio:clip")
+            showAboveBar(stop, "start")
+            statusEl.textContent = `${index + 1} of ${clips.length} · paused · press play to go on`
+            return
+        }
+        loadClip(next)
         play()
+    }
+
+    /** Hides the bar behind its headphones button. */
+    function minimize() {
+        bar.hidden = true
+        reopenButton.hidden = false
+    }
+
+    /** Shows the bar again. */
+    function restore() {
+        reopenButton.hidden = true
+        bar.hidden = false
     }
 
     // ...and the other way round: a tutor lesson starting stops chapter narration.
@@ -499,15 +594,8 @@
         })
     }
 
-    closeButton.addEventListener("click", () => {
-        bar.hidden = true
-        reopenButton.hidden = false
-    })
-
-    reopenButton.addEventListener("click", () => {
-        reopenButton.hidden = true
-        bar.hidden = false
-    })
+    closeButton.addEventListener("click", minimize)
+    reopenButton.addEventListener("click", restore)
 
     // Callouts whose label is an inline ::before on their first paragraph
     // (see css.css) — .objectives' label is a block ::before on the div itself.
@@ -566,10 +654,7 @@
         if (!el) { return }
         const i = clips.findIndex((clip) => clip.id === el.dataset.audioId)
         if (i === -1) { return }
-        if (bar.hidden) {
-            bar.hidden = false
-            reopenButton.hidden = true
-        }
+        if (bar.hidden) { restore() }
         skipTo(i)
     })
 

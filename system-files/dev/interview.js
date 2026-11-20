@@ -69,6 +69,8 @@
     // typed after leaving voice mode, so the card isn't read aloud
     const FEEDBACK_COMMAND = "Feedback"
     const TYPED_DEBRIEF_COMMAND = "(OOC) Debrief"
+    // a short form of FEEDBACK_COMMAND, quicker to type on a phone
+    const FEEDBACK_SHORT = "FB"
 
     // the card's list fields, in the order the prompt asks for them and the block shows them
     const NOTE_FIELDS = [
@@ -176,7 +178,7 @@
             `- Switch this chat to voice mode now (the voice or headphones button next to the message box), then say "${START_COMMAND}" to start. You'll set the scene and speak first.`,
             "- I'm running the interview: ask questions before giving opinions, and expect the interviewee not to volunteer everything.",
             "- Say \"Hint\" any time for a nudge about what to ask next.",
-            `- Say "${END_COMMAND}" when I'm finished. Then leave voice mode and type "${FEEDBACK_COMMAND}" to get the results as text, ready to copy back into the book.`,
+            `- Say "${END_COMMAND}" when I'm finished. Then leave voice mode and type "${FEEDBACK_COMMAND}" (or just "${FEEDBACK_SHORT}") to get the results as text, ready to copy back into the book.`,
             `- No voice mode? Type "${START_COMMAND}" and type the interview instead.`,
             "Then wait for me.",
             "",
@@ -191,13 +193,14 @@
             "   - (OOC) or \"out of character\" followed by a question: answer briefly as a plain assistant, then wait.",
             "   - (OOC) Resume: pick up exactly where we left off.",
             `   - "${END_COMMAND}" or "${END_ALTERNATE}": the interview is over. Step out of the scene and say only: "That's the end of the interview. Once you've left voice mode, type ${FEEDBACK_COMMAND} to get your results. You can copy the feedback and paste it back in your book to see how you did." Give no feedback, scores, or comments yet, not even a summary, then wait.`,
-            `   - My first message after "${END_COMMAND}", unless it's "${FEEDBACK_COMMAND}": don't give feedback yet. Ask only: "Ready for your feedback? Type yes or ${FEEDBACK_COMMAND}." If I answer yes (or ready, sure, ok), treat it as "${FEEDBACK_COMMAND}". Speech recognition may add a word or punctuation ("End the interview.", "end conversation please"): treat those as the command too.`,
-            `   - "${FEEDBACK_COMMAND}" or ${TYPED_DEBRIEF_COMMAND}: reply with the debrief card below. If the interview hasn't been ended yet, this ends it.`,
+            `   - My first message after "${END_COMMAND}", unless it's "${FEEDBACK_COMMAND}" or "${FEEDBACK_SHORT}": don't give feedback yet. Ask only: "Ready for your feedback? Type yes or ${FEEDBACK_COMMAND}." If I answer yes (or ready, sure, ok), treat it as "${FEEDBACK_COMMAND}". Speech recognition may add a word or punctuation ("End the interview.", "end conversation please"): treat those as the command too.`,
+            `   - "${FEEDBACK_COMMAND}", "${FEEDBACK_SHORT}" (any capitalization) or ${TYPED_DEBRIEF_COMMAND}: reply with the debrief card below. If the interview hasn't been ended yet, this ends it.`,
             "   If I ask (OOC) for advice about a real situation of my own, say briefly that this is practice and that I should talk to a qualified professional, then wait.",
             "",
             "THE DEBRIEF CARD",
-            `Never give the card in reply to "${END_COMMAND}". Give it only when I type "${FEEDBACK_COMMAND}" (or ${TYPED_DEBRIEF_COMMAND}), or answer yes to "Ready for your feedback?", and then reply with only the card below, inside a code block so its lines copy exactly. Put no other text before or after it, and keep its labels as shown. Judge only what I said and asked, not your own lines. Be specific and honest: a generous score teaches me nothing.`,
-            "Score each criterion from 1 (weak) to 5 (excellent) with one or two sentences of comment, then give an overall score and comment.",
+            `Never give the card in reply to "${END_COMMAND}". Give it only when I type "${FEEDBACK_COMMAND}" (or "${FEEDBACK_SHORT}", or ${TYPED_DEBRIEF_COMMAND}), or answer yes to "Ready for your feedback?", and then reply with only the card below, inside a code block so its lines copy exactly. Put no other text before or after it, and keep its labels as shown. Judge only what I said and asked, not your own lines. Be specific in the comments.`,
+            "Score each criterion from 1 to 5. Measure me against what a good student at my level can do after reading this, not against an expert, and give a 5 whenever it is earned: 5 = did it well (a small slip, or something only an expert would add, doesn't cost the 5); 4 = good, with one clear gap; 3 = partly there; 2 = major gaps; 1 = little or nothing. Put what I could do better in the comments rather than in a lower score, so even a 5 can name one thing to try next time.",
+            "Give each criterion one or two sentences of comment, then give an overall score and comment.",
             "Then write each of these lines two or three times, one point per line:",
             ...NOTE_FIELDS.map((field) => `- ${field.label}: ${field.ask}`),
             reveal.length ? "For \"missed\", check the facts you were to share only when asked: list any I never drew out. If I found them all, write \"missed: none\"." : null,
@@ -663,6 +666,29 @@
             comment ? el("p", { className: "interview-score-comment", text: comment }) : null)
     }
 
+    /**
+     * Asks before clearing, in system.js's message box (confirm() on a page
+     * without system.js, like an EPIC page).
+     * @param {string} text - The question; plain text.
+     * @param {Function} onClear - Runs when the reader says yes.
+     */
+    function confirmClear(text, onClear) {
+        if (typeof window.message !== "function" || typeof window.closeMessage !== "function") {
+            if (window.confirm(text)) onClear()
+            return
+        }
+        window.message({
+            title: "Clear results?",
+            text,
+            type: "warning",
+            modal: true,
+            buttons: [
+                { text: "Clear results", fn: (event) => { window.closeMessage(event); onClear() } },
+                { text: "Cancel", fn: window.closeMessage },
+            ],
+        })
+    }
+
     /** The newest attempt's identity, to tell whether a refresh brought one in. */
     function latestAttempt(state) {
         const last = state.attempts[state.attempts.length - 1]
@@ -744,11 +770,12 @@
 
         /** Removes every saved attempt, here and (when signed in) on the reader's other devices. */
         function clearResults() {
-            if (!window.confirm("Clear all your saved results for this interview? If you're signed in, they're cleared on your other devices too.")) return
-            store.set({ ...store.get(), attempts: [], clearedAt: new Date().toISOString() })
-            viewing = null
-            showResults()
-            status("Results cleared.")
+            confirmClear("Clear all your saved results for this interview? If you're signed in, they're cleared on your other devices too.", () => {
+                store.set({ ...store.get(), attempts: [], clearedAt: new Date().toISOString() })
+                viewing = null
+                showResults()
+                status("Results cleared.")
+            })
         }
 
         // Nothing pasted: the reader may have pasted the card in another
@@ -858,7 +885,7 @@
             el("ol", { className: "interview-steps" },
                 el("li", {}, el("p", { text: "Open the interview and follow its steps. You run the interview by voice in your own assistant." }),
                     el("div", { className: "interview-buttons" }, openLink, phoneButton(() => openLink.href))),
-                el("li", {}, el("p", { text: `When you're done, say "${END_COMMAND}", leave voice mode, and type "${FEEDBACK_COMMAND}". Copy the debrief card your assistant gives you and paste it here.` }),
+                el("li", {}, el("p", { text: `When you're done, say "${END_COMMAND}", leave voice mode, and type "${FEEDBACK_COMMAND}" (or "${FEEDBACK_SHORT}"). Copy the debrief card your assistant gives you and paste it here.` }),
                     panel.pasteBox, el("div", { className: "interview-buttons" }, panel.showButton))),
             live,
             panel.results,
@@ -941,7 +968,7 @@
             ["Date", config.date],
         ].filter(([, value]) => value)
 
-        const doneText = `When you're done, say "${END_COMMAND}". Leave voice mode and type "${FEEDBACK_COMMAND}". The assistant replies with a debrief card in a code block: use its copy button if it has one, and paste the card `
+        const doneText = `When you're done, say "${END_COMMAND}". Leave voice mode and type "${FEEDBACK_COMMAND}" (or "${FEEDBACK_SHORT}"). The assistant replies with a debrief card in a code block: use its copy button if it has one, and paste the card `
         let lastStep
         let panel = null
         if (onEpic) {

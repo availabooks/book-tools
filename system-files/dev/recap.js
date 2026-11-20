@@ -51,6 +51,8 @@
     const END_COMMAND = "End recap"
     // typed after leaving voice mode, so the card isn't read aloud
     const FEEDBACK_COMMAND = "Feedback"
+    // a short form of FEEDBACK_COMMAND, quicker to type on a phone
+    const FEEDBACK_SHORT = "FB"
     const DEFAULT_QUESTIONS = 6
     const MAX_QUESTIONS = 12
     // matches MAX_CHAPTER_CHARS in app/src/knowledge-check/chapter.ts
@@ -162,7 +164,7 @@
             `- That this is a RECAP of ${chapter}: five short steps (Reflect, Explain, Check, Apply, Progress) that take about ten minutes.`,
             `- To switch this chat to voice mode now (the voice or headphones button next to the message box), then say "${START_COMMAND}".`,
             `- That I can say "Hint" for a nudge, "Skip" to move on, and "${END_COMMAND}" to stop early.`,
-            `- That at the end I leave voice mode and type "${FEEDBACK_COMMAND}" to get a results card to paste back into my book.`,
+            `- That at the end I leave voice mode and type "${FEEDBACK_COMMAND}" (or just "${FEEDBACK_SHORT}") to get a results card to paste back into my book.`,
             `- No voice mode? Type "${START_COMMAND}" and type the answers instead.`,
             "Then wait for me.",
             "",
@@ -184,12 +186,13 @@
             "- \"Skip\": move to the next question or step, and count a skipped Check question as wrong.",
             "- (OOC) or \"out of character\" followed by a question: answer briefly as a plain assistant, then go back to the recap.",
             `- "${END_COMMAND}": go straight to step 5. Speech recognition may add a word or punctuation ("End the recap.", "end recap please"): treat those as the command too.`,
-            `- My first message after step 5, unless it's "${FEEDBACK_COMMAND}": don't give results yet. Ask only: "Ready for your results? Type yes or ${FEEDBACK_COMMAND}." If I answer yes (or ready, sure, ok), treat it as "${FEEDBACK_COMMAND}".`,
-            `- "${FEEDBACK_COMMAND}": reply with the results card below. If the recap hasn't ended, this ends it.`,
+            `- My first message after step 5, unless it's "${FEEDBACK_COMMAND}" or "${FEEDBACK_SHORT}": don't give results yet. Ask only: "Ready for your results? Type yes or ${FEEDBACK_COMMAND}." If I answer yes (or ready, sure, ok), treat it as "${FEEDBACK_COMMAND}".`,
+            `- "${FEEDBACK_COMMAND}" or "${FEEDBACK_SHORT}" (any capitalization): reply with the results card below. If the recap hasn't ended, this ends it.`,
             "",
             "THE RESULTS CARD",
-            `Give the card only when I type "${FEEDBACK_COMMAND}" (or answer yes to "Ready for your results?"). Reply with only the card, inside a code block so its lines copy exactly, with no text before or after it, and keep its labels as shown. Judge only my answers, by the ${unit}. Be specific and honest: a generous score teaches me nothing.`,
-            "Score Reflect, Explain and Apply from 1 (weak) to 5 (excellent), each with one sentence of comment; write \"skipped\" instead of a score for a step we didn't do. For Check, write how many I got right out of how many you asked. Then give an overall score from 1 to 5 and a comment.",
+            `Give the card only when I type "${FEEDBACK_COMMAND}" or "${FEEDBACK_SHORT}" (or answer yes to "Ready for your results?"). Reply with only the card, inside a code block so its lines copy exactly, with no text before or after it, and keep its labels as shown. Judge only my answers, by the ${unit}. Be specific in the comments.`,
+            "Score Reflect, Explain and Apply from 1 to 5. Measure me against what a good student at my level can do after reading this, not against an expert, and give a 5 whenever it is earned: 5 = did it well (a small slip, or something only an expert would add, doesn't cost the 5); 4 = good, with one clear gap; 3 = partly there; 2 = major gaps; 1 = little or nothing. Put what I could do better in the comments rather than in a lower score, so even a 5 can name one thing to try next time.",
+            "Give each of those one sentence of comment; write \"skipped\" instead of a score for a step we didn't do. For Check, write how many I got right out of how many you asked, counting an answer as right when it gets the main idea, even if it is worded loosely or misses a minor detail. Then give an overall score from 1 to 5 and a comment.",
             "Then write each of these lines two or three times, one point per line:",
             ...NOTE_FIELDS.map((field) => `- ${field.label}: ${field.ask}`),
             "",
@@ -363,7 +366,7 @@
 
     const core = {
         newSessionCode, sameSession, clampQuestions, scopeLevel, recapPhoneUrl, buildRecapPrompt, parseScore, parseRecapCard, mergeAttempts,
-        STAGES, NOTE_FIELDS, CARD_START, CARD_END, START_COMMAND, END_COMMAND, FEEDBACK_COMMAND, MAX_CHAPTER_CHARS,
+        STAGES, NOTE_FIELDS, CARD_START, CARD_END, START_COMMAND, END_COMMAND, FEEDBACK_COMMAND, FEEDBACK_SHORT, MAX_CHAPTER_CHARS,
     }
     if (typeof module !== "undefined" && module.exports) {
         module.exports = core
@@ -561,6 +564,29 @@
             stage && stage.comment ? el("p", { className: "recap-score-comment", text: stage.comment }) : null)
     }
 
+    /**
+     * Asks before clearing, in system.js's message box (confirm() on a page
+     * without system.js, like an EPIC page).
+     * @param {string} text - The question; plain text.
+     * @param {Function} onClear - Runs when the reader says yes.
+     */
+    function confirmClear(text, onClear) {
+        if (typeof window.message !== "function" || typeof window.closeMessage !== "function") {
+            if (window.confirm(text)) onClear()
+            return
+        }
+        window.message({
+            title: "Clear results?",
+            text,
+            type: "warning",
+            modal: true,
+            buttons: [
+                { text: "Clear results", fn: (event) => { window.closeMessage(event); onClear() } },
+                { text: "Cancel", fn: window.closeMessage },
+            ],
+        })
+    }
+
     /** The newest attempt's identity, to tell whether a refresh brought one in. */
     function latestAttempt(state) {
         const last = state.attempts[state.attempts.length - 1]
@@ -633,11 +659,12 @@
 
         /** Removes every saved attempt, here and (when signed in) on the reader's other devices. */
         function clearResults() {
-            if (!window.confirm("Clear all your saved results for this RECAP? If you're signed in, they're cleared on your other devices too.")) return
-            store.set({ ...store.get(), attempts: [], clearedAt: new Date().toISOString() })
-            viewing = null
-            showResults()
-            status("Results cleared.")
+            confirmClear("Clear all your saved results for this RECAP? If you're signed in, they're cleared on your other devices too.", () => {
+                store.set({ ...store.get(), attempts: [], clearedAt: new Date().toISOString() })
+                viewing = null
+                showResults()
+                status("Results cleared.")
+            })
         }
 
         // Nothing pasted: the reader may have pasted the card in another
@@ -926,7 +953,7 @@
                     el("div", { className: "recap-buttons" }, copyButton, ...openButtons, phoneButton), promptDetails),
                 el("li", {}, el("p", { text: "Paste it into a new chat and send it. The assistant replies with short instructions." })),
                 el("li", {}, el("p", { text: `Switch the chat to voice mode and say "${START_COMMAND}". Say "Hint" if you're stuck.` })),
-                el("li", {}, el("p", { text: `When it's over (or to stop early), say "${END_COMMAND}". Leave voice mode and type "${FEEDBACK_COMMAND}". Copy the results card and paste it here.` }),
+                el("li", {}, el("p", { text: `When it's over (or to stop early), say "${END_COMMAND}". Leave voice mode and type "${FEEDBACK_COMMAND}" (or "${FEEDBACK_SHORT}"). Copy the results card and paste it here.` }),
                     panel.pasteBox, el("div", { className: "recap-buttons" }, panel.showButton), signedOutNote)),
             live,
             panel.results,
@@ -1141,6 +1168,9 @@
             }
             div.recap-phone-view > div.recap, div.recap-phone-view > div.knowledge-check { margin: .5rem 0 1rem 0; }
             p.recap-phone-chapter { margin: 0; font-weight: bold; font-size: 1.05rem; }
+            /* system.js's message() box (Clear results) above the phone view */
+            body.recap-phone #msg-galley { z-index: 10002 !important; }
+            body.recap-phone .msg-overlay { z-index: 10001; }
             div.recap-phone-view button.recap-button { font-size: 1rem; padding: .6rem 1rem; }
         `
         document.head.append(style)

@@ -259,6 +259,42 @@ describe("after the last paragraph", { skip: SKIP }, () => {
     assert.equal(page.main.ended, false)
     assert.equal(page.status.textContent, "2 of 2")
   })
+
+  it("folds the bar down to its headphones button", async () => {
+    const page = await atTheEnd()
+    assert.equal(page.document.getElementById("audio-player").hidden, true)
+    assert.equal(page.document.getElementById("audio-player-reopen").hidden, false)
+  })
+})
+
+describe("a RECAP or EPIC block between paragraphs", { skip: SKIP }, () => {
+  for (const [name, block] of [["RECAP", `<div class="recap" id="r"></div>`], ["EPIC interview", `<div class="interview" id="i"><a href="#">Practice</a></div>`]]) {
+    it(`stops before a ${name} block and goes on after it when the reader presses play`, async () => {
+      const page = await load({ body: ([a, b, c]) => `<p data-audio-id="${a}">A</p>${block}<p data-audio-id="${b}">B</p><p data-audio-id="${c}">C</p>` })
+      page.click(page.toggle)
+      await until(() => page.clipEvents() >= 1, "narration to start")
+      page.main.finish()
+      await until(() => page.toggle.getAttribute("aria-pressed") === "false", "narration to stop at the block")
+      assert.equal(page.main.playCalls, 1, "it played on through the block")
+      assert.ok(page.mainSrc().endsWith("/b.mp3"), "the paragraph after the block is ready")
+      assert.equal(page.document.getElementById("audio-player").hidden, false)
+      page.click(page.toggle)
+      assert.equal(page.main.playCalls, 2)
+      await until(() => page.status.textContent === "2 of 3", "the paragraph after the block")
+      page.main.finish()
+      await until(() => page.main.playCalls >= 3, "no stop between plain paragraphs")
+      assert.ok(page.mainSrc().endsWith("/c.mp3"))
+    })
+  }
+
+  it("does not stop when the reader skips past the block", async () => {
+    const page = await load({ body: ([a, b, c]) => `<p data-audio-id="${a}">A</p><div class="recap" id="r"></div><p data-audio-id="${b}">B</p><p data-audio-id="${c}">C</p>` })
+    page.click(page.toggle)
+    await until(() => page.clipEvents() >= 1, "narration to start")
+    page.click(page.next)
+    assert.equal(page.toggle.getAttribute("aria-pressed"), "true")
+    assert.ok(page.mainSrc().endsWith("/b.mp3"))
+  })
 })
 
 describe("a chapter act holding the advance", { skip: SKIP }, () => {

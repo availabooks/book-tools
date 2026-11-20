@@ -1493,6 +1493,11 @@ padding-left: .6rem;
 margin-left: -.6rem;
 transition: background .2s ease;
 }
+/* Room below the chapter's last lines, so they can scroll up clear of the
+   narration bar instead of being read out from behind it. */
+body.has-narration {
+padding-bottom: 4.5rem;
+}
 #audio-player {
 position: fixed;
 bottom: 1rem;
