@@ -387,8 +387,11 @@
         return rows.concat(left)
     }
 
+    // mergeAttempts (exported below) keeps this many
+    const MAX_ATTEMPTS = 20
+
     const core = {
-        newSessionCode, sameSession, epicInterviewUrl, criteriaFor, buildPrompt, parseScore, parseDebrief, matchCriteria,
+        newSessionCode, sameSession, epicInterviewUrl, criteriaFor, buildPrompt, parseScore, parseDebrief, matchCriteria, mergeAttempts,
         NOTE_FIELDS, CARD_START, CARD_END, START_COMMAND, START_ALTERNATE, END_COMMAND, END_ALTERNATE, FEEDBACK_COMMAND, TYPED_DEBRIEF_COMMAND,
     }
     if (typeof module !== "undefined" && module.exports) {
@@ -398,7 +401,6 @@
 
     // ---- page ----
 
-    const MAX_ATTEMPTS = 20
     const MAX_NOTES = 5
     const ASSISTANTS = [
         // ChatGPT and Claude accept a prompt in the link; the others open
@@ -501,14 +503,17 @@
 
     /** Keeps both devices' attempts when an account copy meets this browser's. */
     function mergeAttempts(local, account) {
+        // "Clear results" keeps the time it ran, so neither copy brings cleared attempts back
+        const clearedAt = [local?.clearedAt, account?.clearedAt].filter(Boolean).sort().pop() || null
         const byId = new Map()
         for (const attempt of [...(account?.attempts || []), ...(local?.attempts || [])]) {
+            if (clearedAt && String(attempt.at) <= clearedAt) continue
             byId.set(`${attempt.session}|${attempt.at}`, attempt)
         }
         const attempts = [...byId.values()].sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-MAX_ATTEMPTS)
         const pendings = [local?.pending, account?.pending].filter(Boolean)
         const pending = pendings.sort((a, b) => String(b.at).localeCompare(String(a.at)))[0] || null
-        return { attempts, pending }
+        return clearedAt ? { attempts, pending, clearedAt } : { attempts, pending }
     }
 
     function validState(value) {
@@ -731,7 +736,19 @@
                             },
                         }))).reverse())))
             }
-            results.append(el("button", { type: "button", className: "interview-button", text: "Interview again", onclick: onAgain }))
+            results.append(
+                el("button", { type: "button", className: "interview-button", text: "Interview again", onclick: onAgain }),
+                " ",
+                el("button", { type: "button", className: "interview-button", text: "Clear results", onclick: clearResults }))
+        }
+
+        /** Removes every saved attempt, here and (when signed in) on the reader's other devices. */
+        function clearResults() {
+            if (!window.confirm("Clear all your saved results for this interview? If you're signed in, they're cleared on your other devices too.")) return
+            store.set({ ...store.get(), attempts: [], clearedAt: new Date().toISOString() })
+            viewing = null
+            showResults()
+            status("Results cleared.")
         }
 
         // Nothing pasted: the reader may have pasted the card in another

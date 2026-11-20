@@ -148,3 +148,16 @@ describe("matchCriteria", () => {
     assert.deepEqual(rows.map((row) => [row.name, row.score]), [["Fact-gathering", null], ["Plain language", 5], ["Rapport", 2]]);
   });
 });
+
+describe("mergeAttempts", () => {
+  it("merges two devices' debriefs, but keeps cleared ones cleared", () => {
+    const local = { attempts: [{ session: "A", at: "2026-11-20T10:00:00Z" }], pending: null };
+    const account = { attempts: [{ session: "B", at: "2026-11-19T10:00:00Z" }], pending: null };
+    assert.deepEqual(interview.mergeAttempts(local, account).attempts.map((attempt) => attempt.session), ["B", "A"]);
+
+    const cleared = { attempts: [], pending: null, clearedAt: "2026-11-20T11:00:00Z" };
+    const merged = interview.mergeAttempts(account, cleared);
+    assert.deepEqual(merged.attempts, []);
+    assert.equal(merged.clearedAt, "2026-11-20T11:00:00Z");
+  });
+});

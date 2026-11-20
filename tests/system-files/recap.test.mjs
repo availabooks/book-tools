@@ -174,4 +174,13 @@ describe("helpers", () => {
     assert.deepEqual(merged.attempts.map((attempt) => attempt.session), ["B", "A"]);
     assert.equal(merged.pending.session, "P2");
   });
+
+  it("keeps cleared attempts cleared when another device still has them", () => {
+    const cleared = { attempts: [{ session: "C", at: "2026-11-20T12:00:00Z" }], pending: null, clearedAt: "2026-11-20T11:00:00Z" };
+    const otherDevice = { attempts: [{ session: "A", at: "2026-11-20T10:00:00Z" }, { session: "B", at: "2026-11-19T10:00:00Z" }], pending: null };
+    for (const merged of [recap.mergeAttempts(cleared, otherDevice), recap.mergeAttempts(otherDevice, cleared)]) {
+      assert.deepEqual(merged.attempts.map((attempt) => attempt.session), ["C"]);
+      assert.equal(merged.clearedAt, "2026-11-20T11:00:00Z");
+    }
+  });
 });
