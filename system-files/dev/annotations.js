@@ -414,7 +414,8 @@
         state.annotations = loaded.annotations
         state.authors = loaded.authors || {}
         try {
-            state.pendingInvites = (await api("/notesets/invites/pending")).invites.length
+            // Free (Google) accounts keep their own notes and don't get invitations (AvailaBooks accounts share).
+            state.pendingInvites = canShare() ? (await api("/notesets/invites/pending")).invites.length : 0
         } catch (error) {
             state.pendingInvites = 0
         }
@@ -1429,12 +1430,17 @@
                 element("button", {
                     type: "button",
                     text: invites > 0 ? `My notes (${invites} invitation${invites === 1 ? "" : "s"})` : "My notes",
-                    title: "Create, share, and manage note sets",
+                    title: canShare() ? "Create, share, and manage note sets" : "Create and manage your note sets",
                     onclick: () => { window.location.href = `${globals.appUrl}/notes` },
                 }),
             ]),
         )
         renderSearchScope(searchDiv)
+    }
+
+    /** Whether the signed-in account may share notes (`share_notes`: AvailaBooks accounts, not free Google ones). */
+    function canShare() {
+        return Boolean(state.user && (state.user.entitlements || []).includes("share_notes"))
     }
 
     function hideMenuIfOpen() {
