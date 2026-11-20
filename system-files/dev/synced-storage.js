@@ -18,6 +18,8 @@
 //     store.get()              // current value, synchronously
 //     store.set(value)         // saves here now; queues the account write when syncing
 //     store.subscribe(fn)      // fn(value) when the value changes under the page
+//     await store.refresh()    // pulls the account copy now (another device may have changed it);
+//                              // resolves { value, fromAccount }, rejects when the account can't be reached
 //
 // Keys look like "feature" or "feature:scope" (lowercase feature name, then
 // letters, digits, "_" or "-"), matching app/src/r2/paths.ts's isValidStateKey.
@@ -210,6 +212,7 @@
             get: () => record.value,
             set: (value) => set(record, value),
             update: (fn) => set(record, fn(record.value)),
+            refresh: () => refresh(record, ready),
             subscribe(listener) {
                 record.listeners.add(listener)
                 return () => record.listeners.delete(listener)
@@ -221,6 +224,29 @@
         else if (confirmed || record.storage !== "local") settle(record)
         // otherwise ready waits for setUser()/settle()
         return record.handle
+    }
+
+    /**
+     * Pulls one store's account copy now, for a page that knows another
+     * device may have changed it. Signed out, it rereads this browser's copy.
+     * @param {object} record - The store's record.
+     * @param {Promise} ready - The store's ready promise.
+     * @returns {Promise<{value: *, fromAccount: boolean}>} Rejects when the account copy can't be reached.
+     */
+    async function refresh(record, ready) {
+        if (record.storage !== "local") return { value: record.value, fromAccount: false }
+        // ready waits for /api/auth/me, which may never answer
+        let timer
+        await Promise.race([ready, new Promise((resolve) => { timer = setTimeout(resolve, BRIDGE_TIMEOUT_MS) })])
+        clearTimeout(timer)
+        if (!confirmed || !mirrored(record)) {
+            notify(record, loadValue(record))
+            return { value: record.value, fromAccount: false }
+        }
+        if (!(await pull([record.key], { fresh: true }))) {
+            throw new Error("synced-storage: couldn't reach the account copy")
+        }
+        return { value: record.value, fromAccount: true }
     }
 
     function set(record, value) {
@@ -249,8 +275,9 @@
         return `${appUrl()}/api/state${path}`
     }
 
-    async function fetchStates(keys) {
-        return (await backend) === "teather" ? fetchFromTeather(keys) : fetchFromApp(keys)
+    /** fresh: skip caches, because another device may have just changed these keys. */
+    async function fetchStates(keys, fresh = false) {
+        return (await backend) === "teather" ? fetchFromTeather(keys, fresh) : fetchFromApp(keys, fresh)
     }
 
     async function postBatch(items, keepalive) {
@@ -259,9 +286,10 @@
         return reply.results || []
     }
 
-    async function fetchFromApp(keys) {
+    async function fetchFromApp(keys, fresh = false) {
         const response = await fetch(stateUrl(`?keys=${keys.map(encodeURIComponent).join(",")}`), {
             credentials: "include",
+            cache: fresh ? "no-store" : "default",
             headers: { Accept: "application/json" },
         })
         if (!response.ok) throw new Error(`GET /api/state ${response.status}`)
@@ -367,8 +395,9 @@
      * Loads keys from Teather. A key Teather doesn't have yet is looked up once in the app's copy (R2), so a
      * reader's earlier settings move over; pull() then sends those to Teather and removes them from the app.
      */
-    async function fetchFromTeather(keys) {
-        const items = (await askBridge("get", { keys })).items || {}
+    async function fetchFromTeather(keys, fresh = false) {
+        // fresh asks the bridge to pull the reader's Teather folder first (a bridge without it reads its copy)
+        const items = (await askBridge("get", { keys, fresh })).items || {}
         const meta = readMeta()
         const unchecked = keys.filter((key) => !items[key] && !(meta[key] && meta[key].appChecked))
         if (unchecked.length) {
@@ -403,11 +432,12 @@
         })
     }
 
-    async function pull(keys) {
+    /** Returns true when it reached the account copy. */
+    async function pull(keys, { fresh = false } = {}) {
         const forUser = userId
         let items = null
         try {
-            items = await fetchStates(keys)
+            items = await fetchStates(keys, fresh)
         } catch (error) {
             console.warn("synced-storage: couldn't load the account copy; using this browser's", error)
         }
@@ -426,6 +456,7 @@
             settle(record)
         }
         if (needsPush) schedulePush(0)
+        return Boolean(items) && userId === forUser
     }
 
     /**

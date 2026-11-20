@@ -276,7 +276,7 @@ situation to work through (Apply), and ends with a results card (Progress). The 
 pastes the card back into the block, and the result is saved.
 
 The block shows buttons that copy a prompt (with the chapter's text) and open ChatGPT,
-Claude, Gemini or Meta AI. **Do it on your phone** shows a QR code that opens just this
+Claude, Gemini or Meta AI, and **Open on your phone** after them shows a QR code that opens just this
 RECAP on a phone, because a phone assistant's voice mode works best. Readers with a paid
 AvailaBooks account also get an **AvailaBooks tutor** tab, a voice tutor that runs on the
 platform's AI. Nothing for the author to set up there.

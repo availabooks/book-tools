@@ -22,7 +22,9 @@ export const DEFAULT_SETTINGS = {
   // The VoiceWave app's origin (the tab the user is logged in to).
   origin: "https://space.voicewave.ai",
 
-  // Captured from VoiceWave's page (2026-11-14). It's a Laravel app: the
+  // Captured from VoiceWave's page (2026-11-14); emotion changed from
+  // "serious" to "confident" (2026-11-17) to avoid breaths before clips.
+  // It's a Laravel app: the
   // x-xsrf-token header is the XSRF-TOKEN cookie, URL-decoded.
   generate: {
     method: "POST",
@@ -30,7 +32,7 @@ export const DEFAULT_SETTINGS = {
     headers:
       '{\n  "Accept": "*/*, audio/mp3, audio/wav, application/json",\n  "Content-Type": "application/json",\n  "X-Requested-With": "XMLHttpRequest",\n  "X-XSRF-TOKEN": "{{cookie.XSRF-TOKEN}}"\n}',
     body:
-      '{\n  "text": "{{text}}",\n  "voice": "{{voice}}",\n  "language": "en",\n  "speed": {{speed}},\n  "effect": "normal",\n  "supports_async": true,\n  "emotion": "serious"\n}',
+      '{\n  "text": "{{text}}",\n  "voice": "{{voice}}",\n  "language": "en",\n  "speed": {{speed}},\n  "effect": "normal",\n  "supports_async": true,\n  "emotion": "confident"\n}',
     // Where the clip is in the generate response:
     //   "audio"     the response body is the audio itself
     //   "url"       JSON; audioUrlPath points at the clip's URL

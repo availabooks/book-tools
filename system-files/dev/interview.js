@@ -525,6 +525,100 @@
         return { get: () => value, set: (next) => { value = next }, subscribe: () => () => {} }
     }
 
+    // ---- QR code for the phone ----
+
+    // Where this script was loaded from: qrcode.js sits beside it. EPIC pages
+    // load interview.js from availabooks.com and have no system.js helpers.
+    const SCRIPT_DIR = typeof document !== "undefined" && document.currentScript && document.currentScript.src
+        ? document.currentScript.src.replace(/\/[^/]*$/, "")
+        : ""
+    let qrPromise = null
+
+    function isPhone() {
+        return window.matchMedia ? window.matchMedia("(max-width: 700px), (pointer: coarse)").matches : false
+    }
+
+    /** The QR code for a URL as an SVG string, using system.js's helpers when the page has them. */
+    async function qrCodeSvg(url) {
+        if (typeof window.loadQrLib === "function" && typeof window.qrSvg === "function") {
+            return window.qrSvg(await window.loadQrLib(), url)
+        }
+        if (!qrPromise) {
+            qrPromise = new Promise((resolve, reject) => {
+                if (window.qrcode) return resolve(window.qrcode)
+                const base = SCRIPT_DIR || `${window.SYSTEM_FILES_BASE || location.origin}/${window.SYSTEM_VERSION || "dev"}`
+                const script = document.createElement("script")
+                script.src = `${base}/qrcode.js`
+                script.onload = () => window.qrcode ? resolve(window.qrcode) : reject(new Error("qrcode.js loaded without window.qrcode"))
+                script.onerror = () => reject(new Error("Couldn't load qrcode.js"))
+                document.head.append(script)
+            }).catch((error) => {
+                qrPromise = null
+                throw error
+            })
+        }
+        const qrcode = await qrPromise
+        qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"]
+        const qr = qrcode(0, "M")
+        qr.addData(url)
+        qr.make()
+        return qr.createSvgTag({ cellSize: 6, margin: 4, scalable: true, alt: "QR code for " + url })
+    }
+
+    /**
+     * An "Open on your phone" button, or null on a phone: it shows a QR code
+     * for the URL with Copy link and Share.
+     * @param {() => string} getUrl - The page the phone should open.
+     */
+    function phoneButton(getUrl) {
+        if (isPhone()) return null
+        return el("button", {
+            type: "button",
+            className: "interview-button",
+            text: "Open on your phone",
+            onclick: () => showPhoneCode(getUrl()),
+        })
+    }
+
+    async function showPhoneCode(url) {
+        let svg = ""
+        try {
+            svg = await qrCodeSvg(url)
+        } catch (error) {
+            console.error("interview: couldn't make the QR code", error)
+        }
+        const dialog = el("dialog", { className: "interview-dialog", "aria-label": "Open the interview on your phone" })
+        const close = () => { dialog.close(); dialog.remove() }
+        const box = el("div", { className: "interview-qr" })
+        // the SVG is built from the URL alone, so it is safe to insert
+        if (svg) box.innerHTML = svg
+        const copyLink = el("button", {
+            type: "button",
+            className: "interview-button",
+            text: "Copy link",
+            onclick: () => navigator.clipboard && navigator.clipboard.writeText(url).then(() => { copyLink.textContent = "Link copied" }, () => {}),
+        })
+        dialog.append(
+            el("h3", { text: "Open on your phone" }),
+            el("p", { text: "Point your phone's camera at the code to open this interview there, ready to run in the Meta AI app or any assistant with a good voice mode." }),
+            svg ? box : el("p", { className: "interview-warning", text: "Couldn't make the QR code. Copy the link instead." }),
+            el("p", { className: "interview-url", text: url }),
+            el("div", { className: "interview-buttons" },
+                copyLink,
+                navigator.share ? el("button", {
+                    type: "button",
+                    className: "interview-button",
+                    text: "Share",
+                    onclick: () => navigator.share({ title: document.title, url }).catch(() => {}),
+                }) : null,
+                el("button", { type: "button", className: "interview-button primary", text: "Close", onclick: close })),
+        )
+        dialog.addEventListener("cancel", (event) => { event.preventDefault(); close() })
+        document.body.append(dialog)
+        if (typeof dialog.showModal === "function") dialog.showModal()
+        else dialog.setAttribute("open", "")
+    }
+
     function copyText(text, fallbackNode, status) {
         const done = () => status("Prompt copied. Paste it into your assistant.")
         const fallback = () => {
@@ -562,6 +656,12 @@
                 "aria-label": known ? `${name}: ${score} out of 5` : `${name}: not scored`,
             }, el("span", { style: `width: ${known ? (score / 5) * 100 : 0}%` })),
             comment ? el("p", { className: "interview-score-comment", text: comment }) : null)
+    }
+
+    /** The newest attempt's identity, to tell whether a refresh brought one in. */
+    function latestAttempt(state) {
+        const last = state.attempts[state.attempts.length - 1]
+        return last ? `${last.session}|${last.at}` : ""
     }
 
     /**
@@ -634,11 +734,43 @@
             results.append(el("button", { type: "button", className: "interview-button", text: "Interview again", onclick: onAgain }))
         }
 
+        // Nothing pasted: the reader may have pasted the card in another
+        // session (their phone, another tab), so pull the account copy.
+        async function lookElsewhere() {
+            const before = latestAttempt(store.get())
+            showButton.disabled = true
+            status("Looking for a debrief from your other session…")
+            let found
+            try {
+                found = await store.refresh()
+            } catch (error) {
+                status("Couldn't reach your account just now. Paste your debrief card above, or try again.", true)
+                return
+            } finally {
+                showButton.disabled = false
+            }
+            if (latestAttempt(store.get()) !== before) {
+                viewing = null
+                showResults()
+                status("Brought in your debrief from your other session.")
+                results.scrollIntoView({ behavior: "smooth", block: "start" })
+            } else if (found.fromAccount) {
+                status("No new debrief yet. Paste your debrief card above, or if you saved it on another device, wait a moment and try again.", true)
+            } else {
+                status("Paste your debrief card above. Sign in to have debriefs from your phone show up here.", true)
+            }
+        }
+
         const showButton = el("button", {
             type: "button",
             className: "interview-button primary",
             text: "Show my debrief",
             onclick: () => {
+                // the EPIC page's store keeps nothing, so it has no refresh
+                if (!pasteBox.value.trim() && typeof store.refresh === "function") {
+                    lookElsewhere()
+                    return
+                }
                 const parsed = parseDebrief(pasteBox.value, criteria)
                 if (!parsed.ok) {
                     status(parsed.error, true)
@@ -708,7 +840,7 @@
             el("p", { text: "Your own AI assistant plays the person you interview. The interview opens on its own page, with everything you need to prepare." }),
             el("ol", { className: "interview-steps" },
                 el("li", {}, el("p", { text: "Open the interview and follow its steps. You run the interview by voice in your own assistant." }),
-                    el("div", { className: "interview-buttons" }, openLink)),
+                    el("div", { className: "interview-buttons" }, openLink, phoneButton(() => openLink.href))),
                 el("li", {}, el("p", { text: `When you're done, say "${END_COMMAND}", leave voice mode, and type "${FEEDBACK_COMMAND}". Copy the debrief card your assistant gives you and paste it here.` }),
                     panel.pasteBox, el("div", { className: "interview-buttons" }, panel.showButton))),
             live,
@@ -820,7 +952,7 @@
                 el("ul", {}, criteria.map((criterion) => el("li", {}, el("strong", { text: criterion.name }), criterion.focus ? `: ${criterion.focus}` : "")))),
             el("ol", { className: "interview-steps" },
                 el("li", {}, el("p", { text: "Copy the prompt, or open your assistant (this copies it too)." }),
-                    el("div", { className: "interview-buttons" }, copyButton, ...openButtons), promptDetails),
+                    el("div", { className: "interview-buttons" }, copyButton, ...openButtons, phoneButton(() => phonePageUrl(onEpic, config.id))), promptDetails),
                 el("li", {}, el("p", { text: "Paste the prompt into a new chat and send it. The assistant replies with short instructions for the session." })),
                 el("li", {}, el("p", { text: `Switch the chat to voice mode and say "${START_COMMAND}". The assistant sets the scene and speaks first, in character. Ask questions before you give opinions; the interviewee won't volunteer everything.` }),
                     el("details", { className: "interview-tips" },
@@ -835,6 +967,18 @@
             live,
             panel ? panel.results : null,
         )
+    }
+
+    /**
+     * The page a phone opens for this interview: the EPIC page itself, or the
+     * chapter (system.js's phoneUrl() maps local previews to the published
+     * book) scrolled to the block.
+     */
+    function phonePageUrl(onEpic, id) {
+        if (onEpic) return location.origin + location.pathname + location.search
+        const url = new URL(typeof window.phoneUrl === "function" ? window.phoneUrl() : location.href)
+        url.hash = id
+        return url.toString()
     }
 
     function ensureStyles() {
@@ -924,6 +1068,11 @@
             }
             p.interview-status { min-height: 1.2em; margin: .25rem 0; font-size: .9rem; color: #1e40af; }
             p.interview-status.error, p.interview-warning { color: #b45309; }
+            dialog.interview-dialog { max-width: 26rem; border: 1px solid #bfdbfe; border-radius: 8px; padding: 1rem 1.25rem; background: white; color: #111827; }
+            dialog.interview-dialog h3 { margin: 0 0 .5rem 0; }
+            div.interview-qr { width: 14rem; max-width: 100%; margin: .5rem auto; }
+            div.interview-qr svg { width: 100%; height: auto; display: block; }
+            p.interview-url { font-size: .75rem; color: #4b5563; word-break: break-all; }
             div.interview-results:not(:empty) { border-top: 1px solid #bfdbfe; margin-top: .5rem; padding-top: .5rem; }
             div.interview-results h4 { margin: .25rem 0; }
             p.interview-meta, p.interview-note { font-size: .8rem; color: #4b5563; margin: .5rem 0; }

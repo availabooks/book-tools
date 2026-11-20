@@ -11,7 +11,7 @@
 // 4. The reader pastes the results card back here; it is kept through
 //    syncedStorage, so it follows a signed-in reader between devices.
 //
-// "Do it on your phone" shows a QR code for this chapter page with
+// "Open on your phone" (after the Open buttons in step 1) shows a QR code for this chapter page with
 // ?recap=<block id>. On the phone the page opens straight into this block
 // (phone mode), so the reader can run it in the Meta AI app or another
 // assistant with a good voice mode, and paste the card back there.
@@ -558,6 +558,12 @@
             stage && stage.comment ? el("p", { className: "recap-score-comment", text: stage.comment }) : null)
     }
 
+    /** The newest attempt's identity, to tell whether a refresh brought one in. */
+    function latestAttempt(state) {
+        const last = state.attempts[state.attempts.length - 1]
+        return last ? `${last.session}|${last.at}` : ""
+    }
+
     /**
      * The paste box, the saved results, and the buttons between them.
      * @param {object} store - From openStore.
@@ -619,11 +625,42 @@
             results.append(el("button", { type: "button", className: "recap-button", text: "Recap again", onclick: onAgain }))
         }
 
+        // Nothing pasted: the reader may have pasted the card in another
+        // session (their phone, another tab), so pull the account copy.
+        async function lookElsewhere() {
+            const before = latestAttempt(store.get())
+            showButton.disabled = true
+            status("Looking for results from your other session…")
+            let found
+            try {
+                found = await store.refresh()
+            } catch (error) {
+                status("Couldn't reach your account just now. Paste your results card above, or try again.", true)
+                return
+            } finally {
+                showButton.disabled = false
+            }
+            if (latestAttempt(store.get()) !== before) {
+                viewing = null
+                showResults()
+                status("Brought in your results from your other session.")
+                results.scrollIntoView({ behavior: "smooth", block: "start" })
+            } else if (found.fromAccount) {
+                status("No new results yet. Paste your results card above, or if you saved it on another device, wait a moment and try again.", true)
+            } else {
+                status("Paste your results card above. Sign in to have results from your phone show up here.", true)
+            }
+        }
+
         const showButton = el("button", {
             type: "button",
             className: "recap-button primary",
             text: "Show my results",
             onclick: () => {
+                if (!pasteBox.value.trim() && typeof store.refresh === "function") {
+                    lookElsewhere()
+                    return
+                }
                 const parsed = parseRecapCard(pasteBox.value)
                 if (!parsed.ok) {
                     status(parsed.error, true)
@@ -852,10 +889,11 @@
             },
         }))
 
-        const phoneButton = phoneMode ? null : el("button", {
+        // pointless on the phone itself
+        const phoneButton = phoneMode || isPhone() ? null : el("button", {
             type: "button",
             className: "recap-button",
-            text: "Do it on your phone",
+            text: "Open on your phone",
             onclick: () => showPhoneCode(id),
         })
 
@@ -868,10 +906,9 @@
 
         const ownTab = el("div", { className: "recap-panel", role: "tabpanel" },
             el("p", { text: "Talk through this chapter with your own AI assistant. It works best by voice, and the Meta AI phone app is great for that." }),
-            phoneButton ? el("div", { className: "recap-buttons" }, phoneButton) : null,
             el("ol", { className: "recap-steps" },
                 el("li", {}, el("p", { text: "Copy the prompt, or open your assistant (this copies it too). The prompt includes this chapter's text." }),
-                    el("div", { className: "recap-buttons" }, copyButton, ...openButtons), promptDetails),
+                    el("div", { className: "recap-buttons" }, copyButton, ...openButtons, phoneButton), promptDetails),
                 el("li", {}, el("p", { text: "Paste it into a new chat and send it. The assistant replies with short instructions." })),
                 el("li", {}, el("p", { text: `Switch the chat to voice mode and say "${START_COMMAND}". Say "Hint" if you're stuck.` })),
                 el("li", {}, el("p", { text: `When it's over (or to stop early), say "${END_COMMAND}". Leave voice mode and type "${FEEDBACK_COMMAND}". Copy the results card and paste it here.` }),

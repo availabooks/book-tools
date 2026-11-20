@@ -667,11 +667,47 @@
             }))
         }
 
+        // Nothing pasted: the reader may have pasted the card in another
+        // session (their phone, another tab), so pull the account copy.
+        async function lookElsewhere() {
+            const latest = () => {
+                const attempts = store.get().attempts
+                const last = attempts[attempts.length - 1]
+                return last ? `${last.session}|${last.at}` : ""
+            }
+            const before = latest()
+            showButton.disabled = true
+            status("Looking for results from your other session…")
+            let found
+            try {
+                found = await store.refresh()
+            } catch (error) {
+                status("Couldn't reach your account just now. Paste your results card above, or try again.", true)
+                return
+            } finally {
+                showButton.disabled = false
+            }
+            if (latest() !== before) {
+                viewing = null
+                showResults()
+                status("Brought in your results from your other session.")
+                results.scrollIntoView({ behavior: "smooth", block: "start" })
+            } else if (found.fromAccount) {
+                status("No new results yet. Paste your results card above, or if you saved it on another device, wait a moment and try again.", true)
+            } else {
+                status("Paste your results card above. Sign in to have results from your phone show up here.", true)
+            }
+        }
+
         const showButton = el("button", {
             type: "button",
             className: "conversation-button primary",
             text: "Show my results",
             onclick: () => {
+                if (!pasteBox.value.trim() && typeof store.refresh === "function") {
+                    lookElsewhere()
+                    return
+                }
                 const parsed = parseResults(pasteBox.value, criteria)
                 if (!parsed.ok) {
                     status(parsed.error, true)
