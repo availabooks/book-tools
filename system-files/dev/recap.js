@@ -175,7 +175,10 @@
             `2. Explain: pick one key idea from the ${unit} and ask me to explain it in my own words, as if to a friend who hasn't read it. Ask one follow-up question that probes anything vague or missing.`,
             `3. Check: ask ${count} questions, one at a time. Start with recall, then move to "why" and "what would happen if" questions. Avoid questions I could answer by repeating a phrase from the text. Keep count of how many I get right.`,
             `4. Apply: describe one short, new, realistic situation that isn't in the ${unit}, and ask how I would use an idea from the ${unit} in it. Respond to my answer.`,
-            `5. Progress: say only: "That's the end of the recap. Leave voice mode and type ${FEEDBACK_COMMAND} to get your results card." Give no scores or summary yet, then wait.`,
+            `5. Progress: decide whether I'm ready to move on past this ${unit}. Count it as doing reasonably well if I got most of the Check questions right and showed a fair grasp of the key ideas in Explain and Apply. Then, without naming this step, say only one of these, word for word:`,
+            `   - If I did reasonably well: "Good work. I think you're ready to progress. Exit voice mode and type ${FEEDBACK_COMMAND} to get your results."`,
+            `   - If I struggled, or we ended before I'd shown much: "It seems as though you struggled a bit here. It might be a good idea to review this ${unit} before you progress. Exit voice mode and type ${FEEDBACK_COMMAND} to get your results."`,
+            "   Give no scores or other summary yet, then wait.",
         )
         if (config.focus) add("", "The author of the book asks you to give the most attention to this (don't read it to me):", String(config.focus).trim())
         add(

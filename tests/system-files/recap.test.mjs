@@ -26,6 +26,8 @@ describe("buildRecapPrompt", () => {
       "3. Check: ask 4 questions",
       "4. Apply:",
       "5. Progress:",
+      "I think you're ready to progress. Exit voice mode and type Feedback to get your results.",
+      "It might be a good idea to review this chapter before you progress.",
       "Probe the loop bug with var and setTimeout.",
       "CHAPTER TEXT\nA closure remembers the variables around it.",
       "session: K7Q2-M9XA",
@@ -42,7 +44,7 @@ describe("buildRecapPrompt", () => {
     assert.ok(prompt.includes(`voice mode now`));
     assert.ok(prompt.includes(`then say "${recap.START_COMMAND}"`));
     assert.ok(prompt.includes(`"${recap.END_COMMAND}": go straight to step 5`));
-    assert.ok(prompt.includes(`Leave voice mode and type ${recap.FEEDBACK_COMMAND} to get your results card.`));
+    assert.ok(prompt.includes(`Exit voice mode and type ${recap.FEEDBACK_COMMAND} to get your results."`));
     assert.ok(prompt.includes("speech recognition"));
     assert.ok(prompt.endsWith("Now give me your first reply."));
   });
