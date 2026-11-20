@@ -266,65 +266,126 @@ What the debrief should pay most attention to.
 - Don't put `#` headings inside the block: they would land in the chapter's table of
   contents. Use bold leads instead.
 
-## Knowledge check
+## RECAP
 
-A `.knowledge-check` div adds a spoken conversation at the end of a chapter. A tutor asks
-the reader questions about the chapter, listens to their answers, says whether they are
-right, and finishes with what to review. The reader can talk over the tutor to interrupt it,
-switch voices, or type instead of talking. It is practice, not a grade, and nothing is saved.
+A `.recap` div adds a RECAP at the end of a chapter or section: a spoken review the reader
+runs with their own AI assistant. RECAP stands for Reflect, Explain, Check, Apply, Progress.
+The assistant asks the reader what stood out (Reflect), has them explain a key idea in their
+own words (Explain), asks a set of questions one at a time (Check), gives them one new
+situation to work through (Apply), and ends with a results card (Progress). The reader
+pastes the card back into the block, and the result is saved.
 
-Add `_$_import: knowledge-check` to the chapter's front matter and put the block where the
-check should appear, usually at the end:
+The block shows buttons that copy a prompt (with the chapter's text) and open ChatGPT,
+Claude, Gemini or Meta AI. **Do it on your phone** shows a QR code that opens just this
+RECAP on a phone, because a phone assistant's voice mode works best. Readers with a paid
+AvailaBooks account also get an **AvailaBooks tutor** tab, a voice tutor that runs on the
+platform's AI. Nothing for the author to set up there.
+
+Add `recap` to the chapter's `_$_import` line, keeping any modules already listed
+(`_$_import: interview, recap`), and put the block where the RECAP should appear:
 
 ```markdown
-::: {.knowledge-check #ch3-check questions="6"}
+::: {.recap #offer-and-acceptance-recap scope="section" questions="5"}
 
 ::: focus
-Make sure they can explain why var in a loop breaks a setTimeout callback.
+Make sure they can tell an offer from an invitation to negotiate, and apply the mirror
+image rule to a counteroffer.
 :::
 
 :::
 ```
 
-- The `#id` is required and must be unique on the page.
-- `questions` is about how many questions the tutor asks before it summarizes (default 6,
-  at most 12).
-- `focus` is optional. It tells the tutor what to emphasize and is never shown to readers.
-  Don't put `#` headings inside the block: they would land in the chapter's table of
+- The `#id` is required, must be unique in the book, and must never change once the
+  chapter is published: readers' saved results are kept under it.
+- `questions` is how many Check questions the assistant asks (default 6, at most 12).
+- `focus` is optional but should almost always be there. It is sent to the assistant and
+  never shown to readers.
+- `scope` sets how much of the chapter the RECAP covers. The prompt (and the paid voice
+  tutor) gets only that text:
+  - `scope="section"`: the block's `##` section, from the nearest `##` heading above the
+    block down to the block. Subsections inside it are included.
+  - `scope="subsection"`: the block's `###` subsection, from the nearest `###` (or higher)
+    heading above it down to the block.
+  - No `scope`: the whole chapter, wherever the block sits.
+
+  A scoped block covers what comes *before* it in its section, so put it at the end of the
+  section. One placed above the chapter's first `##` heading covers the chapter's opening.
+- Don't put `#` headings inside the block: they would land in the chapter's table of
   contents.
-- The tutor reads the chapter itself, from the published page: the text between the
-  chapter's headings, without navigation, tutor lessons, or the check block. Nothing you
-  type into the block's prompt-like parts is sent from the reader's browser, so there is
-  no prompt to write.
-- It runs on Availabooks' own AI, so readers need an Availabooks account (they are sent to
-  sign in) and have a daily limit. It works in the published book, not in a local
-  preview, because the tutor reads the published page.
-- Readers need a microphone and are told to wear headphones. Without a microphone they
-  can type.
-- The tutor's volume is the page's: the narration bar's slider and mute control it, along
-  with chapter narration and tutor lessons (see `page-volume.js`). A chapter with no
-  narration gets a small volume-only bar instead. The card's own **Mute mic** button only
-  silences the reader's microphone.
-- A chapter walk can introduce the check and start it. Put an act with its own `say`
-  just before the block. That line is not chapter text: the narration bar speaks it,
-  then `start` presses **Start voice check**. Skipping ahead does not open the call.
-  When the check finishes and speaks its summary, or the reader ends the call, the
-  narration bar continues at the next paragraph. That continues only if the chapter
-  was playing when the check began.
+- The older name `.knowledge-check` (and `_$_import: knowledge-check`) still works. Use
+  `.recap` in new writing.
+
+### Adding RECAP blocks when asked
+
+Authors often ask something like "add a recap block to the end of each section in chapter 6;
+you decide how many questions and what to cover". Follow these rules unless the request or
+the book's `AGENTS.md` says otherwise.
+
+**Where and what scope.** "The end of a section" means just before the next heading of the
+same or a higher level (for a `##` section: before the next `##` or `#`), or at the end of
+the chapter for the last one. Use the chapter's `##` sections with `scope="section"` unless
+the author names another level (`###` sections take `scope="subsection"`). Skip
+sections that teach nothing to check, such as Learning Objectives, a chapter summary, key
+terms, review questions, or a references list. If a section already ends with a `.recap`
+or `.knowledge-check` block, leave it alone. When a section ends with other practice (an
+`.interview`, a tutor lesson, end-of-chapter questions), put the RECAP after it. "At the
+end of the chapter" means one block covering the whole chapter, placed after the last
+teaching section and before any summary, key terms, or questions at the very end, with no
+`scope`.
+
+**Ids.** Make ids from the section heading in lowercase words joined by hyphens, ending in
+`-recap` (`offer-and-acceptance-recap`), short enough to read. A whole-chapter RECAP uses
+the chapter's id from `config.json` (`contract-formation-recap`). Check the book for an id
+that is already taken and change yours if so. Never rename an existing block's id.
+
+**How many questions.** Size it to the section, not a fixed number:
+
+- 3 for a short section with one or two ideas;
+- 4 to 5 for a typical section;
+- 6 to 8 for a long section or a whole chapter of moderate length;
+- up to 10 for a long whole-chapter RECAP. Use 12 only if the author asks.
+
+Reflect, Explain and Apply add three or four more turns, so a section RECAP with 4
+questions is already a ten-minute conversation.
+
+**What to cover (the `focus`).** Write two or three plain sentences to the assistant. The
+`scope` already limits the text it sees, so don't repeat which section it is:
+
+1. Name the two or three ideas that matter most, taken from that section and, when the
+   chapter has them, the Learning Objectives they serve. Prefer ideas a reader must be
+   able to *use* over terms to recite.
+2. Name one mistake readers commonly make there, if the section points one out or one is
+   well known, and ask the assistant to probe it.
+3. Optionally, suggest the kind of new situation for Apply (for example, "a small
+   business owner who emails a price quote").
+
+Write the focus only from what the block's section (or chapter) itself says, so the assistant isn't asked to
+check something the reader was never taught. Don't give the answers or write the
+questions. The assistant writes its own from the chapter text.
+
+**Afterward.** Make sure the chapter's front matter imports `recap`, and tell the author
+which blocks you added, with each id and question count.
+
+### Starting a RECAP from a chapter walk
+
+A chapter walk can introduce the RECAP and start it. Put an act with its own `say` just
+before the block. That line is not chapter text: the narration bar speaks it, then `start`
+moves the cursor to the block's **Copy the prompt** button (the reader presses it). For a
+reader who has the AvailaBooks tutor tab, `start` opens that tab and starts the voice call.
 
 ```markdown
 ::: {.act}
-say: "Let's pause here. It is now time to check your understanding of what a contract is."
+say: "Let's pause here and check your understanding of what a contract is."
 steps:
-  - scroll: { selector: "#check-what-is-a-contract" }
-  - draw_attention: { selector: "#check-what-is-a-contract" }
-  - start: { on: "#check-what-is-a-contract" }
+  - scroll: { selector: "#what-is-a-contract-recap" }
+  - draw_attention: { selector: "#what-is-a-contract-recap" }
+  - start: { on: "#what-is-a-contract-recap" }
 :::
 ```
 
-The script is built from `tools/modules/knowledge-check`. Don't edit
-`system-files/dev/knowledge-check.js`; change the source there and run `npm run build`
-in `tools/modules`.
+The block's script is `system-files/dev/recap.js`. The paid voice tutor tab is built from
+`tools/modules/knowledge-check`; don't edit `system-files/dev/knowledge-check.js`. Change
+the source there and run `npm run build` in `tools/modules`.
 
 ## Muse simulator
 
@@ -556,7 +617,7 @@ Type a greeting, then press Run. The words appear under the editor.
 - Adding an act does not change the words of the paragraph, so an existing
   recording stays valid. A clip is re-recorded only when its wording changes.
   An act's own `say` is a separate clip. Changing that line voices only that line.
-- A knowledge check's `start` action presses its Start button. See Knowledge check.
+- A RECAP's `start` action points to its Copy the prompt button, or starts the paid voice tutor. See RECAP.
 - `::: {.tutor}` lessons are separate. A page can still have those. Starting one
   pauses the chapter voice.
 

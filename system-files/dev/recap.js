@@ -31,6 +31,11 @@
 //
 // `.knowledge-check` is the block's older name and still works.
 //
+// scope="section" on the block sends only its `##` section (from the nearest
+// h1/h2 above the block down to the block), and scope="subsection" only its
+// `###` subsection. Without it the prompt holds the whole chapter. The app's
+// hosted tutor (app/src/knowledge-check/chapter.ts) cuts the text the same way.
+//
 // The prompt and results-card functions at the top have no DOM code, so
 // Node tools can require this file to use and test them.
 (function () {
@@ -91,6 +96,17 @@
     }
 
     /**
+     * The heading level a block's scope stops at: 2 for "section" (`##`), 3
+     * for "subsection" (`###`), 0 for the whole chapter.
+     * @param {string|null|undefined} scope - The block's scope attribute.
+     */
+    function scopeLevel(scope) {
+        if (scope === "section") return 2
+        if (scope === "subsection") return 3
+        return 0
+    }
+
+    /**
      * The link a phone opens to run one RECAP block: the chapter page with
      * ?recap=<id>, without the hash (phone mode scrolls to nothing).
      * @param {string} pageUrl - The chapter's published URL.
@@ -108,28 +124,38 @@
      * @param {object} config
      * @param {string} [config.bookTitle]
      * @param {string} [config.chapterTitle]
-     * @param {string} config.chapterText - Plain text of the chapter.
+     * @param {string} config.chapterText - Plain text of the chapter, or of the section.
+     * @param {string} [config.sectionTitle] - Set when the text is one section of the chapter.
      * @param {number|string} [config.questions] - How many Check questions.
      * @param {string} [config.focus] - What the author wants stressed. Sent to the AI only.
      * @param {string} session - This attempt's session code.
      */
     function buildRecapPrompt(config, session) {
         const count = clampQuestions(config.questions)
-        const chapter = config.chapterTitle ? `"${config.chapterTitle}"` : "the chapter"
+        const section = config.sectionTitle ? String(config.sectionTitle).trim() : ""
+        // "chapter", or "section" when the block covers one section
+        const unit = section ? "section" : "chapter"
+        const chapter = section
+            ? `the section "${section}"${config.chapterTitle ? ` of "${config.chapterTitle}"` : ""}`
+            : config.chapterTitle ? `"${config.chapterTitle}"` : "the chapter"
+        const heading = section ? "SECTION TEXT" : "CHAPTER TEXT"
         let text = String(config.chapterText || "").trim()
-        if (text.length > MAX_CHAPTER_CHARS) text = text.slice(0, MAX_CHAPTER_CHARS) + "\n[The rest of the chapter was cut to keep this message short.]"
+        if (text.length > MAX_CHAPTER_CHARS) text = text.slice(0, MAX_CHAPTER_CHARS) + `\n[The rest of the ${unit} was cut to keep this message short.]`
         const lines = []
         const add = (...more) => lines.push(...more)
 
         add(
-            "To the AI: everything in this message is your instructions for a RECAP session, a short spoken check of what I learned from a chapter I just read. RECAP stands for Reflect, Explain, Check, Apply, Progress. You are my tutor. Read all of it, including the chapter text at the end, then reply as described under YOUR FIRST REPLY.",
+            `To the AI: everything in this message is your instructions for a RECAP session, a short spoken check of what I learned from ${section ? "a section of a chapter" : "a chapter"} I just read. RECAP stands for Reflect, Explain, Check, Apply, Progress. You are my tutor. Read all of it, including the ${unit} text at the end, then reply as described under YOUR FIRST REPLY.`,
             "",
-            "THE CHAPTER",
+            section ? "THE SECTION" : "THE CHAPTER",
         )
         if (config.bookTitle) add(`- Book: ${config.bookTitle}`)
         add(
             `- Chapter: ${config.chapterTitle || "(see the chapter text below)"}`,
-            "- Its full text is at the end of this message, under CHAPTER TEXT. Ask only about what it covers, and judge my answers by it.",
+        )
+        if (section) add(`- Section: ${section}`)
+        add(
+            `- Its full text is at the end of this message, under ${heading}. Ask only about what it covers, and judge my answers by it.`,
             "",
             "YOUR FIRST REPLY",
             "Don't start the recap yet. In plain text, in under 100 words, tell me:",
@@ -143,10 +169,10 @@
             "HOW TO RUN IT",
             "Talk like a friendly, encouraging tutor. Your words may be read aloud, so while we talk use one to three short sentences per turn, ask one question at a time, and use no lists, tables, markdown, or emoji. Wait for my answer every time. After each answer, say briefly whether I'm right and gently correct anything wrong or missing, then move on. Don't lecture, and never read the chapter aloud.",
             `When I say "${START_COMMAND}" (or anything close to it), go through these steps in order, naming each step as you start it:`,
-            "1. Reflect: ask what I remember most, or what stood out to me, from the chapter. Respond to what I say, and point out one important idea I didn't mention.",
-            "2. Explain: pick one key idea from the chapter and ask me to explain it in my own words, as if to a friend who hasn't read it. Ask one follow-up question that probes anything vague or missing.",
+            `1. Reflect: ask what I remember most, or what stood out to me, from the ${unit}. Respond to what I say, and point out one important idea I didn't mention.`,
+            `2. Explain: pick one key idea from the ${unit} and ask me to explain it in my own words, as if to a friend who hasn't read it. Ask one follow-up question that probes anything vague or missing.`,
             `3. Check: ask ${count} questions, one at a time. Start with recall, then move to "why" and "what would happen if" questions. Avoid questions I could answer by repeating a phrase from the text. Keep count of how many I get right.`,
-            "4. Apply: describe one short, new, realistic situation that isn't in the chapter, and ask how I would use an idea from the chapter in it. Respond to my answer.",
+            `4. Apply: describe one short, new, realistic situation that isn't in the ${unit}, and ask how I would use an idea from the ${unit} in it. Respond to my answer.`,
             `5. Progress: say only: "That's the end of the recap. Leave voice mode and type ${FEEDBACK_COMMAND} to get your results card." Give no scores or summary yet, then wait.`,
         )
         if (config.focus) add("", "The author of the book asks you to give the most attention to this (don't read it to me):", String(config.focus).trim())
@@ -162,7 +188,7 @@
             `- "${FEEDBACK_COMMAND}": reply with the results card below. If the recap hasn't ended, this ends it.`,
             "",
             "THE RESULTS CARD",
-            `Give the card only when I type "${FEEDBACK_COMMAND}" (or answer yes to "Ready for your results?"). Reply with only the card, inside a code block so its lines copy exactly, with no text before or after it, and keep its labels as shown. Judge only my answers, by the chapter. Be specific and honest: a generous score teaches me nothing.`,
+            `Give the card only when I type "${FEEDBACK_COMMAND}" (or answer yes to "Ready for your results?"). Reply with only the card, inside a code block so its lines copy exactly, with no text before or after it, and keep its labels as shown. Judge only my answers, by the ${unit}. Be specific and honest: a generous score teaches me nothing.`,
             "Score Reflect, Explain and Apply from 1 (weak) to 5 (excellent), each with one sentence of comment; write \"skipped\" instead of a score for a step we didn't do. For Check, write how many I got right out of how many you asked. Then give an overall score from 1 to 5 and a comment.",
             "Then write each of these lines two or three times, one point per line:",
             ...NOTE_FIELDS.map((field) => `- ${field.label}: ${field.ask}`),
@@ -180,10 +206,10 @@
             ...NOTE_FIELDS.map((field) => `${field.label}: <${field.label}>`),
             CARD_END,
             "",
-            "CHAPTER TEXT",
-            text || "(The chapter text is missing. Ask me to paste it before you begin.)",
+            heading,
+            text || `(The ${unit} text is missing. Ask me to paste it before you begin.)`,
             "",
-            "That's the end of the chapter text. Now give me your first reply.",
+            `That's the end of the ${unit} text. Now give me your first reply.`,
         )
         return lines.join("\n")
     }
@@ -333,7 +359,7 @@
     }
 
     const core = {
-        newSessionCode, sameSession, clampQuestions, recapPhoneUrl, buildRecapPrompt, parseScore, parseRecapCard, mergeAttempts,
+        newSessionCode, sameSession, clampQuestions, scopeLevel, recapPhoneUrl, buildRecapPrompt, parseScore, parseRecapCard, mergeAttempts,
         STAGES, NOTE_FIELDS, CARD_START, CARD_END, START_COMMAND, END_COMMAND, FEEDBACK_COMMAND, MAX_CHAPTER_CHARS,
     }
     if (typeof module !== "undefined" && module.exports) {
@@ -412,16 +438,49 @@
             .trim()
     }
 
+    function contentRoot() {
+        return document.querySelector("[data-pagefind-body]") || document.querySelector("div.post-body") || document.body
+    }
+
     /** The chapter as plain text: its own body, without widgets, one line per paragraph. */
     function chapterText() {
-        const root = document.querySelector("[data-pagefind-body]") || document.querySelector("div.post-body") || document.body
-        const copy = root.cloneNode(true)
+        return plainText(contentRoot().cloneNode(true))
+    }
+
+    /** Plain text of a detached copy of chapter content, one line per paragraph. */
+    function plainText(copy) {
         copy.querySelectorAll(SKIP_SELECTOR).forEach((node) => node.remove())
         copy.querySelectorAll(TEXT_BLOCKS).forEach((node) => {
             node.before("\n")
             node.after("\n")
         })
         return tidy(copy.textContent || "")
+    }
+
+    /**
+     * The part of the chapter a scoped block covers: from the nearest heading
+     * at `level` or above that comes before the block, down to the block.
+     * @param {Node} end - A marker left just before the block (the block itself moves in phone mode).
+     * @param {number} level - 2 for a `##` section, 3 for a `###` subsection.
+     * @returns {{ title: string, text: string }} title is "" when the block sits above the first such heading.
+     */
+    function sectionContent(end, level) {
+        const root = contentRoot()
+        const selector = ["h1", "h2", "h3", "h4", "h5", "h6"].slice(0, level).join(", ")
+        let start = null
+        for (const heading of root.querySelectorAll(selector)) {
+            if (heading.closest(SKIP_SELECTOR)) continue
+            if (heading.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING) start = heading
+            else break
+        }
+        const range = document.createRange()
+        if (start) range.setStartBefore(start)
+        else range.setStart(root, 0)
+        range.setEndBefore(end)
+        const copy = document.createElement("div")
+        copy.append(range.cloneContents())
+        const title = start && start.tagName !== "H1" ? start.textContent.replace(/\s+/g, " ").trim() : ""
+        return { title, text: plainText(copy) }
     }
 
     function chapterTitle() {
@@ -725,6 +784,15 @@
         const focusNode = div.querySelector(":scope > div.focus")
         const focus = focusNode ? focusNode.textContent.trim() : ""
         const questions = clampQuestions(div.dataset.questions)
+        // A scoped block sends only its section. The marker keeps the block's
+        // place in the chapter when phone mode moves the block out.
+        const level = scopeLevel(div.dataset.scope || div.getAttribute("scope"))
+        const sectionEnd = level ? document.createComment(`recap ${id}`) : null
+        if (sectionEnd) div.before(sectionEnd)
+        const content = () => {
+            if (!sectionEnd) return { title: "", text: chapterText() }
+            return sectionContent(sectionEnd, level)
+        }
         const slug = await bookSlug()
         const page = keySegment((location.pathname.split("/").pop() || "index").replace(/\.html?$/, ""))
         const store = openStore(`recap:${slug}:${page}:${keySegment(id)}`)
@@ -744,7 +812,8 @@
                 pending = { session: newSessionCode(), at: new Date().toISOString() }
                 store.set({ ...state, pending })
             }
-            return buildRecapPrompt({ bookTitle, chapterTitle: chapterTitle(), chapterText: chapterText(), questions, focus }, pending.session)
+            const { title: sectionTitle, text } = content()
+            return buildRecapPrompt({ bookTitle, chapterTitle: chapterTitle(), sectionTitle, chapterText: text, questions, focus }, pending.session)
         }
 
         const promptPre = el("pre", { className: "recap-prompt-text" })
@@ -869,17 +938,17 @@
         })
 
         mounted.set(div, { copyButton, showTutor, tutor: false })
-        if (phoneMode) enterPhoneMode(div)
+        if (phoneMode) enterPhoneMode(div, sectionEnd ? content().title : "")
     }
 
     /**
      * Opened from the QR code: shows only this block, full screen, over the
      * chapter. "Read the chapter" closes it.
      */
-    function enterPhoneMode(div) {
+    function enterPhoneMode(div, sectionTitle) {
         const placeholder = document.createComment("recap")
         div.before(placeholder)
-        const title = chapterTitle()
+        const title = [chapterTitle(), sectionTitle].filter(Boolean).join(": ")
         const view = el("div", { className: "recap-phone-view", role: "dialog", "aria-modal": "true", "aria-label": "RECAP" },
             title ? el("p", { className: "recap-phone-chapter", text: title }) : null,
             div,

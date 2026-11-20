@@ -57,6 +57,30 @@ describe("buildRecapPrompt", () => {
     assert.equal(recap.clampQuestions(3.7), 3);
   });
 
+  it("speaks of the section, not the chapter, when the block covers one section", () => {
+    const section = recap.buildRecapPrompt({ ...CONFIG, sectionTitle: "Loops", chapterText: "Loops with var share one variable." }, "K7Q2-M9XA")
+    for (const text of [
+      "what I learned from a section of a chapter I just read",
+      "THE SECTION\n- Book: Introduction to JavaScript\n- Chapter: Chapter 3: Closures\n- Section: Loops",
+      "under SECTION TEXT",
+      `RECAP of the section "Loops" of "Chapter 3: Closures"`,
+      "stood out to me, from the section.",
+      "SECTION TEXT\nLoops with var share one variable.",
+      "That's the end of the section text.",
+    ]) {
+      assert.ok(section.includes(text), `prompt should include ${JSON.stringify(text)}`)
+    }
+    assert.ok(!section.includes("CHAPTER TEXT"))
+    assert.ok(!prompt.includes("- Section:"))
+  });
+
+  it("maps a block's scope to the heading level it stops at", () => {
+    assert.equal(recap.scopeLevel("section"), 2);
+    assert.equal(recap.scopeLevel("subsection"), 3);
+    assert.equal(recap.scopeLevel(undefined), 0);
+    assert.equal(recap.scopeLevel("chapter"), 0);
+  });
+
   it("cuts a very long chapter and says so", () => {
     const long = recap.buildRecapPrompt({ chapterText: "word ".repeat(recap.MAX_CHAPTER_CHARS) }, "AAAA-BBBB");
     assert.ok(long.includes("[The rest of the chapter was cut"));
