@@ -79,7 +79,8 @@ async function resolveSlug(fetcher, location) {
  * @param {() => string} deps.appUrl - The Availabooks app's origin (globals.appUrl).
  * @param {(options: object) => object} deps.createClient - Makes the voice client.
  * @param {{ hostname: string, pathname: string, href: string }} deps.location - The page's location.
- * @param {{ blockId?: string }} [options] - The chapter block's id, when `div` isn't the block itself.
+ * @param {{ blockId?: string, onResults?: (card: string) => void }} [options] - The chapter block's id, when
+ *   `div` isn't the block itself, and where the RECAP results card goes once the tutor has written it.
  */
 export async function mount(div, deps, options = {}) {
     if (div.hasAttribute("data-knowledge-check-mounted")) return
@@ -105,6 +106,8 @@ export async function mount(div, deps, options = {}) {
     const voiceInfo = el("small", { class: "kc-voice-info" })
     const input = el("input", { type: "text", placeholder: "Or type here. Say or type “ready” to begin.", "aria-label": "Type your answer" })
     const sendButton = el("button", { type: "submit", text: "Send" })
+    // After a call ends without the tutor's own finish, the reader can still ask for results.
+    const resultsButton = el("button", { type: "button", text: "Get my results", hidden: "" })
     const tip = el("small", { class: "kc-tip", text: "Headphones work best, so the tutor doesn't hear itself. You can talk over the tutor to interrupt." })
 
     for (const group of voiceGroups()) {
@@ -117,7 +120,7 @@ export async function mount(div, deps, options = {}) {
     const card = el("div", { class: "kc-card" },
         el("div", { class: "kc-head" }, el("p", { class: "kc-title", text: "Check your understanding" }), status),
         el("p", { class: "kc-intro", text: "Talk through this chapter with a tutor. It asks questions, listens to your answers and tells you what to review." }),
-        el("div", { class: "kc-controls" }, callButton, muteButton,
+        el("div", { class: "kc-controls" }, callButton, muteButton, resultsButton,
             el("label", { class: "kc-voice" }, "Voice", voiceSelect)),
         voiceInfo,
         el("div", { class: "kc-level" }, level),
@@ -153,9 +156,22 @@ export async function mount(div, deps, options = {}) {
         voice.addEventListener("statuschange", setStatus)
         voice.addEventListener("statuschange", chapterMayContinue)
         voice.addEventListener("custommessage", (message) => {
-            if (message && message.type === "check_complete") {
+            if (!message) return
+            if (message.type === "check_complete") {
                 checkDone = true
+                resultsButton.hidden = true
                 chapterMayContinue()
+            } else if (message.type === "recap_results_pending") {
+                resultsButton.hidden = true
+                say("Writing your results…")
+            } else if (message.type === "recap_results" && typeof message.card === "string") {
+                resultsButton.hidden = true
+                say(options.onResults ? "Your results are saved below." : "Your results are ready.")
+                if (options.onResults) options.onResults(message.card)
+            } else if (message.type === "recap_results_failed") {
+                const empty = message.reason === "empty"
+                resultsButton.hidden = empty
+                say(empty ? "Answer a few questions first, then ask for your results." : "Couldn't write your results just now. Please try again.", empty ? "info" : "error")
             }
         })
         voice.addEventListener("transcriptchange", render)
@@ -225,7 +241,13 @@ export async function mount(div, deps, options = {}) {
         callButton.textContent = active ? "End call" : "Start voice check"
         callButton.classList.toggle("kc-primary", !active)
         muteButton.hidden = !active
-        if (!active) { setStatus("idle"); level.style.width = "0" }
+        if (active) resultsButton.hidden = true
+        if (!active) {
+            setStatus("idle")
+            level.style.width = "0"
+            // ended before the tutor's summary: offer results for what was covered
+            if (!checkDone) resultsButton.hidden = false
+        }
     }
 
     function endThisCall() {
@@ -302,6 +324,14 @@ export async function mount(div, deps, options = {}) {
     })
 
     muteButton.addEventListener("click", () => client && client.toggleMute())
+
+    resultsButton.addEventListener("click", async () => {
+        const voice = await connect()
+        if (!voice) return
+        resultsButton.hidden = true
+        say("Writing your results…")
+        voice.sendJSON({ type: "request_results" })
+    })
 
     voiceSelect.addEventListener("change", () => {
         saveVoice(voiceSelect.value)

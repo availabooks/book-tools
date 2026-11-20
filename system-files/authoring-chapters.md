@@ -279,7 +279,9 @@ The block shows buttons that copy a prompt (with the chapter's text) and open Ch
 Claude, Gemini or Meta AI, and **Open on your phone** after them shows a QR code that opens just this
 RECAP on a phone, because a phone assistant's voice mode works best. Readers with a paid
 AvailaBooks account also get an **AvailaBooks tutor** tab, a voice tutor that runs on the
-platform's AI. Nothing for the author to set up there.
+platform's AI. When it finishes (or when the reader asks with **Get my results**), it writes
+the same results card, which is saved with the reader's other RECAP results. Nothing for the
+author to set up there.
 
 Add `recap` to the chapter's `_$_import` line, keeping any modules already listed
 (`_$_import: interview, recap`), and put the block where the RECAP should appear:

@@ -413,3 +413,42 @@ describe("the conversation", () => {
         assert.deepEqual(clients[0].calls, [])
     })
 })
+
+describe("the RECAP results card", () => {
+    const CARD = "=== AVAILABOOKS RECAP v1 ===\nsession: K7Q2-M9XA\nreflect: 4/5 | Good.\n=== END ==="
+    const resultsButton = (div) => [...div.querySelectorAll(".kc-controls button")].find((button) => button.textContent === "Get my results")
+
+    it("hands the tutor's card to RECAP when the check is done", async () => {
+        const div = block()
+        const cards = []
+        await mount(div, deps(), { onResults: (card) => cards.push(card) })
+        click(div.querySelector("button.kc-primary"))
+        await until(() => div.querySelector(".kc-controls button").textContent === "End call", "call")
+        const client = clients[0]
+        client.emit("custommessage", { type: "check_complete" })
+        await until(() => div.querySelector(".kc-controls button").textContent === "Start voice check", "ended")
+        assert.equal(resultsButton(div).hidden, true)
+        client.emit("custommessage", { type: "recap_results_pending" })
+        assert.equal(div.querySelector(".kc-note").textContent, "Writing your results…")
+        client.emit("custommessage", { type: "recap_results", card: CARD })
+        assert.deepEqual(cards, [CARD])
+        assert.equal(div.querySelector(".kc-note").textContent, "Your results are saved below.")
+    })
+
+    it("offers results after a call the reader ended early, and asks the server for them", async () => {
+        const div = block()
+        await mount(div, deps(), { onResults: () => {} })
+        click(div.querySelector("button.kc-primary"))
+        await until(() => div.querySelector(".kc-controls button").textContent === "End call", "call")
+        assert.equal(resultsButton(div).hidden, true)
+        click(div.querySelector(".kc-controls button"))
+        await until(() => resultsButton(div).hidden === false, "results button")
+        click(resultsButton(div))
+        await until(() => clients[0].sent.some((message) => message.type === "request_results"), "request")
+        assert.equal(resultsButton(div).hidden, true)
+        clients[0].emit("custommessage", { type: "recap_results_failed", reason: "empty" })
+        assert.match(div.querySelector(".kc-note").textContent, /Answer a few questions first/)
+        clients[0].emit("custommessage", { type: "recap_results_failed", reason: "model" })
+        assert.equal(resultsButton(div).hidden, false)
+    })
+})

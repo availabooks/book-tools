@@ -637,7 +637,7 @@
                 ...STAGES.map((stage) => scoreRow(stage.name, (attempt.stages || {})[stage.key])),
                 attempt.overall ? el("div", { className: "recap-overall" }, scoreRow("Overall", attempt.overall)) : null,
                 ...NOTE_FIELDS.map((field) => noteList(field.heading, attempt[field.key])),
-                el("p", { className: "recap-note", text: "Your assistant wrote these results, and it can be wrong. Use them to see what to review; they aren't a grade." }),
+                el("p", { className: "recap-note", text: `${attempt.source === "tutor" ? "The AvailaBooks tutor" : "Your assistant"} wrote these results, and it can be wrong. Use them to see what to review; they aren't a grade.` }),
             )
             if (state.attempts.length > 1) {
                 results.append(el("details", { className: "recap-history" },
@@ -706,38 +706,51 @@
                     lookElsewhere()
                     return
                 }
-                const parsed = parseRecapCard(pasteBox.value)
-                if (!parsed.ok) {
-                    status(parsed.error, true)
-                    return
-                }
-                const state = store.get()
-                const card = parsed.card
-                const known = [state.pending, ...state.attempts].filter(Boolean)
-                const attempt = {
-                    session: card.session,
-                    at: new Date().toISOString(),
-                    stages: card.stages,
-                    overall: card.overall,
-                    mismatch: !known.some((entry) => sameSession(entry.session, card.session)),
-                }
-                for (const field of NOTE_FIELDS) attempt[field.key] = card[field.key].slice(0, MAX_NOTES)
-                // pasting the same card twice replaces it rather than adding another
-                const attempts = state.attempts.filter((past) => !(card.session && sameSession(past.session, card.session)))
-                attempts.push(attempt)
-                store.set({ ...state, attempts: attempts.slice(-MAX_ATTEMPTS) })
+                const attempt = saveCard(pasteBox.value)
+                if (!attempt) return
                 pasteBox.value = ""
-                viewing = null
-                showResults()
                 status(attempt.mismatch ? "Results saved, but the session code didn't match this chapter's prompt." : "Results saved.", attempt.mismatch)
-                results.scrollIntoView({ behavior: "smooth", block: "start" })
             },
         })
+
+        /**
+         * Saves a results card as an attempt and shows it. Returns the attempt, or null
+         * (with the reason in the status line) when the text isn't a card.
+         * @param {string} text - The card, pasted or from the AvailaBooks tutor.
+         * @param {"tutor"} [source] - Set for the tutor's card, which has no copied prompt to match.
+         */
+        function saveCard(text, source) {
+            const parsed = parseRecapCard(text)
+            if (!parsed.ok) {
+                status(parsed.error, true)
+                return null
+            }
+            const state = store.get()
+            const card = parsed.card
+            const known = [state.pending, ...state.attempts].filter(Boolean)
+            const attempt = {
+                session: card.session,
+                at: new Date().toISOString(),
+                stages: card.stages,
+                overall: card.overall,
+                mismatch: !source && !known.some((entry) => sameSession(entry.session, card.session)),
+            }
+            if (source) attempt.source = source
+            for (const field of NOTE_FIELDS) attempt[field.key] = card[field.key].slice(0, MAX_NOTES)
+            // pasting the same card twice replaces it rather than adding another
+            const attempts = state.attempts.filter((past) => !(card.session && sameSession(past.session, card.session)))
+            attempts.push(attempt)
+            store.set({ ...state, attempts: attempts.slice(-MAX_ATTEMPTS) })
+            viewing = null
+            showResults()
+            results.scrollIntoView({ behavior: "smooth", block: "start" })
+            return attempt
+        }
 
         store.subscribe(() => showResults())
         if (store.ready) store.ready.then(() => showResults())
         showResults()
-        return { pasteBox, showButton, results }
+        return { pasteBox, showButton, results, saveCard }
     }
 
     // ---- QR code for the phone ----
@@ -943,8 +956,10 @@
         })
 
         const panel = resultsPanel(store, status, () => {
-            copyButton.scrollIntoView({ behavior: "smooth", block: "center" })
-            copyButton.focus({ preventScroll: true })
+            // start over on whichever tab is open
+            const target = tutorTab.hidden ? copyButton : tutorTab.querySelector("button.kc-primary") || tutorTab
+            target.scrollIntoView({ behavior: "smooth", block: "center" })
+            target.focus({ preventScroll: true })
         })
 
         const signedOutNote = el("p", { className: "recap-meta", hidden: true, text: "You're not signed in, so your results stay on this device." })
@@ -958,8 +973,6 @@
                 el("li", {}, el("p", { text: `Switch the chat to voice mode and say "${START_COMMAND}". Say "Hint" if you're stuck.` })),
                 el("li", {}, el("p", { text: `When it's over (or to stop early), say "${END_COMMAND}". Leave voice mode and type "${FEEDBACK_COMMAND}" (or "${FEEDBACK_SHORT}"). Copy the results card and paste it here.` }),
                     panel.pasteBox, el("div", { className: "recap-buttons" }, panel.showButton), signedOutNote)),
-            live,
-            panel.results,
         )
 
         // the tutor tab is added only for readers who may use it
@@ -979,7 +992,7 @@
                 tutorTab.replaceChildren(el("p", { className: "recap-meta", text: "Loading the tutor…" }))
                 tutorMounted = loadTutorBundle().then(async (api) => {
                     tutorTab.replaceChildren()
-                    await api.mountInto(tutorTab, id)
+                    await api.mountInto(tutorTab, id, { onResults: (card) => panel.saveCard(card, "tutor") })
                     return api
                 }).catch((error) => {
                     console.error("recap:", error)
@@ -1010,6 +1023,9 @@
             ownTab,
             tutorTab,
             upgradeNote,
+            // both tabs' results show here
+            live,
+            panel.results,
         )
 
         tutorAccess(id).then((access) => {

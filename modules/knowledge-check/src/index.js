@@ -38,12 +38,13 @@ function deps() {
  * Puts the voice tutor's card into an element.
  * @param {HTMLElement} container - Where the card goes (RECAP's tutor tab).
  * @param {string} blockId - The chapter's .recap block id, which names the check to the server.
+ * @param {{ onResults?: (card: string) => void }} [options] - Gets the RECAP results card the tutor writes at the end.
  */
-function mountInto(container, blockId) {
+function mountInto(container, blockId, options = {}) {
     ensureStyles()
     // The tutor's volume is the page's: show the volume-only bar when there is no narration bar.
     if (window.availaVolume) window.availaVolume.ensurePanel()
-    return mount(container, deps(), { blockId })
+    return mount(container, deps(), { blockId, onResults: options.onResults })
 }
 
 window.knowledgeCheck = { mountInto, startMounted }
