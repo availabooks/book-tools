@@ -136,6 +136,11 @@ async function processDocument(fileContents, chapterBase, chapterNumber = Number
   return convertMarkdownToHtml(protectCircuitLabDivs(fileContents), chapterNumber);
 }
 
+// Older module names that now load another file. `knowledge-check` became
+// RECAP (recap.js), which loads the voice tutor's knowledge-check.js itself
+// when a paid reader opens its tutor tab.
+const MODULE_ALIASES = { "knowledge-check": "recap" };
+
 /**
  * Module names declared in a chapter's frontmatter (`_$_import: a, b`), used
  * to generate that chapter's <script> tags for the static site's <head>.
@@ -151,10 +156,12 @@ function chapterModules(bookDir, chapterBase) {
   if (!importValue) {
     return [];
   }
-  return String(importValue)
+  const names = String(importValue)
     .split(",")
     .map((name) => name.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((name) => MODULE_ALIASES[name] || name);
+  return [...new Set(names)];
 }
 
 /**

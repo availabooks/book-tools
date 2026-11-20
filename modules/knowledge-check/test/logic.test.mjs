@@ -83,6 +83,7 @@ describe("describeStatus", () => {
         assert.equal(describeStatus(404, { error: "unknown_book" }).kind, "unavailable")
         assert.equal(describeStatus(400, { error: "bad_request" }).kind, "unavailable")
         assert.equal(describeStatus(403, { error: "forbidden_origin" }).kind, "unavailable")
+        assert.equal(describeStatus(403, { error: "paid_account_required" }).kind, "paid")
     })
     it("treats anything else as a retryable error", () => {
         assert.equal(describeStatus(500, null).kind, "error")

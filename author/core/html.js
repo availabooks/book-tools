@@ -341,7 +341,7 @@ function chapterBlocks($) {
   const blocks = [];
   $.root()
     .children()
-    .filter((_, el) => !$(el).hasClass("footnotes") && !$(el).hasClass("knowledge-check"))
+    .filter((_, el) => !$(el).hasClass("footnotes") && !$(el).hasClass("knowledge-check") && !$(el).hasClass("recap"))
     .each((_, el) => {
       const tagName = el.tagName ? el.tagName.toLowerCase() : "";
       if (tagName === "ul" || tagName === "ol") {
@@ -587,7 +587,7 @@ function injectBlockIds(html, usedIds) {
   const $ = loadFragment(html);
   // The author's notes inside a knowledge check are hidden from readers by CSS, but Pagefind reads
   // the HTML, so without this they would turn up in search results.
-  $(".knowledge-check").attr("data-pagefind-ignore", "");
+  $(".knowledge-check, .recap").attr("data-pagefind-ignore", "");
   const texts = [];
   for (const el of chapterBlocks($)) {
     const text = blockText($, el);

@@ -71,19 +71,22 @@ async function resolveSlug(fetcher, location) {
 }
 
 /**
- * Sets up one div.knowledge-check.
- * @param {HTMLElement} div - The block from the chapter.
+ * Sets up one voice check inside an element. RECAP (system-files/dev/recap.js) mounts it
+ * into its "AvailaBooks tutor" tab, naming the chapter's block with `options.blockId`.
+ * @param {HTMLElement} div - Where the card goes.
  * @param {object} deps - Browser pieces, passed in so tests can fake them.
  * @param {typeof fetch} deps.fetch - fetch.
  * @param {() => string} deps.appUrl - The Availabooks app's origin (globals.appUrl).
  * @param {(options: object) => object} deps.createClient - Makes the voice client.
  * @param {{ hostname: string, pathname: string, href: string }} deps.location - The page's location.
+ * @param {{ blockId?: string }} [options] - The chapter block's id, when `div` isn't the block itself.
  */
-export async function mount(div, deps) {
+export async function mount(div, deps, options = {}) {
     if (div.hasAttribute("data-knowledge-check-mounted")) return
     div.setAttribute("data-knowledge-check-mounted", "")
-    if (!div.id) {
-        console.error("knowledge-check: a .knowledge-check block needs an id, like {.knowledge-check #ch3-check}", div)
+    const blockId = options.blockId || div.id
+    if (!blockId) {
+        console.error("knowledge-check: a .recap block needs an id, like {.recap #ch3-recap}", div)
         return
     }
 
@@ -98,7 +101,7 @@ export async function mount(div, deps) {
     const interim = el("div", { class: "kc-interim", "aria-hidden": "true" })
     const callButton = el("button", { type: "button", class: "kc-primary", text: "Start voice check" })
     const muteButton = el("button", { type: "button", text: "Mute mic", hidden: "" })
-    const voiceSelect = el("select", { id: `${div.id}-kc-voice`, "aria-label": "Tutor voice" })
+    const voiceSelect = el("select", { id: `${blockId}-kc-voice`, "aria-label": "Tutor voice" })
     const voiceInfo = el("small", { class: "kc-voice-info" })
     const input = el("input", { type: "text", placeholder: "Or type here. Say or type “ready” to begin.", "aria-label": "Type your answer" })
     const sendButton = el("button", { type: "submit", text: "Send" })
@@ -175,7 +178,7 @@ export async function mount(div, deps) {
         if (connecting) return connecting
         connecting = (async () => {
             const slug = await resolveSlug(deps.fetch, deps.location)
-            const query = checkQuery({ book: slug, chapter: chapterPath(slug, deps.location.pathname), block: div.id })
+            const query = checkQuery({ book: slug, chapter: chapterPath(slug, deps.location.pathname), block: blockId })
             let response
             try {
                 response = await deps.fetch(statusUrl(deps.appUrl(), query), { credentials: "include" })

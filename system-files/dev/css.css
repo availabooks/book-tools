@@ -1106,8 +1106,9 @@ div.interview:not([data-interview-mounted]) > div:is(.interviewee, .reveal, .rec
   display:none;
 }
 
-/* knowledge-check.js: the author's notes for the tutor are never shown to readers */
-div.knowledge-check > div.focus{
+/* recap.js (RECAP, once knowledge-check): the author's notes for the AI are never shown to readers */
+div.knowledge-check > div.focus,
+div.recap > div.focus{
   display:none;
 }
 

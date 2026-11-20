@@ -1,7 +1,12 @@
 # knowledge-check
 
-The chapter widget for the voice knowledge check: a tutor that asks the reader questions
-about the chapter they just finished, by voice or by typing.
+The AvailaBooks voice tutor: a tutor that asks the reader questions about the chapter they
+just finished, by voice or by typing. It is the paid tab of RECAP
+([`system-files/dev/recap.js`](../../system-files/dev/recap.js)). RECAP runs with the reader's
+own AI for everyone. For readers holding the app's `hosted_ai` entitlement (paid AvailaBooks
+accounts), or in a course on its own Cloudflare account, it adds an "AvailaBooks tutor" tab.
+That tab loads this bundle and calls `window.knowledgeCheck.mountInto(tab, blockId)`. The
+bundle no longer mounts anything by itself.
 
 **This project is the source.** It builds to
 [`system-files/dev/knowledge-check.js`](../../system-files/dev/knowledge-check.js), which is
@@ -21,7 +26,7 @@ the committed file differs, so a forgotten rebuild or a hand edit can't land.
 ## How it fits together
 
 ```
-chapter page ── div.knowledge-check ──► src/widget.js        (UI, this project)
+chapter page ── div.recap (recap.js) ──► src/widget.js  (UI, this project)
                                           │  1. GET  {app}/api/knowledge-check/status   (signed in? under the daily limit?)
                                           │  2. WSS  {app}/agents/knowledge-check-agent/session   (voice protocol)
                                           ▼

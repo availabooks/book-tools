@@ -91,7 +91,7 @@ export function clientOptions(appUrl, query) {
  * What the status preflight means for the reader.
  * @param {number} status - HTTP status of /api/knowledge-check/status.
  * @param {{ error?: string, turnsLeft?: number } | null} body - Parsed JSON, if any.
- * @returns {{ kind: "ready" | "signin" | "limit" | "unavailable" | "error", message: string }}
+ * @returns {{ kind: "ready" | "signin" | "limit" | "paid" | "unavailable" | "error", message: string }}
  */
 export function describeStatus(status, body) {
     const error = body && body.error
@@ -102,6 +102,9 @@ export function describeStatus(status, body) {
         return { kind: "unavailable", message: "The knowledge check isn't available for this book yet." }
     }
     if (status === 400) return { kind: "unavailable", message: "This knowledge check isn't set up correctly. Please tell the author." }
+    if (status === 403 && error === "paid_account_required") {
+        return { kind: "paid", message: "The AvailaBooks voice tutor comes with a paid AvailaBooks account. You can still run RECAP with your own AI." }
+    }
     if (status === 403) return { kind: "unavailable", message: "This page isn't allowed to start a knowledge check." }
     return { kind: "error", message: "Something went wrong starting the knowledge check. Please try again." }
 }

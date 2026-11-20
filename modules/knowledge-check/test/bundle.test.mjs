@@ -22,9 +22,12 @@ let dom
 
 afterEach(() => dom && dom.window.close())
 
-/** A page with one check block, a signed-in server answering the preflight, and a fake WebSocket. */
+/**
+ * A page with one RECAP block whose tutor tab recap.js has filled from the bundle, a signed-in
+ * server answering the preflight, and a fake WebSocket.
+ */
 async function page({ status = 200 } = {}) {
-    dom = new JSDOM('<!doctype html><body><div class="knowledge-check" id="check-one"></div></body>', {
+    dom = new JSDOM('<!doctype html><body><div class="recap" id="check-one"><div class="recap-tutor"></div></div></body>', {
         url: "https://availabooks.com/blaw/6.html",
         runScripts: "outside-only",
         pretendToBeVisual: true,
@@ -59,14 +62,15 @@ async function page({ status = 200 } = {}) {
     const errors = []
     window.console.error = (...args) => errors.push(args.map(String).join(" "))
     window.eval(BUNDLE)
+    await window.knowledgeCheck.mountInto(window.document.querySelector("#check-one .recap-tutor"), "check-one")
     return { window, requests, sockets, errors }
 }
 
 describe("the built bundle", () => {
-    it("mounts a check block and registers its API", async () => {
+    it("registers its API and mounts only when asked", async () => {
         const { window } = await page()
-        assert.ok(window.document.querySelector("#check-one .kc-card"))
-        assert.equal(typeof window.knowledgeCheck.start, "function")
+        assert.ok(window.document.querySelector("#check-one .recap-tutor .kc-card"))
+        assert.equal(typeof window.knowledgeCheck.startMounted, "function")
     })
 
     it("opens the voice connection when Start is pressed, with nothing undefined along the way", async () => {

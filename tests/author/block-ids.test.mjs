@@ -31,6 +31,12 @@ describe("a knowledge check in the chapter", () => {
     assert.match(html, /<div class="knowledge-check"[^>]*data-pagefind-ignore/);
   });
 
+  it("treats a RECAP block (its new name) the same way", () => {
+    const { html } = injectBlockIds(WITH_CHECK.replaceAll("knowledge-check", "recap"), new Set());
+    assert.equal(blockIds(html).length, 4);
+    assert.match(html, /<div class="recap"[^>]*data-pagefind-ignore/);
+  });
+
   it("does not change the chapter's content hash when its notes change", () => {
     const before = injectBlockIds(WITH_CHECK, new Set()).contentHash;
     const edited = injectBlockIds(WITH_CHECK.replace("Probe the loop bug with var.", "Something else entirely."), new Set()).contentHash;
