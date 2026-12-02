@@ -13,8 +13,8 @@
     const STYLES = `
 @layer availabooks-auth {
   .auth {
-    --auth-font: "Roboto", "Helvetica Neue", Arial, sans-serif;
-    --auth-heading-font: "Taviraj", Georgia, serif;
+    --auth-font: var(--font-sans, "Alegreya Sans", "Segoe UI", system-ui, sans-serif);
+    --auth-heading-font: var(--font-serif, "Alegreya", Georgia, serif);
     --auth-page-bg: var(--page-bg, #f8fafc);
     --auth-surface: var(--surface, #ffffff);
     --auth-surface-soft: var(--surface-soft, #f1f5f9);

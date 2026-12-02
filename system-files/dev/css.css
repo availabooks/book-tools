@@ -1,25 +1,37 @@
 /* This file is the source of truth for book CSS. It is published like system modules
 and when running locally, it overwrites what ever is imported from the blog */
+/* AvailaBooks brand fonts (brand.md §3): Alegreya for headings and reading text, Alegreya Sans for UI.
+   Imported here so books already published with older font links pick them up too. */
+@import url("https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&display=swap");
 :root {
 --font-zoom: 1;
---page-bg: #f8fafc;
+/* Brand tokens (brand.md §2), the same palette as app.availabooks.com and availabooks.com. */
+--avb-ink: #1B2A4A;
+--avb-ai: #C2662D;
+--avb-ai-text: #A4521F;
+--avb-tld: #7A8499;
+--avb-navy-ground: #16233D;
+--font-serif: "Alegreya", Georgia, "Times New Roman", serif;
+--font-sans: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
+--page-bg: #FFFFFF;
 --surface: #ffffff;
---surface-soft: #f1f5f9;
---surface-muted: #e2e8f0;
---text: #172033;
---text-muted: #556275;
---heading: #0f172a;
---accent: #2563eb;
---accent-strong: #1d4ed8;
---accent-soft: #dbeafe;
+--surface-soft: #EDEFF3;
+--surface-muted: #DCE0E7;
+--text: #1A1F2B;
+--text-muted: #5D6575;
+--heading: var(--avb-ink);
+/* Navy is the primary action color. */
+--accent: var(--avb-ink);
+--accent-strong: var(--avb-navy-ground);
+--accent-soft: color-mix(in srgb, var(--avb-ink) 10%, #FFFFFF);
 --danger: #b91c1c;
 --warning: #fef3c7;
---border: #dbe3ee;
+--border: #DCE0E7;
 /* Edges of form fields: at least 3:1 against white and --page-bg (WCAG 1.4.11). */
 --field-border: #7b8597;
---shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
---shadow-md: 0 12px 30px rgba(15, 23, 42, 0.12);
---shadow-lg: 0 24px 60px rgba(15, 23, 42, 0.18);
+--shadow-sm: 0 1px 2px color-mix(in srgb, var(--avb-navy-ground) 8%, transparent);
+--shadow-md: 0 12px 30px color-mix(in srgb, var(--avb-navy-ground) 12%, transparent);
+--shadow-lg: 0 24px 60px color-mix(in srgb, var(--avb-navy-ground) 16%, transparent);
 --radius-sm: 0.3rem;
 --radius-md: 0.8rem;
 --radius-lg: 1.35rem;
@@ -33,7 +45,7 @@ scroll-behavior: smooth;
 body {
 margin: 0;
 min-height: 100vh;
-font-family: "Roboto", "Helvetica Neue", Arial, sans-serif;
+font-family: var(--font-sans);
 font-weight: 400;
 font-style: normal;
 font-size: calc(1rem  * var(--font-zoom));
@@ -69,7 +81,7 @@ z-index:9999;
 background-color: transparent;
 pointer-events: none;
 padding: 1rem 1rem 0 0;
-font-family: "Roboto", sans-serif;
+font-family: var(--font-sans);
 font-optical-sizing: auto;
 font-weight: 400;
 font-style: normal;
@@ -715,9 +727,16 @@ text-decoration: underline;
 color:var(--accent-strong);
 }
 a:link {color: var(--accent); text-decoration:none}
-a:visited {color: #4f46e5;}
+a:visited {color: var(--accent);}
 a:hover {background-color: var(--accent-soft); color: var(--accent-strong); border-radius:.25rem;}
 a:active {color: var(--accent-strong);}
+/* Navy links sit close to the text color, so links in running text are underlined
+(not told apart by color alone, WCAG 1.4.1), as on app.availabooks.com. */
+.post-body :is(p, li, dd, td, blockquote, figcaption, .book-chapter) a:not([class]):link,
+.post-body :is(p, li, dd, td, blockquote, figcaption, .book-chapter) a:not([class]):visited {
+text-decoration: underline;
+text-underline-offset: 0.15em;
+}
 /* TOC page background image (config.json's heroImage — see toc.js). Fixed
 behind the whole page; the ::after veil is the page color at high opacity,
 densest in the middle where the title and chapter list sit and thinner
@@ -741,7 +760,7 @@ color-mix(in srgb, var(--page-bg) 74%, transparent));
 }
 .book-title{
 margin-top: 6rem;
-font-family:"Taviraj", Georgia, serif;
+font-family:var(--font-serif);
 font-size:clamp(2.4rem, 7vw, calc(4rem  * var(--font-zoom)));
 line-height:1.05;
 text-align: center;
@@ -849,20 +868,23 @@ color:var(--danger);
 font-style: italic;
 }
 h1{
-font-family:"Taviraj", Georgia, serif;
+font-family:var(--font-serif);
 font-size:clamp(1.35rem, 4vw, calc(2.1rem * var(--font-zoom)));
 line-height:1.18;
 color:var(--heading);
-font-weight:700;
+font-weight:500;
+text-wrap:balance;
 margin:0 0 1rem 0;
 }
 h2, h3{
-font-family:"Taviraj", Georgia, serif;
+font-family:var(--font-serif);
 color:var(--heading);
 line-height:1.24;
 letter-spacing:-.015em;
+text-wrap:balance;
 }
 h2{
+font-weight:500;
 font-size:clamp(1.55rem, 4vw, calc(2.15rem * var(--font-zoom)));
 margin:3rem 0 1rem;
 padding-top:.5rem;
@@ -1020,7 +1042,7 @@ border-left:.35rem solid purple;
 }
 .term blockquote{
 background:#E3EDF7;
-border-left:.35rem solid darkblue;
+border-left:.35rem solid var(--avb-ink);
 }
 .term blockquote p:first-child::before {
 content: "Term: ";
@@ -1047,9 +1069,9 @@ border-left:.35rem solid gold;
 }
 
 div.learning {
-  background-color: darkblue;
+  background-color: var(--avb-ink);
   padding-top: .4rem;
-  font-family: "Taviraj", Georgia, serif;
+  font-family: var(--font-serif);
   font-size: 1.5rem;
   border-radius: 4px;
   margin: 1rem;
@@ -1065,15 +1087,15 @@ div.learning p:first-child{
 .learning .objectives{
   font-size: 1rem;
   margin-top:0;
-  font-family: "Roboto", "Helvetica Neue", Arial, sans-serif;;
+  font-family: var(--font-sans);
 }
 
 .objectives{
   display:block;
   background:#E3EDF7;
-  border-left:.35rem solid darkblue;
-  border-right:.35rem solid darkblue;
-  border-bottom:.35rem solid darkblue;
+  border-left:.35rem solid var(--avb-ink);
+  border-right:.35rem solid var(--avb-ink);
+  border-bottom:.35rem solid var(--avb-ink);
   border-radius:4px;
   padding:.75rem 1rem;
 }
@@ -1081,7 +1103,7 @@ div.learning p:first-child{
   content: "After completing this lesson, the successful student will be able to:";
   display:block;
   font-weight: bold;
-  color:darkblue;
+  color:var(--avb-ink);
   text-align: left;
   margin-bottom:.5rem;
 }
@@ -1321,7 +1343,7 @@ border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 .monaco-bar-label {
 flex: 1;
-font-family: "Roboto", sans-serif;
+font-family: var(--font-sans);
 font-size: 11px;
 font-weight: 700;
 color: #94a3b8;
@@ -1351,7 +1373,7 @@ outline-offset: 1px;
 }
 .monaco-keyhint {
 display: none;
-font-family: "Roboto", sans-serif;
+font-family: var(--font-sans);
 font-size: 11px;
 color: #cbd5e1;
 margin-right: 8px;
