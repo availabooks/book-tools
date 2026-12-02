@@ -271,3 +271,55 @@ describe("agent-guide", () => {
     }
   });
 });
+
+describe("publishing from GitHub Actions", () => {
+  const book = path.join(root, "ci", "books", "t");
+  const misnamed = path.join(root, "ci", "books", "not-the-slug");
+  before(() => {
+    writeBook(book);
+    writeBook(misnamed);
+  });
+
+  test("ci-build needs --out", () => {
+    assert.equal(cli(["ci-build"], { cwd: book }).code, 2);
+  });
+
+  test("ci-build refuses a folder not named after the appSlug", () => {
+    const { code, json } = cli(["ci-build", "--out", path.join(root, "ci", "site-a")], { cwd: misnamed });
+    assert.equal(code, 1);
+    assert.equal(json.error.code, "folder_not_slug");
+  });
+
+  test("ci-build refuses a non-empty output folder", () => {
+    const out = path.join(root, "ci", "site-b");
+    fs.mkdirSync(out, { recursive: true });
+    fs.writeFileSync(path.join(out, "old.html"), "x");
+    assert.equal(cli(["ci-build", "--out", out], { cwd: book }).json.error.code, "out_not_empty");
+  });
+
+  test("ci-build stops on check errors before building", () => {
+    const broken = path.join(root, "ci2", "books", "t");
+    writeBook(broken);
+    fs.writeFileSync(path.join(broken, "chapters", "01-one.md"), "# Stray H1\n\nHello.\n");
+    const out = path.join(root, "ci2", "site");
+    const { code, json } = cli(["ci-build", "--out", out], { cwd: broken });
+    assert.equal(code, 3);
+    assert.equal(json.error.code, "check_failed");
+    assert.ok(!fs.existsSync(path.join(out, "index.html")));
+  });
+
+  test("ci setup writes the caller workflow once", () => {
+    const { code, json } = cli(["ci", "setup"], { cwd: book });
+    assert.equal(code, 0);
+    const text = fs.readFileSync(json.file, "utf8");
+    assert.match(text, /uses: availabooks\/book-ci\/\.github\/workflows\/publish\.yml@v1/);
+    assert.match(text, /id-token: write/);
+    assert.match(text, /group: publish-\$\{\{ github\.ref \}\}/);
+    assert.equal(cli(["ci", "setup"], { cwd: book }).code, 1);
+    assert.equal(cli(["ci", "setup", "--force"], { cwd: book }).code, 0);
+  });
+
+  test("ci show needs an account", () => {
+    assert.equal(cli(["ci", "show"], { cwd: book }).code, 4);
+  });
+});

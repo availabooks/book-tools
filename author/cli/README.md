@@ -57,6 +57,8 @@ editors (edit the markdown and JSON files directly instead).
 | `build [--branch ...]` | The whole site, into `<repo>/local/`, for a local preview when you can't stage. | Build Preview |
 | `serve [--branch ...]` | Serves a built preview at `http://127.0.0.1:<port>`. | Open Preview Locally |
 | `publish [--share]` | Publishes the manuscript to availabooks.com/`<slug>`. | Publish Manuscript to Web |
+| `ci show\|link\|unlink\|setup` | Publish from GitHub Actions instead of this computer: link the book's repository to it, and add the workflow that calls [availabooks/book-ci](https://github.com/availabooks/book-ci). | — |
+| `ci-build --out <dir>` | What that workflow runs: `check`, then builds the book as checked out (no git, no sign-in). | — |
 | `publish-interviews` | Publishes `interviews/` to EPIC. | Publish Interviews to EPIC |
 | `draft list\|save\|merge\|discard` | The draft/manuscript workflow. `merge` takes `--on-conflict draft\|manuscript\|abort`. | Save / Merge / Discard Draft |
 | `chapter list\|add` | List chapters, or create one (`--title` also lists it in config.json). | New chapter |
