@@ -893,8 +893,9 @@ h3{
 font-size:clamp(1.2rem, 3vw, calc(1.45rem * var(--font-zoom)));
 margin:2.25rem 0 .8rem;
 }
+/* Section numbers ("1.1") take the AvailaBooks copper accent. Headings are large and bold, so #C2662D passes 3:1. */
 .header-section-number{
-color:var(--accent);
+color:var(--avb-ai);
 font-weight:700;
 }
 /* audio-player.js makes these jump the narration player to their clip */
