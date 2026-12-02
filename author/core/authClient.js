@@ -509,6 +509,27 @@ async function updateBookCatalog(slug, entry, log) {
 }
 
 /**
+ * The GitHub repository whose Actions runs publish `slug` through the shared
+ * workflow (availabooks/book-ci), or null. Resolves to { slug, repository }.
+ * @param {string} slug
+ * @param {(text: string) => void} [log]
+ */
+async function getBookRepository(slug, log) {
+  return apiRequest(`/api/books/${slug}/repository`, {}, log);
+}
+
+/**
+ * Links (or, with null, unlinks) the repository that publishes `slug`.
+ * Only a book owner can. Resolves to { slug, repository }.
+ * @param {string} slug
+ * @param {string | null} repository - "owner/name".
+ * @param {(text: string) => void} [log]
+ */
+async function setBookRepository(slug, repository, log) {
+  return apiRequest(`/api/books/${slug}/repository`, { method: "PUT", body: { repository } }, log);
+}
+
+/**
  * Lists current owners of a book, each as { id, label } — label is a
  * display name/email resolved server-side when available, falling back to
  * the bare account id.
@@ -630,6 +651,8 @@ module.exports = {
   requestEpicGrant,
   updateBookCatalog,
   getBookAccess,
+  getBookRepository,
+  setBookRepository,
   addBookOwner,
   createBook,
   removeBookOwner,

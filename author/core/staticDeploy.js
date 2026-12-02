@@ -266,6 +266,7 @@ async function stagePreview(bookDir, config, outDir, branch, log) {
 
 module.exports = {
   pagesProjectNameFor,
+  catalogEntryFor,
   appSlugFor,
   deployPreview,
   deployInterviews,

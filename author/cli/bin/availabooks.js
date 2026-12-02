@@ -12,6 +12,8 @@ const COMMANDS = [
   require("../lib/commands/check"),
   require("../lib/commands/render"),
   require("../lib/commands/build"),
+  require("../lib/commands/ci-build"),
+  require("../lib/commands/ci"),
   require("../lib/commands/serve"),
   require("../lib/commands/stage"),
   require("../lib/commands/publish"),
