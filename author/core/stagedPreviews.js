@@ -23,7 +23,7 @@ function readRegistry(bookDir) {
  * Records where `branch` was last staged for this book.
  * @param {string} bookDir
  * @param {string} branch
- * @param {string} url - The *.pages.dev alias URL wrangler printed.
+ * @param {string} url - The preview's *.pages.dev URL.
  */
 function rememberStagedPreview(bookDir, branch, url) {
   const previews = readRegistry(bookDir);

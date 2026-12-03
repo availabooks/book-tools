@@ -315,11 +315,63 @@ describe("publishing from GitHub Actions", () => {
     assert.match(text, /uses: availabooks\/book-ci\/\.github\/workflows\/publish\.yml@v1/);
     assert.match(text, /id-token: write/);
     assert.match(text, /group: publish-\$\{\{ github\.ref \}\}/);
+    assert.match(text, /branches: \[manuscript, "stage-\*"\]/);
     assert.equal(cli(["ci", "setup"], { cwd: book }).code, 1);
     assert.equal(cli(["ci", "setup", "--force"], { cwd: book }).code, 0);
   });
 
   test("ci show needs an account", () => {
     assert.equal(cli(["ci", "show"], { cwd: book }).code, 4);
+  });
+});
+
+describe("publish and stage need the GitHub workflow (local git remote)", () => {
+  const origin = path.join(root, "gh", "origin.git");
+  const book = path.join(root, "gh", "books", "t");
+
+  function remoteBranches() {
+    return git(origin, "for-each-ref", "--format=%(refname:short)", "refs/heads").split("\n").sort();
+  }
+
+  before(() => {
+    fs.mkdirSync(path.dirname(origin), { recursive: true });
+    git(root, "init", "-q", "--bare", "-b", "manuscript", origin);
+    git(path.dirname(origin), "clone", "-q", origin, book);
+    git(book, "checkout", "-q", "-b", "manuscript");
+    writeBook(book);
+    git(book, "add", "-A");
+    git(book, "commit", "-qm", "init");
+    git(book, "push", "-q", "-u", "origin", "manuscript");
+  });
+
+  test("publish refuses a manuscript with no publish workflow, and pushes nothing", () => {
+    const before = git(origin, "rev-parse", "manuscript");
+    const { code, json } = cli(["publish"], { cwd: book, signedIn: true });
+    assert.equal(code, 1);
+    assert.match(json.error.message, /ci setup/);
+    assert.equal(git(origin, "rev-parse", "manuscript"), before);
+  });
+
+  test("stage refuses a workflow that doesn't build stage-* branches", () => {
+    fs.mkdirSync(path.join(book, ".github", "workflows"), { recursive: true });
+    fs.writeFileSync(
+      path.join(book, ".github", "workflows", "publish.yml"),
+      "on:\n  push:\n    branches: [manuscript]\njobs:\n  publish:\n    uses: availabooks/book-ci/.github/workflows/publish.yml@v1\n",
+    );
+    git(book, "add", "-A");
+    git(book, "commit", "-qm", "old workflow");
+    git(book, "push", "-q", "origin", "manuscript");
+    const { code, json } = cli(["stage", "--branch", "manuscript"], { cwd: book, signedIn: true });
+    assert.equal(code, 1);
+    assert.match(json.error.message, /stage-\*/);
+    assert.deepEqual(remoteBranches(), ["manuscript"]);
+  });
+
+  test("doctor says what the book is missing to publish", () => {
+    const { json } = cli(["doctor"], { cwd: book, signedIn: true });
+    const check = json.checks.find((c) => c.name === "publishing");
+    assert.equal(check.status, "warn");
+    assert.match(check.fix, /ci setup --force/);
+    assert.ok(!json.checks.some((c) => c.name === "wrangler"));
   });
 });

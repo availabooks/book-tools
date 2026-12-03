@@ -315,10 +315,9 @@ async function buildPreviewFor(bookDir, config, target, authorName, runLog, buil
 }
 
 /**
- * Builds a fresh preview of `target` (see buildPreviewFor), then stages it
- * online as a Cloudflare Pages preview deployment on the same-named branch
- * (see staticDeploy.stagePreview) — availabooks.com/<slug> is left alone.
- * A book without a git repo only has the manuscript, so it stages there.
+ * Stages `target` online as an unlisted preview: the book's GitHub
+ * repository builds and deploys it from a stage-* branch (see
+ * staticDeploy.stagePreview) — availabooks.com/<slug> is left alone.
  * @param {string} bookDir
  * @param {object} config
  * @param {string} target - MANUSCRIPT_BRANCH or a "draft-*" branch name.
@@ -326,9 +325,8 @@ async function buildPreviewFor(bookDir, config, target, authorName, runLog, buil
  * @param {(text: string) => void} runLog
  */
 async function buildAndStagePreview(bookDir, config, target, authorName, runLog) {
-  const outDir = await buildPreviewFor(bookDir, config, target, authorName, runLog, { standalone: true });
   const branch = isGitRepo(bookDir) ? target : MANUSCRIPT_BRANCH;
-  const stagedUrl = await stagePreview(bookDir, config, outDir, branch, runLog);
+  const stagedUrl = await stagePreview(bookDir, config, branch, runLog);
   rememberStagedPreview(bookDir, branch, stagedUrl);
   return stagedUrl;
 }
@@ -342,7 +340,7 @@ const STAGED_PREVIEWS_KEY_PREFIX = "authorTools.stagedPreviews:";
  * Audio" can narrate the staged site before it's published.
  * @param {string} bookDir
  * @param {string} branch
- * @param {string} url - The *.pages.dev alias URL wrangler printed.
+ * @param {string} url - The preview's *.pages.dev URL.
  */
 function rememberStagedPreview(bookDir, branch, url) {
   const key = `${STAGED_PREVIEWS_KEY_PREFIX}${bookDir}`;

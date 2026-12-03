@@ -1,15 +1,16 @@
-const { buildAndStage } = require("availabooks-author-core/preview");
+const { stage } = require("availabooks-author-core/preview");
 const { initAuth, resolveBook, resolveTarget, translateAuthError } = require("../context");
 
 module.exports = {
   name: "stage",
-  summary: "Build a branch and put it online as an unlisted preview URL (the usual way to review changes).",
+  summary: "Put a branch online as an unlisted preview URL (the usual way to review changes).",
   usage: `availabooks stage [--branch mine|manuscript|draft-<name>] [--book <path>]
 
-Builds the branch (like \`availabooks build\`) and uploads it to the book's
-Cloudflare Pages project as a preview deployment, then prints its
-*.pages.dev URL. The published site at availabooks.com/<slug> is not
-changed. Needs \`availabooks login\` and wrangler (\`npm install -g wrangler\`).
+Saves your draft (when staging it), and has the book's GitHub repository
+build and deploy the branch as a preview at stage-<name>.book-<slug>.pages.dev
+(github.com/availabooks/book-ci). Waits for it (usually 2-4 minutes) and
+prints the URL. The published site at availabooks.com/<slug> is not changed.
+Needs \`availabooks login\` and the book set up with \`availabooks ci setup\`.
 
   --branch  mine (default), manuscript, or draft-<name> — see \`build --help\`.
 
@@ -20,16 +21,13 @@ The URL is remembered, so \`availabooks audio\` can narrate a staged site.`,
   async run({ flags, out }) {
     const { bookDir, config } = resolveBook(flags.book);
     initAuth(out);
-    const { target, authorName } = await resolveTarget(bookDir, flags.branch, out);
+    const { target } = await resolveTarget(bookDir, flags.branch, out);
     let staged;
     try {
-      staged = await buildAndStage(bookDir, config, target, authorName, out.log);
+      staged = await stage(bookDir, config, target, out.log);
     } catch (error) {
       throw translateAuthError(error);
     }
-    out.result(
-      { bookDir, branch: staged.branch, url: staged.url, chapterCount: staged.chapterCount, outDir: staged.outDir },
-      `Staged ${staged.branch}: ${staged.url}`,
-    );
+    out.result({ bookDir, branch: staged.branch, url: staged.url }, `Staged ${staged.branch}: ${staged.url}`);
   },
 };

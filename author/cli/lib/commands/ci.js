@@ -9,18 +9,17 @@ const { CliError, usageError } = require("../output");
 
 const WORKFLOW_FILE = path.join(".github", "workflows", "publish.yml");
 
-// The book repo's side of availabooks/book-ci. Pushes to manuscript publish;
-// any branch can be staged on demand from the Actions tab or
-// `gh workflow run publish.yml --ref <branch>`.
+// The book repo's side of availabooks/book-ci. `availabooks publish` pushes
+// to manuscript; `availabooks stage` pushes to a stage-* branch.
 const CALLER_WORKFLOW = `# Publishes this book with AvailaBooks' shared workflow:
 # https://github.com/availabooks/book-ci
-#   manuscript   -> availabooks.com/<slug>/
-#   other branch -> a preview (run this workflow on it from the Actions tab)
+#   manuscript -> availabooks.com/<slug>/         (availabooks publish)
+#   stage-*    -> an unlisted *.pages.dev preview (availabooks stage)
 name: Publish
 
 on:
   push:
-    branches: [manuscript]
+    branches: [manuscript, "stage-*"]
   workflow_dispatch:
 
 concurrency:

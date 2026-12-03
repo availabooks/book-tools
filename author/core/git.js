@@ -1,3 +1,4 @@
+const { randomBytes } = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
@@ -590,6 +591,49 @@ async function mergeDraftToManuscript(bookDir, email, firstName, lastName, confi
   }
 }
 
+/**
+ * Pushes one fresh commit to `to`: the same files as origin/<from>, with
+ * origin/<from> as its parent, so nothing in the book changes. Pushing a
+ * commit is what starts the shared publish workflow (availabooks/book-ci),
+ * so this starts exactly one run even when nothing new was merged, and the
+ * returned sha is how the author tools recognise that run's result. With
+ * `force`, `to` is overwritten (stage-* branches are scratch).
+ * @param {string} bookDir
+ * @param {{ from: string, to: string, email: string, message: string, force?: boolean }} options
+ * @param {(text: string) => void} [log]
+ * @returns {Promise<string>} The pushed commit's sha.
+ */
+async function pushFreshCommit(bookDir, { from, to, email, message, force = false }, log) {
+  await runGit(bookDir, ["fetch", "origin", "--prune"], log);
+  const parent = (await runGit(bookDir, ["rev-parse", `origin/${from}`])).trim();
+  // Same files, parent, author and second would otherwise give the same sha
+  // twice, and pushing a commit the branch already has starts no run.
+  const unique = `Publish-Run: ${new Date().toISOString()} ${randomBytes(4).toString("hex")}`;
+  const sha = (
+    await runGit(
+      bookDir,
+      withIdentity(email, ["commit-tree", `${parent}^{tree}`, "-p", parent, "-m", message, "-m", unique]),
+    )
+  ).trim();
+  await runGit(bookDir, ["push", "origin", `${force ? "+" : ""}${sha}:refs/heads/${to}`], log);
+  return sha;
+}
+
+/**
+ * A file's text as of origin/<branch>, or null when it isn't there. Needs a
+ * fetch first to be current.
+ * @param {string} bookDir
+ * @param {string} branch
+ * @param {string} filePath - Path inside the repo, with forward slashes.
+ */
+async function remoteFileText(bookDir, branch, filePath) {
+  try {
+    return await runGit(bookDir, ["show", `origin/${branch}:${filePath}`]);
+  } catch {
+    return null;
+  }
+}
+
 module.exports = {
   GitError,
   MANUSCRIPT_BRANCH,
@@ -607,4 +651,7 @@ module.exports = {
   discardDraft,
   saveDraftToCloud,
   mergeDraftToManuscript,
+  pushFreshCommit,
+  remoteFileText,
+  runGit,
 };

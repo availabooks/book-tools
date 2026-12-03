@@ -1,4 +1,6 @@
 const { spawnSync } = require("child_process");
+const fs = require("fs");
+const path = require("path");
 
 const authClient = require("availabooks-author-core/authClient");
 const { resolveEdgeTts } = require("availabooks-author-core/narration");
@@ -31,8 +33,8 @@ module.exports = {
   usage: `availabooks doctor [--book <path>]
 
 Checks the tools the CLI shells out to (pandoc, pandoc-crossref, git,
-wrangler, edge-tts), whether you're signed in, and — when run in or pointed
-at a book — the book's setup. Each problem comes with how to fix it.
+edge-tts), whether you're signed in, and — when run in or pointed at a
+book — the book's setup, including whether GitHub can publish it. Each problem comes with how to fix it.
 Exits with code 3 if anything required is missing.`,
   options: {},
   async run({ flags, out }) {
@@ -61,10 +63,6 @@ Exits with code 3 if anything required is missing.`,
 
     const git = probe("git", ["--version"]);
     add("git", git ? "ok" : "error", git || "not found on PATH", git ? undefined : "Install git: https://git-scm.com/downloads");
-
-    const wrangler = probe("wrangler", ["--version"], { shell: true });
-    add("wrangler", wrangler ? "ok" : "warn", wrangler ? `wrangler ${wrangler.split("\n").pop()}` : "not found on PATH — needed for `stage` and `publish`",
-      wrangler ? undefined : "npm install -g wrangler (no `wrangler login` needed; the CLI gets a token from your Availabooks account)");
 
     let edge = null;
     try {
@@ -110,8 +108,21 @@ Exits with code 3 if anything required is missing.`,
           onOwn || !own ? undefined
             : branch === MANUSCRIPT_BRANCH ? "Edit on your draft branch, not the shared manuscript: `availabooks build` switches you to it."
               : undefined);
+        // What's checked out; publish and stage check origin's copy too.
+        const workflow = path.join(bookDir, ".github", "workflows", "publish.yml");
+        const text = fs.existsSync(workflow) ? fs.readFileSync(workflow, "utf8") : "";
+        if (!text.includes("availabooks/book-ci/")) {
+          add("publishing", "warn", "no GitHub publish workflow — `stage` and `publish` need it",
+            "availabooks ci setup, then availabooks ci link, then merge into manuscript");
+        } else if (!text.includes("stage-*")) {
+          add("publishing", "warn", "the publish workflow doesn't build stage-* branches, so `stage` can't preview",
+            "availabooks ci setup --force, then merge into manuscript");
+        } else {
+          add("publishing", "ok", "publishes from GitHub Actions (availabooks/book-ci)");
+        }
       } else {
         add("branch", "info", "not a git repo — no draft/manuscript workflow");
+        add("publishing", "warn", "not a git repo — books publish from GitHub", "Ask an AvailaBooks superuser to set up its repository.");
       }
     }
 
