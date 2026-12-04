@@ -5,6 +5,7 @@ const path = require("path");
 const authClient = require("availabooks-author-core/authClient");
 const { resolveEdgeTts } = require("availabooks-author-core/narration");
 const { isGitRepo, currentBranch, draftBranchNameFor, MANUSCRIPT_BRANCH } = require("availabooks-author-core/git");
+const { WORKFLOW_PATH } = require("availabooks-author-core/ciWorkflow");
 const { initAuth, resolveBook } = require("../context");
 const { EXIT } = require("../output");
 
@@ -109,14 +110,15 @@ Exits with code 3 if anything required is missing.`,
             : branch === MANUSCRIPT_BRANCH ? "Edit on your draft branch, not the shared manuscript: `availabooks build` switches you to it."
               : undefined);
         // What's checked out; publish and stage check origin's copy too.
-        const workflow = path.join(bookDir, ".github", "workflows", "publish.yml");
+        const workflow = path.join(bookDir, ...WORKFLOW_PATH.split("/"));
         const text = fs.existsSync(workflow) ? fs.readFileSync(workflow, "utf8") : "";
-        if (!text.includes("availabooks/book-ci/")) {
-          add("publishing", "warn", "no GitHub publish workflow — `stage` and `publish` need it",
-            "availabooks ci setup, then availabooks ci link, then merge into manuscript");
+        if (!text) {
+          add("publishing", "info", "not set up on GitHub yet — the first `publish` sets it up (and `stage` works meanwhile)");
+        } else if (!text.includes("availabooks/book-ci/")) {
+          add("publishing", "warn", `${WORKFLOW_PATH} is another workflow, so \`stage\` and \`publish\` won't replace it`,
+            "availabooks ci setup --force, or rename your workflow");
         } else if (!text.includes("stage-*")) {
-          add("publishing", "warn", "the publish workflow doesn't build stage-* branches, so `stage` can't preview",
-            "availabooks ci setup --force, then merge into manuscript");
+          add("publishing", "info", "an older publish workflow — the next `publish` updates it (`stage` works meanwhile)");
         } else {
           add("publishing", "ok", "publishes from GitHub Actions (availabooks/book-ci)");
         }

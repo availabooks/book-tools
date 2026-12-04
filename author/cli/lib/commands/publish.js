@@ -6,23 +6,26 @@ const { conflictStrategy } = require("../merge");
 module.exports = {
   name: "publish",
   summary: "Publish the manuscript to production (availabooks.com/<slug>).",
-  usage: `availabooks publish [--share] [--on-conflict draft|manuscript|abort] [--no-wait] [--book <path>]
+  usage: `availabooks publish [--skip-draft] [--on-conflict draft|manuscript|abort] [--no-wait] [--book <path>]
 
-Publishes the shared "manuscript" branch — never a draft — to
-availabooks.com/<slug>. The book's GitHub repository builds and deploys it
-(github.com/availabooks/book-ci): this starts the run, waits for it (usually
-2-4 minutes), and prints the live URL. Chapter interviews go out with it.
-Nothing is built or uploaded from this computer. Needs \`availabooks login\`
-and the book set up with \`availabooks ci setup\` and \`ci link\`.
+Saves your draft, merges it into the shared "manuscript" branch, and
+publishes the manuscript to availabooks.com/<slug>. The book's GitHub
+repository builds and deploys it (github.com/availabooks/book-ci): this starts
+the run, waits for it (usually 2-4 minutes), and prints the live URL. Chapter
+interviews go out with it. Nothing is built or uploaded from this computer.
+Needs \`availabooks login\` and publish access to the book. A book not set up
+on GitHub yet is set up by its first publish: the publish commit adds
+.github/workflows/publish.yml, and the repository gets linked to the book.
 
-  --share        First save your draft and merge it into the manuscript, so
-                 what you've written is what gets published (\`draft merge\`).
-  --on-conflict  With --share, how to settle a merge conflict: draft (keep
+  --skip-draft   Publish the manuscript as it is, without merging your draft
+                 into it. Any draft changes left out are listed at the end.
+  --on-conflict  How to settle a conflict merging your draft: draft (keep
                  your text), manuscript (keep the shared text), or abort
                  (default: change nothing, publish nothing, exit 3).
   --no-wait      Start the run and return without waiting for it.`,
   options: {
-    share: { type: "boolean" },
+    share: { type: "boolean" }, // the default; still accepted
+    "skip-draft": { type: "boolean" },
     "on-conflict": { type: "string" },
     "no-wait": { type: "boolean" },
   },
@@ -33,7 +36,7 @@ and the book set up with \`availabooks ci setup\` and \`ci link\`.
     const strategy = conflictStrategy(flags["on-conflict"]);
     let url;
     try {
-      if (flags.share) {
+      if (!flags["skip-draft"]) {
         await shareBeforePublish(bookDir, config, out.log, strategy.resolve);
       }
       url = await deployPreview(bookDir, config, out.log, { wait: !flags["no-wait"] });

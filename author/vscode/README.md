@@ -30,11 +30,11 @@ just this monorepo.
   must be installed and on your PATH, matching your installed pandoc version.
   It's run as a pandoc filter on every chapter build to number formal figures
   and resolve figure references — see "Formal figures" below.
-- **The book set up to publish from GitHub**, for "Stage Preview Online" and
-  "Publish Manuscript to Web": its `.github/workflows/publish.yml` calls
-  `availabooks/book-ci`, and its repository is linked to the book. A book
-  owner does this once with `availabooks ci setup` and `availabooks ci link`.
-  You need publish access to the book (and the `publish-book` permission).
+- **Publish access to the book** (as an owner with the `publish-book`
+  permission), for "Stage Preview Online" and "Publish Manuscript to Web".
+  The book's GitHub repository does the work; a book that isn't set up for
+  that yet is set up by its first publish, which adds
+  `.github/workflows/publish.yml` and links the repository to the book.
 - **Git** must be installed and on your PATH for a book that has its own git
   repo (the normal case) — used for the draft/manuscript workflow (see
   "Version Control" below).
@@ -215,10 +215,10 @@ never edit the shared manuscript directly. Task reference:
     (usually 2-4 minutes). Anyone with the link can view it, so it's a way to
     share a preview with co-authors or reviewers. It never changes
     `availabooks.com/<slug>`.
-- **Publish** → **Publish Manuscript to Web** pushes a fresh commit to the
-  shared `manuscript` branch, which GitHub builds and makes live at
-  `availabooks.com/<slug>`, and waits for the run. Only the manuscript can be
-  published, so a draft has to be merged first.
+- **Publish** → **Publish Manuscript to Web** saves your draft and merges it
+  into the shared `manuscript` branch (asking what to keep if it conflicts),
+  then pushes a fresh commit to `manuscript`, which GitHub builds and makes
+  live at `availabooks.com/<slug>`, and waits for the run.
 - **Manage Access** → add or remove who can publish this book.
 - **AI Prompts** → click a ready-made prompt to copy it to your clipboard, for
   pasting into an AI coding session about this book.

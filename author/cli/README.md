@@ -57,7 +57,7 @@ editors (edit the markdown and JSON files directly instead).
 | `stage [--branch ...]` | **The usual way to look at changes.** Pushes the branch to `stage-<name>`, which GitHub builds and deploys as an unlisted `*.pages.dev` preview; waits and prints the URL. | Stage Preview Online |
 | `build [--branch ...]` | The whole site, into `<repo>/local/`, for a local preview when you can't stage. | Build Preview |
 | `serve [--branch ...]` | Serves a built preview at `http://127.0.0.1:<port>`. | Open Preview Locally |
-| `publish [--share] [--no-wait]` | Publishes the manuscript to availabooks.com/`<slug>`: pushes a fresh commit to `manuscript`, which GitHub builds and deploys, and waits for it. | Publish Manuscript to Web |
+| `publish [--skip-draft] [--no-wait]` | Merges your draft into the manuscript (unless `--skip-draft`), then publishes the manuscript to availabooks.com/`<slug>`: pushes a fresh commit to `manuscript`, which GitHub builds and deploys, and waits for it. | Publish Manuscript to Web |
 | `ci show\|link\|unlink\|setup` | Publish from GitHub Actions instead of this computer: link the book's repository to it, and add the workflow that calls [availabooks/book-ci](https://github.com/availabooks/book-ci). | — |
 | `ci-build --out <dir>` | What that workflow runs: `check`, then builds the book as checked out (no git, no sign-in). | — |
 | `publish-interviews` | Publishes `interviews/` to EPIC. | Publish Interviews to EPIC |

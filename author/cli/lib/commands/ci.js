@@ -3,37 +3,12 @@ const path = require("path");
 
 const authClient = require("availabooks-author-core/authClient");
 const { githubRepoFor } = require("availabooks-author-core/github");
+const { CALLER_WORKFLOW, WORKFLOW_PATH } = require("availabooks-author-core/ciWorkflow");
 const { initAuth, resolveBook, translateAuthError } = require("../context");
 const { runSubcommand } = require("../subcommand");
 const { CliError, usageError } = require("../output");
 
-const WORKFLOW_FILE = path.join(".github", "workflows", "publish.yml");
-
-// The book repo's side of availabooks/book-ci. `availabooks publish` pushes
-// to manuscript; `availabooks stage` pushes to a stage-* branch.
-const CALLER_WORKFLOW = `# Publishes this book with AvailaBooks' shared workflow:
-# https://github.com/availabooks/book-ci
-#   manuscript -> availabooks.com/<slug>/         (availabooks publish)
-#   stage-*    -> an unlisted *.pages.dev preview (availabooks stage)
-name: Publish
-
-on:
-  push:
-    branches: [manuscript, "stage-*"]
-  workflow_dispatch:
-
-concurrency:
-  group: publish-\${{ github.ref }}
-  cancel-in-progress: true
-
-permissions:
-  contents: read
-  id-token: write
-
-jobs:
-  publish:
-    uses: availabooks/book-ci/.github/workflows/publish.yml@v1
-`;
+const WORKFLOW_FILE = path.join(...WORKFLOW_PATH.split("/"));
 
 function slugFor(config) {
   if (!config.appSlug) {
@@ -104,10 +79,13 @@ module.exports = {
   summary: "Publish from GitHub Actions instead of this computer.",
   usage: `availabooks ci <show|link|unlink|setup> [options]
 
-Books can publish from GitHub Actions with AvailaBooks' shared workflow
+Books publish from GitHub Actions with AvailaBooks' shared workflow
 (github.com/availabooks/book-ci): every push to the manuscript branch builds
 and publishes the book, on the minutes of whoever owns the repository (free
 for public repositories). Nothing needs installing here.
+
+\`publish\` sets a book up by itself the first time (it adds the workflow and
+links the repository), so these are for doing it by hand or changing it.
 
   show                The repository linked to this book, if any.
   link [owner/repo]   Let that repository's runs publish this book (default:
