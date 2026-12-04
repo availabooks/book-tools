@@ -228,8 +228,8 @@ function newBookStubFiles({ title, slug, authors }) {
 const TEMPLATE_PLACEHOLDERS = { title: "{{title}}", slug: "{{slug}}", author: "{{author}}" };
 
 /**
- * newBookStubFiles with placeholders, published as
- * system-files/new-book.json so the Availabooks app's authoring connector
+ * newBookStubFiles with placeholders, as author/shared/new-book.json, which
+ * the Availabooks app's authoring connector reads from this repository so it
  * starts books with exactly these files instead of keeping its own copy
  * (author/core/scripts/write-new-book-template.js writes it; a test checks
  * it's current).

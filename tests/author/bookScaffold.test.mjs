@@ -71,9 +71,9 @@ describe("book scaffolding", () => {
   });
 });
 
-describe("new-book.json (the published template the app's connector uses)", () => {
+describe("author/shared/new-book.json (the template the app's connector reads)", () => {
   const { newBookTemplate, newBookStubFiles } = require("../../author/core/bookScaffold.js");
-  const published = JSON.parse(fs.readFileSync(new URL("../../system-files/new-book.json", import.meta.url), "utf8"));
+  const published = JSON.parse(fs.readFileSync(new URL("../../author/shared/new-book.json", import.meta.url), "utf8"));
 
   it("is up to date (node author/core/scripts/write-new-book-template.js)", () => {
     assert.deepEqual(published, newBookTemplate());
