@@ -193,14 +193,64 @@ function slugFromTitle(title) {
 }
 
 /**
- * Writes an admin's "New Availabook" stub — config.json plus one chapter
- * that just says "Coming soon.", plus AGENTS.md and CLAUDE.md — into bookDir
- * (created if needed). Throws
- * rather than overwrite an existing config.json.
+ * The files of a brand-new book's stub, by repo-relative path: config.json
+ * plus one chapter that just says "Coming soon.", plus AGENTS.md (opening
+ * with the planning interview) and CLAUDE.md.
  *
  * Unlike scaffoldBook, this declares a "default" version listing the
  * chapter (the same shape martin/ and lowth/ use), so the stub publishes
  * as "Chapter 1: Coming Soon" rather than a bare filename.
+ * @param {{ title: string, slug: string, authors: string[] }} options
+ * @returns {Record<string, string>}
+ */
+function newBookStubFiles({ title, slug, authors }) {
+  const config = {
+    title,
+    authors,
+    appSlug: slug,
+    pagesProjectName: `book-${slug}`,
+    cloudflareAccountId: DEFAULT_CLOUDFLARE_ACCOUNT_ID,
+    versions: {
+      default: {
+        chapters: [STUB_CHAPTER],
+      },
+    },
+  };
+  return {
+    "config.json": JSON.stringify(config, null, 2) + "\n",
+    [`chapters/${STUB_CHAPTER_FILE}`]: STUB_CHAPTER_BODY,
+    [AGENTS_FILE]: agentInstructionsFor(title, { interview: true }),
+    [CLAUDE_FILE]: CLAUDE_BODY,
+  };
+}
+
+// Stands in for each value in newBookTemplate.
+const TEMPLATE_PLACEHOLDERS = { title: "{{title}}", slug: "{{slug}}", author: "{{author}}" };
+
+/**
+ * newBookStubFiles with placeholders, as author/shared/new-book.json, which
+ * the Availabooks app's authoring connector reads from this repository so it
+ * starts books with exactly these files instead of keeping its own copy
+ * (author/core/scripts/write-new-book-template.js writes it; a test checks
+ * it's current).
+ */
+function newBookTemplate() {
+  return {
+    $comment:
+      "Generated from tools/author/core/bookScaffold.js (newBookStubFiles) by author/core/scripts/write-new-book-template.js; don't edit by hand. " +
+      "A new book's files by path. Replace {{title}}, {{slug}} and {{author}} (the first author's full name); in .json files, with the value JSON-escaped.",
+    files: newBookStubFiles({
+      title: TEMPLATE_PLACEHOLDERS.title,
+      slug: TEMPLATE_PLACEHOLDERS.slug,
+      authors: [TEMPLATE_PLACEHOLDERS.author],
+    }),
+  };
+}
+
+/**
+ * Writes an admin's "New Availabook" stub (newBookStubFiles) into bookDir
+ * (created if needed). Throws rather than overwrite an existing
+ * config.json; leaves an existing AGENTS.md or CLAUDE.md alone.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {{ title: string, slug: string, authors: string[] }} options
  */
@@ -214,23 +264,12 @@ function writeBookStub(bookDir, { title, slug, authors }) {
   if (fs.existsSync(configPath)) {
     throw new Error(`${configPath} already exists — this folder is already a book.`);
   }
-
-  const config = {
-    title,
-    authors,
-    appSlug: slug,
-    pagesProjectName: `book-${slug}`,
-    cloudflareAccountId: DEFAULT_CLOUDFLARE_ACCOUNT_ID,
-    versions: {
-      default: {
-        chapters: [STUB_CHAPTER],
-      },
-    },
-  };
-  fs.mkdirSync(path.join(bookDir, "chapters"), { recursive: true });
-  fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n", "utf8");
-  fs.writeFileSync(path.join(bookDir, "chapters", STUB_CHAPTER_FILE), STUB_CHAPTER_BODY, "utf8");
-  writeAgentInstructions(bookDir, title, { interview: true });
+  for (const [relative, text] of Object.entries(newBookStubFiles({ title, slug, authors }))) {
+    const filePath = path.join(bookDir, relative);
+    if ((relative === AGENTS_FILE || relative === CLAUDE_FILE) && fs.existsSync(filePath)) continue;
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, text, "utf8");
+  }
 }
 
 module.exports = {
@@ -239,6 +278,8 @@ module.exports = {
   scaffoldBook,
   slugFromTitle,
   writeBookStub,
+  newBookStubFiles,
+  newBookTemplate,
   agentInstructionsFor,
   writeAgentInstructions,
   resolveCloneUrl,
