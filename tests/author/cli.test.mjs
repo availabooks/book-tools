@@ -262,7 +262,7 @@ describe("agent-guide", () => {
   const { content } = cli(["agent-guide"]).json;
 
   test("covers local preview, staging, and publishing", () => {
-    for (const phrase of ["availabooks build", "availabooks serve", "availabooks stage", "availabooks publish", "publish --no-share", "--on-conflict", "login --no-wait"]) {
+    for (const phrase of ["availabooks build", "availabooks serve", "availabooks stage", "availabooks publish", "publish --skip-draft", "--on-conflict", "login --no-wait"]) {
       assert.ok(content.includes(phrase), `missing: ${phrase}`);
     }
   });

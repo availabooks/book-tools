@@ -112,7 +112,7 @@ The usual path:
    exactly what will ship).
 3. \`availabooks publish\`.
 
-\`publish --no-share\` publishes the manuscript as it is, without your draft,
+\`publish --skip-draft\` publishes the manuscript as it is, without your draft,
 and lists the draft changes it left out.
 \`availabooks publish-interviews\` publishes just the interviews/ files.
 

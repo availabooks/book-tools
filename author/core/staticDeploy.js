@@ -244,7 +244,7 @@ async function unsharedDraftNotice(bookDir, config, draftBranch) {
     `\nNote: your draft (${draftBranch}) has changes the manuscript doesn't, so they were not published:`,
     ...shown,
     "To include them, merge your draft into the manuscript and publish again",
-    "(`availabooks publish` does both unless given --no-share).",
+    "(`availabooks publish` does both unless given --skip-draft).",
   ].join("\n");
 }
 

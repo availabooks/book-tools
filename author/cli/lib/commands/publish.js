@@ -6,7 +6,7 @@ const { conflictStrategy } = require("../merge");
 module.exports = {
   name: "publish",
   summary: "Publish the manuscript to production (availabooks.com/<slug>).",
-  usage: `availabooks publish [--no-share] [--on-conflict draft|manuscript|abort] [--no-wait] [--book <path>]
+  usage: `availabooks publish [--skip-draft] [--on-conflict draft|manuscript|abort] [--no-wait] [--book <path>]
 
 Saves your draft, merges it into the shared "manuscript" branch, and
 publishes the manuscript to availabooks.com/<slug>. The book's GitHub
@@ -17,7 +17,7 @@ Needs \`availabooks login\` and publish access to the book. A book not set up
 on GitHub yet is set up by its first publish: the publish commit adds
 .github/workflows/publish.yml, and the repository gets linked to the book.
 
-  --no-share     Publish the manuscript as it is, without merging your draft
+  --skip-draft   Publish the manuscript as it is, without merging your draft
                  into it. Any draft changes left out are listed at the end.
   --on-conflict  How to settle a conflict merging your draft: draft (keep
                  your text), manuscript (keep the shared text), or abort
@@ -25,7 +25,7 @@ on GitHub yet is set up by its first publish: the publish commit adds
   --no-wait      Start the run and return without waiting for it.`,
   options: {
     share: { type: "boolean" }, // the default; still accepted
-    "no-share": { type: "boolean" },
+    "skip-draft": { type: "boolean" },
     "on-conflict": { type: "string" },
     "no-wait": { type: "boolean" },
   },
@@ -36,7 +36,7 @@ on GitHub yet is set up by its first publish: the publish commit adds
     const strategy = conflictStrategy(flags["on-conflict"]);
     let url;
     try {
-      if (!flags["no-share"]) {
+      if (!flags["skip-draft"]) {
         await shareBeforePublish(bookDir, config, out.log, strategy.resolve);
       }
       url = await deployPreview(bookDir, config, out.log, { wait: !flags["no-wait"] });
