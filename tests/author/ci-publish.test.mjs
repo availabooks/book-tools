@@ -277,7 +277,7 @@ describe("setting a book up on its first stage and publish", () => {
     assert.match(output, /draft \(draft-ada-test\) has changes the manuscript doesn't/);
     assert.match(output, /- Introduction\n/);
     assert.match(output, /- notes\.md\n/);
-    assert.match(output, /availabooks publish --share/);
+    assert.match(output, /merge your draft into the manuscript and publish again/);
     assert.ok(!output.includes("theirs.md"), output);
     assert.equal(spawnSync("git", ["cat-file", "-e", "manuscript:chapters/01-intro.md"], { cwd: origin }).status, 128);
   });

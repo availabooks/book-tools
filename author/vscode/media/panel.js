@@ -952,9 +952,9 @@ function AudioProgress() {
 }
 
 /**
- * The "Publish" task's body: "Publish Manuscript to Web", which always
- * builds and publishes the shared manuscript, whatever the Preview task's
- * branch picker is on.
+ * The "Publish" task's body: "Publish Manuscript to Web", which merges the
+ * author's draft into the shared manuscript and publishes the manuscript,
+ * whatever the Preview task's branch picker is on.
  */
 function PublishBody() {
   return div(

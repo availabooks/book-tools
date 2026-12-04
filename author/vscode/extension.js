@@ -10,6 +10,7 @@ const { openBookInfoEditor } = require("./bookInfoEditor");
 const { openAudioManager, closeAudioManagers } = require("./audioManager");
 const audioHost = require("availabooks-author-core/audioHost");
 const { deployPreview, deployInterviews, stagePreview } = require("./staticDeploy");
+const { shareBeforePublish } = require("./publishFlow");
 const {
   PUBLIC_SITE_ORIGIN: NARRATION_SITE_ORIGIN,
   fetchSiteChapters,
@@ -1672,7 +1673,8 @@ class AuthorToolsController {
   }
 
   /**
-   * Publishes the manuscript to production.
+   * Merges the author's draft into the manuscript (asking how to settle any
+   * conflict), then publishes the manuscript to production.
    */
   handlePublishManuscript() {
     const ctx = this.requireBookAndConfig();
@@ -1685,6 +1687,7 @@ class AuthorToolsController {
       if (authorName === null) {
         return;
       }
+      await shareBeforePublish(ctx.bookDir, ctx.config, runLog);
       await deployPreview(ctx.bookDir, ctx.config, runLog);
     });
   }
@@ -2678,6 +2681,7 @@ function activate(context) {
       withBookAndConfig((bookDir, config) =>
         runWithProgress("Publishing the manuscript to production…", async () => {
           log(`$ publish manuscript to production (in ${bookDir})\n`);
+          await shareBeforePublish(bookDir, config, log);
           await deployPreview(bookDir, config, log);
           log("\nDone.");
         }),

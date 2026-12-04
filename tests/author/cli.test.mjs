@@ -214,10 +214,15 @@ describe("draft workflow (local git remote)", () => {
       assert.equal(git(book, "show", "origin/manuscript:chapters/01-one.md"), "MANUSCRIPT SIDE");
     });
 
-    test("publish --share stops the same way before deploying anything", () => {
-      const { code, json } = cli(["publish", "--share"], { cwd: book, signedIn: true });
+    test("publish merges the draft by default, so it stops the same way before deploying anything", () => {
+      const { code, json } = cli(["publish"], { cwd: book, signedIn: true });
       assert.equal(code, 3);
       assert.equal(json.error.code, "merge_conflict");
+      assert.equal(git(book, "show", "origin/manuscript:chapters/01-one.md"), "MANUSCRIPT SIDE");
+    });
+
+    test("publish still accepts --share", () => {
+      assert.equal(cli(["publish", "--share"], { cwd: book, signedIn: true }).code, 3);
     });
 
     test("--on-conflict rejects unknown strategies", () => {
@@ -257,7 +262,7 @@ describe("agent-guide", () => {
   const { content } = cli(["agent-guide"]).json;
 
   test("covers local preview, staging, and publishing", () => {
-    for (const phrase of ["availabooks build", "availabooks serve", "availabooks stage", "availabooks publish", "publish --share", "--on-conflict", "login --no-wait"]) {
+    for (const phrase of ["availabooks build", "availabooks serve", "availabooks stage", "availabooks publish", "publish --no-share", "--on-conflict", "login --no-wait"]) {
       assert.ok(content.includes(phrase), `missing: ${phrase}`);
     }
   });
@@ -373,7 +378,7 @@ describe("publish and stage set up the GitHub workflow (local git remote)", () =
       const { code, json } = cli(["stage", "--branch", "manuscript"], { cwd: book, signedIn: true });
       assert.equal(code, 1);
       assert.match(json.error.message, /ci setup --force/);
-      assert.deepEqual(remoteBranches(), ["manuscript"]);
+      assert.deepEqual(remoteBranches().filter((name) => name.startsWith("stage-")), []);
     });
 
     test("doctor warns about it", () => {

@@ -215,10 +215,10 @@ never edit the shared manuscript directly. Task reference:
     (usually 2-4 minutes). Anyone with the link can view it, so it's a way to
     share a preview with co-authors or reviewers. It never changes
     `availabooks.com/<slug>`.
-- **Publish** → **Publish Manuscript to Web** pushes a fresh commit to the
-  shared `manuscript` branch, which GitHub builds and makes live at
-  `availabooks.com/<slug>`, and waits for the run. Only the manuscript can be
-  published, so a draft has to be merged first.
+- **Publish** → **Publish Manuscript to Web** saves your draft and merges it
+  into the shared `manuscript` branch (asking what to keep if it conflicts),
+  then pushes a fresh commit to `manuscript`, which GitHub builds and makes
+  live at `availabooks.com/<slug>`, and waits for the run.
 - **Manage Access** → add or remove who can publish this book.
 - **AI Prompts** → click a ready-made prompt to copy it to your clipboard, for
   pasting into an AI coding session about this book.

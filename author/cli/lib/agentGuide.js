@@ -100,21 +100,20 @@ Your edits stay on your draft branch until you share them:
 
 ## Publish: production (availabooks.com/<slug>)
 
-\`availabooks publish\` has GitHub build the shared manuscript branch and deploy
-it to production, waits for it, then prints the live URL. It never publishes
-your draft. Chapter interviews go out with it. \`--no-wait\` returns as soon as
-the run starts.
+\`availabooks publish\` saves your draft and merges it into the shared
+manuscript (\`draft merge\`), then has GitHub build the manuscript and deploy it
+to production, waits for it, and prints the live URL. Chapter interviews go out
+with it. \`--no-wait\` returns as soon as the run starts. On a merge conflict it
+stops and publishes nothing; add \`--on-conflict draft|manuscript\`.
 
 The usual path:
 1. \`availabooks check\` is clean.
 2. The user has seen it on a staged URL (\`stage --branch manuscript\` shows
    exactly what will ship).
-3. \`availabooks publish --share\` saves your draft, merges it into the
-   manuscript, then publishes. It is \`draft merge\` followed by \`publish\`. On a
-   conflict it stops; add \`--on-conflict draft|manuscript\`.
+3. \`availabooks publish\`.
 
-If your changes are already merged, \`availabooks publish\` alone is enough. If
-they aren't, it publishes without them and lists them at the end.
+\`publish --no-share\` publishes the manuscript as it is, without your draft,
+and lists the draft changes it left out.
 \`availabooks publish-interviews\` publishes just the interviews/ files.
 
 \`stage\` and \`publish\` need the book in its GitHub repository; a book with
@@ -141,6 +140,6 @@ A book with several versions needs \`--version <v>\` on these.
 - Exit code 4: you're not signed in. Sign in, then retry.
 - Exit code 2: the command was used wrong; run \`availabooks <command> --help\`.
 - Exit code 3 from \`check\`: fix the listed lines. From \`draft merge\` or
-  \`publish --share\`: choose \`--on-conflict\`.
+  \`publish\`: choose \`--on-conflict\`.
 - pandoc-crossref errors: run \`availabooks doctor\`; it must match pandoc's version.
 `;

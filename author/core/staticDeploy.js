@@ -243,8 +243,8 @@ async function unsharedDraftNotice(bookDir, config, draftBranch) {
   return [
     `\nNote: your draft (${draftBranch}) has changes the manuscript doesn't, so they were not published:`,
     ...shown,
-    "To include them, merge your draft into the manuscript and publish again: `availabooks publish --share`,",
-    "or \"Merge my Draft to the Manuscript\" then \"Publish Manuscript to Web\" in VS Code.",
+    "To include them, merge your draft into the manuscript and publish again",
+    "(`availabooks publish` does both unless given --no-share).",
   ].join("\n");
 }
 
@@ -294,7 +294,6 @@ async function deployPreview(bookDir, config, log, { wait = true } = {}) {
   }
 
   const run = await waitForRun(bookDir, slug, MANUSCRIPT_BRANCH, sha, log);
-  log(`\nPublished: ${run.url}`);
 
   if (fs.existsSync(path.join(bookDir, "interviews"))) {
     // A failure here leaves the book published and says how to retry.
@@ -383,7 +382,6 @@ async function stagePreview(bookDir, config, branch, log) {
     log,
   );
   const run = await waitForRun(bookDir, slug, stageBranch, sha, log);
-  log(`\nStaged: ${run.url} (availabooks.com/${slug}/ is unchanged)`);
   return run.url;
 }
 
