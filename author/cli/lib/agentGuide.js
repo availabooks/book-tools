@@ -4,7 +4,8 @@
 // every command it names exists.
 module.exports = `# Working on a book with the availabooks CLI
 
-For how to write chapters (callouts, figures, links), run \`availabooks guide\`.
+For how to write chapters (callouts, figures, links), run \`availabooks guide\`. For the interactive
+components a chapter can use (quizzes, code editors, simulators), run \`availabooks components\`.
 This document is about the workflow.
 
 ## Set up once

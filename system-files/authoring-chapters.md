@@ -11,6 +11,12 @@ authored either by hand or through the "Availabooks" chapter editor (a WYSIWYG p
 in the `tools/author/vscode` extension). Where a convention below has a sharp
 edge if hand-typed, that's called out explicitly — prefer the editor for those.
 
+The interactive components a chapter can use (quizzes, code editors, SQL boxes,
+simulators, spoken practice) are listed by `availabooks components` (and the authoring
+connector's `list_components`), from `author/shared/components.json` in book-tools.
+Each entry says how to turn the component on and gives an example; the sections below
+have the full formats for the bigger ones.
+
 ## The book folder
 
 ```text
