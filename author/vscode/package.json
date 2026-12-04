@@ -2,7 +2,7 @@
   "name": "availabooks-author-tools",
   "displayName": "Availabooks Author Tools",
   "description": "Write, preview, and publish Availabooks books; publishing runs on GitHub Actions",
-  "version": "0.0.19",
+  "version": "0.0.20",
   "publisher": "Availabookscom",
   "private": true,
   "repository": {

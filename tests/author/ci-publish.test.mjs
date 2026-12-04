@@ -9,7 +9,8 @@ import { after, before, describe, it } from "node:test";
 const require = createRequire(import.meta.url);
 const git = require("../../author/core/git.js");
 const authClient = require("../../author/core/authClient.js");
-const { stageBranchFor, waitForRun } = require("../../author/core/staticDeploy.js");
+const { deployPreview, stagePreview, stageBranchFor, waitForRun } = require("../../author/core/staticDeploy.js");
+const { CALLER_WORKFLOW, WORKFLOW_PATH, planWorkflow } = require("../../author/core/ciWorkflow.js");
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "availabooks-ci-publish-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -54,6 +55,18 @@ describe("pushFreshCommit", () => {
     assert.notEqual(first, second);
     assert.equal(sh(origin, "rev-parse", "stage-ada"), second);
     assert.equal(sh(origin, "rev-parse", `${second}^`), sh(origin, "rev-parse", "manuscript"));
+  });
+
+  it("adds files to the pushed commit without touching the working tree or index", async () => {
+    const before = sh(book, "rev-parse", "origin/manuscript");
+    const sha = await git.pushFreshCommit(book, {
+      from: "manuscript", to: "manuscript", email: "a@x", message: "Publish and set up", files: { [WORKFLOW_PATH]: CALLER_WORKFLOW },
+    });
+    assert.equal(sh(origin, "show", `${sha}:${WORKFLOW_PATH}`), CALLER_WORKFLOW.trim());
+    assert.equal(sh(origin, "show", `${sha}:a.md`), "hello");
+    assert.equal(sh(origin, "diff", "--name-only", before, sha), WORKFLOW_PATH);
+    assert.equal(fs.existsSync(path.join(book, ".github")), false);
+    assert.equal(sh(book, "status", "--porcelain"), "");
   });
 
   it("reads a file as of the remote branch", async () => {
@@ -102,5 +115,137 @@ describe("waitForRun", () => {
   it("gives up after the timeout, pointing at GitHub", async () => {
     replies({ ...deployed, sha: "old" });
     await assert.rejects(waitForRun(root, "muse", "manuscript", "new", () => {}, { pollMs: 1, timeoutMs: 20 }), /hasn't finished/);
+  });
+});
+
+describe("planWorkflow", () => {
+  const ours = { files: { [WORKFLOW_PATH]: CALLER_WORKFLOW } };
+  // What `ci setup` wrote before stage-* existed (muse has exactly this).
+  const olderOurs = [
+    "# Publishes this book with AvailaBooks' shared workflow:",
+    "# https://github.com/availabooks/book-ci",
+    "#   manuscript   -> availabooks.com/<slug>/",
+    "#   other branch -> a preview (run this workflow on it from the Actions tab)",
+    "name: Publish",
+    "",
+    "on:",
+    "  push:",
+    "    branches: [manuscript]",
+    "  workflow_dispatch:",
+    "",
+    "concurrency:",
+    "  group: publish-${{ github.ref }}",
+    "  cancel-in-progress: true",
+    "",
+    "permissions:",
+    "  contents: read",
+    "  id-token: write",
+    "",
+    "jobs:",
+    "  publish:",
+    "    uses: availabooks/book-ci/.github/workflows/publish.yml@v1",
+    "",
+  ].join("\n");
+  const customised = 'name: Mine\non:\n  push:\n    branches: [manuscript, draft-*]\njobs:\n  publish:\n    uses: availabooks/book-ci/.github/workflows/publish.yml@v1\n';
+  const someoneElses = "name: Lint\non: push\njobs: {}\n";
+
+  it("sets up a book with no workflow, on publish and on stage", () => {
+    assert.deepEqual(planWorkflow(null, false), ours);
+    assert.deepEqual(planWorkflow(null, true), ours);
+  });
+
+  it("leaves the current workflow alone", () => {
+    assert.deepEqual(planWorkflow(CALLER_WORKFLOW, false), { files: {} });
+    assert.deepEqual(planWorkflow(CALLER_WORKFLOW, true), { files: {} });
+  });
+
+  it("updates an older copy of ours on publish", () => {
+    assert.deepEqual(planWorkflow(olderOurs, false), ours);
+    assert.deepEqual(planWorkflow(olderOurs, true), ours);
+  });
+
+  it("goes by the trigger, not a comment that mentions stage-*", () => {
+    const commentOnly = CALLER_WORKFLOW.replace('branches: [manuscript, "stage-*"]', "branches: [manuscript]");
+    assert.match(commentOnly, /# {3}stage-\*/);
+    assert.deepEqual(planWorkflow(commentOnly, true), ours);
+  });
+
+  it("publishes with a customised book-ci workflow as it is, but stages with ours", () => {
+    assert.deepEqual(planWorkflow(customised, false), { files: {} });
+    assert.deepEqual(planWorkflow(customised, true), ours);
+  });
+
+  it("never replaces someone else's workflow", () => {
+    assert.match(planWorkflow(someoneElses, false).error, /ci setup --force/);
+    assert.match(planWorkflow(someoneElses, true).error, /wasn't replaced/);
+  });
+});
+
+describe("setting a book up on its first stage and publish", () => {
+  const origin = path.join(root, "setup-origin.git");
+  const book = path.join(root, "setup", "books", "t");
+  const config = { title: "T", appSlug: "t", versions: { default: { chapters: [] } } };
+  const stubbed = ["signedInEmail", "signedInName", "getBookRepository", "setBookRepository", "getBookRun"];
+  const originals = Object.fromEntries(stubbed.map((name) => [name, authClient[name]]));
+  let linked;
+  const links = [];
+
+  before(() => {
+    sh(root, "init", "-q", "--bare", "-b", "manuscript", origin);
+    sh(root, "clone", "-q", origin, book);
+    // githubRepoFor reads the GitHub URL; git really talks to the local remote.
+    sh(book, "remote", "set-url", "origin", "https://github.com/availabooks/t.git");
+    sh(book, "config", `url.${origin}.insteadOf`, "https://github.com/availabooks/t.git");
+    sh(book, "checkout", "-q", "-b", "manuscript");
+    fs.writeFileSync(path.join(book, "config.json"), JSON.stringify(config));
+    sh(book, "add", "-A");
+    sh(book, "commit", "-qm", "init");
+    sh(book, "push", "-q", "-u", "origin", "manuscript");
+
+    authClient.signedInEmail = () => "ada@example.com";
+    authClient.signedInName = () => ({ firstName: "Ada", lastName: "Test" });
+    authClient.getBookRepository = async () => ({ repository: linked ?? null });
+    authClient.setBookRepository = async (slug, repository) => {
+      links.push([slug, repository]);
+      linked = repository;
+      return { slug, repository };
+    };
+    // GitHub "runs" whatever is now at the tip of the branch asked about.
+    authClient.getBookRun = async (slug, branch) => ({
+      slug,
+      run: { sha: sh(origin, "rev-parse", branch), status: "deployed", url: `https://${branch}.book-t.pages.dev/`, runUrl: "x" },
+    });
+  });
+  after(() => Object.assign(authClient, originals));
+
+  it("stages with the workflow in the preview commit only, and links the repository", async () => {
+    const before = sh(origin, "rev-parse", "manuscript");
+    const url = await stagePreview(book, config, "manuscript", () => {});
+    assert.equal(url, "https://stage-manuscript.book-t.pages.dev/");
+    assert.equal(sh(origin, "show", `stage-manuscript:${WORKFLOW_PATH}`), CALLER_WORKFLOW.trim());
+    assert.equal(sh(origin, "rev-parse", "manuscript"), before);
+    assert.deepEqual(links, [["t", "availabooks/t"]]);
+  });
+
+  it("sets the book up in its first publish commit", async () => {
+    const url = await deployPreview(book, config, () => {});
+    assert.equal(url, "https://manuscript.book-t.pages.dev/");
+    assert.equal(sh(origin, "show", `manuscript:${WORKFLOW_PATH}`), CALLER_WORKFLOW.trim());
+    assert.equal(sh(origin, "log", "-1", "--format=%s", "manuscript"), "Publish (Ada Test) and set up publishing from GitHub");
+  });
+
+  it("publishes again without touching the workflow", async () => {
+    const before = sh(origin, "rev-parse", "manuscript");
+    await deployPreview(book, config, () => {});
+    assert.equal(sh(origin, "diff", "--name-only", before, "manuscript"), "");
+    assert.equal(sh(origin, "log", "-1", "--format=%s", "manuscript"), "Publish (Ada Test)");
+  });
+
+  it("refuses a book linked to another repository, pushing nothing", async () => {
+    linked = "someone/else";
+    const before = sh(origin, "rev-parse", "manuscript");
+    await assert.rejects(deployPreview(book, config, () => {}), /publishes from github\.com\/someone\/else/);
+    assert.equal(sh(origin, "rev-parse", "manuscript"), before);
+    linked = "availabooks/t";
   });
 });

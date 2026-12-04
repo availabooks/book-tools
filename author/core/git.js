@@ -1,5 +1,6 @@
 const { randomBytes } = require("crypto");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
 
@@ -22,10 +23,11 @@ class GitError extends Error {
  * @param {string} bookDir - Absolute path to the book folder (a git repo).
  * @param {string[]} args - git CLI arguments, e.g. ["status", "--porcelain"].
  * @param {(text: string) => void} [log] - Output sink for progress lines.
+ * @param {Record<string, string>} [env] - Extra environment variables (e.g. GIT_INDEX_FILE).
  */
-function runGit(bookDir, args, log) {
+function runGit(bookDir, args, log, env) {
   return new Promise((resolve, reject) => {
-    const child = spawn("git", args, { cwd: bookDir, windowsHide: true });
+    const child = spawn("git", args, { cwd: bookDir, windowsHide: true, ...(env ? { env: { ...process.env, ...env } } : {}) });
     const stdoutChunks = [];
     const stderrChunks = [];
 
@@ -592,27 +594,55 @@ async function mergeDraftToManuscript(bookDir, email, firstName, lastName, confi
 }
 
 /**
- * Pushes one fresh commit to `to`: the same files as origin/<from>, with
- * origin/<from> as its parent, so nothing in the book changes. Pushing a
- * commit is what starts the shared publish workflow (availabooks/book-ci),
- * so this starts exactly one run even when nothing new was merged, and the
- * returned sha is how the author tools recognise that run's result. With
- * `force`, `to` is overwritten (stage-* branches are scratch).
+ * The tree of `commit` with `files` (repo path -> text) added or replaced,
+ * built in a throwaway index so the working tree and the real index are
+ * never touched.
  * @param {string} bookDir
- * @param {{ from: string, to: string, email: string, message: string, force?: boolean }} options
+ * @param {string} commit
+ * @param {Record<string, string>} files
+ * @returns {Promise<string>} The new tree's id.
+ */
+async function treeWithFiles(bookDir, commit, files) {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "availabooks-tree-"));
+  const env = { GIT_INDEX_FILE: path.join(scratch, "index") };
+  try {
+    await runGit(bookDir, ["read-tree", `${commit}^{tree}`], undefined, env);
+    for (const [filePath, text] of Object.entries(files)) {
+      const source = path.join(scratch, "blob");
+      fs.writeFileSync(source, text, "utf8");
+      const blob = (await runGit(bookDir, ["hash-object", "-w", source])).trim();
+      await runGit(bookDir, ["update-index", "--add", "--cacheinfo", `100644,${blob},${filePath}`], undefined, env);
+    }
+    return (await runGit(bookDir, ["write-tree"], undefined, env)).trim();
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Pushes one fresh commit to `to`, with origin/<from> as its parent: the same
+ * files, plus any in `files` (repo path -> text), such as the publish
+ * workflow when a book isn't set up yet. Pushing a commit is what starts the
+ * shared publish workflow (availabooks/book-ci), so this starts exactly one
+ * run even when nothing new was merged, and the returned sha is how the
+ * author tools recognise that run's result. With `force`, `to` is
+ * overwritten (stage-* branches are scratch).
+ * @param {string} bookDir
+ * @param {{ from: string, to: string, email: string, message: string, force?: boolean, files?: Record<string, string> }} options
  * @param {(text: string) => void} [log]
  * @returns {Promise<string>} The pushed commit's sha.
  */
-async function pushFreshCommit(bookDir, { from, to, email, message, force = false }, log) {
+async function pushFreshCommit(bookDir, { from, to, email, message, force = false, files = {} }, log) {
   await runGit(bookDir, ["fetch", "origin", "--prune"], log);
   const parent = (await runGit(bookDir, ["rev-parse", `origin/${from}`])).trim();
+  const tree = Object.keys(files).length ? await treeWithFiles(bookDir, parent, files) : `${parent}^{tree}`;
   // Same files, parent, author and second would otherwise give the same sha
   // twice, and pushing a commit the branch already has starts no run.
   const unique = `Publish-Run: ${new Date().toISOString()} ${randomBytes(4).toString("hex")}`;
   const sha = (
     await runGit(
       bookDir,
-      withIdentity(email, ["commit-tree", `${parent}^{tree}`, "-p", parent, "-m", message, "-m", unique]),
+      withIdentity(email, ["commit-tree", tree, "-p", parent, "-m", message, "-m", unique]),
     )
   ).trim();
   await runGit(bookDir, ["push", "origin", `${force ? "+" : ""}${sha}:refs/heads/${to}`], log);

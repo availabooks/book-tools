@@ -13,7 +13,9 @@ availabooks.com/<slug>. The book's GitHub repository builds and deploys it
 (github.com/availabooks/book-ci): this starts the run, waits for it (usually
 2-4 minutes), and prints the live URL. Chapter interviews go out with it.
 Nothing is built or uploaded from this computer. Needs \`availabooks login\`
-and the book set up with \`availabooks ci setup\` and \`ci link\`.
+and publish access to the book. A book not set up on GitHub yet is set up by
+its first publish: the publish commit adds .github/workflows/publish.yml, and
+the repository gets linked to the book.
 
   --share        First save your draft and merge it into the manuscript, so
                  what you've written is what gets published (\`draft merge\`).

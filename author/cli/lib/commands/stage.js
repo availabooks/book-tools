@@ -10,7 +10,8 @@ Saves your draft (when staging it), and has the book's GitHub repository
 build and deploy the branch as a preview at stage-<name>.book-<slug>.pages.dev
 (github.com/availabooks/book-ci). Waits for it (usually 2-4 minutes) and
 prints the URL. The published site at availabooks.com/<slug> is not changed.
-Needs \`availabooks login\` and the book set up with \`availabooks ci setup\`.
+Needs \`availabooks login\` and publish access to the book. A branch whose
+workflow can't stage yet gets it in the preview commit only.
 
   --branch  mine (default), manuscript, or draft-<name> — see \`build --help\`.
 

@@ -11,9 +11,11 @@ const {
   pushFreshCommit,
   remoteFileText,
   runGit,
+  GitError,
   MANUSCRIPT_BRANCH,
 } = require("./git");
 const { githubRepoFor } = require("./github");
+const { WORKFLOW_PATH, planWorkflow } = require("./ciWorkflow");
 const authClient = require("./authClient");
 const { publishInterviews } = require("./epicInterviews");
 
@@ -21,9 +23,6 @@ const { publishInterviews } = require("./epicInterviews");
 // start/end with a hyphen.
 const PROJECT_NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
-// The book's own workflow file, which calls availabooks/book-ci.
-const WORKFLOW_FILE = ".github/workflows/publish.yml";
-const SHARED_WORKFLOW = "availabooks/book-ci/.github/workflows/publish.yml";
 
 // How long publish/stage wait for GitHub Actions, and how often they ask.
 const RUN_TIMEOUT_MS = 20 * 60 * 1000;
@@ -87,25 +86,80 @@ function catalogEntryFor(config) {
   return entry;
 }
 
+const NOT_A_REPO =
+  "This book isn't a git repository. Books publish from GitHub, so it needs one: ask an AvailaBooks superuser to set it up (`availabooks admin repo`).";
+
 /**
- * Why this book can't publish (or, with `staging`, stage) from GitHub Actions
- * as of origin/<branch>, or null when it can. Needs a fetch first.
+ * What to add to the commit pushed from origin/<branch> so GitHub can build
+ * it: nothing when its workflow is set up, or the publish workflow when it
+ * isn't (see ciWorkflow.planWorkflow). Logs when it sets the book up. Needs
+ * a fetch first.
  * @param {string} bookDir
  * @param {string} branch
  * @param {boolean} staging
+ * @param {(text: string) => void} log
  */
-async function ciProblem(bookDir, branch, staging) {
-  if (!isGitRepo(bookDir)) {
-    return "This book isn't a git repository. Books publish from GitHub now, so it needs one: ask an AvailaBooks superuser to set it up (`availabooks admin repo`).";
+async function workflowFilesFor(bookDir, branch, staging, log) {
+  const plan = planWorkflow(await remoteFileText(bookDir, branch, WORKFLOW_PATH), staging);
+  if ("error" in plan) {
+    throw new Error(plan.error);
   }
-  const workflow = await remoteFileText(bookDir, branch, WORKFLOW_FILE);
-  if (workflow === null || !workflow.includes(SHARED_WORKFLOW)) {
-    return `'${branch}' has no ${WORKFLOW_FILE} that calls ${SHARED_WORKFLOW}, so GitHub can't publish it. Run \`availabooks ci setup\`, then \`availabooks ci link\`, then merge into manuscript.`;
+  if (Object.keys(plan.files).length) {
+    log(
+      staging
+        ? `  '${branch}' can't stage from GitHub yet, so this stage adds ${WORKFLOW_PATH} (only to the scratch stage branch).`
+        : `  Setting this book up to publish from GitHub: this publish adds ${WORKFLOW_PATH} to '${branch}'.`,
+    );
   }
-  if (staging && !/["']?stage-\*["']?/.test(workflow)) {
-    return `'${branch}''s ${WORKFLOW_FILE} doesn't build stage-* branches yet. Run \`availabooks ci setup --force\` and merge it into manuscript (then into your draft), or use \`availabooks build\` and \`serve\` meanwhile.`;
+  return plan.files;
+}
+
+/**
+ * Makes sure the book's GitHub repository is the one linked to it in the app
+ * (see ci.js's `ci link`), linking it as the signed-in author if it isn't
+ * linked yet. Linking again also records the signed-in author as who
+ * vouches for the repository, which links made before that was recorded
+ * need. Refuses, instead of relinking, when the book is linked to another
+ * repository.
+ * @param {string} bookDir
+ * @param {string} slug
+ * @param {(text: string) => void} log
+ */
+async function ensureRepositoryLinked(bookDir, slug, log) {
+  const repository = githubRepoFor(bookDir);
+  if (!repository) {
+    throw new Error("This book's git origin isn't on GitHub, so GitHub can't publish it.");
   }
-  return null;
+  const { repository: linked } = await authClient.getBookRepository(slug);
+  if (linked && linked.toLowerCase() !== repository.toLowerCase()) {
+    throw new Error(
+      `'${slug}' publishes from github.com/${linked}, not this book's github.com/${repository}. If that's wrong, a book owner can run \`availabooks ci link\` here.`,
+    );
+  }
+  if (!linked) {
+    log(`  Linking github.com/${repository} to '${slug}', so its runs can publish it.`);
+  }
+  await authClient.setBookRepository(slug, repository);
+}
+
+/**
+ * pushFreshCommit, explaining GitHub's refusal to take a workflow file from
+ * a git login without the "workflow" permission.
+ * @param {string} bookDir
+ * @param {Parameters<typeof pushFreshCommit>[1]} options
+ * @param {(text: string) => void} log
+ */
+async function pushCommit(bookDir, options, log) {
+  try {
+    return await pushFreshCommit(bookDir, options, log);
+  } catch (error) {
+    if (options.files && Object.keys(options.files).length && /workflow/i.test(error instanceof GitError ? error.stderr : String(error))) {
+      throw new Error(
+        `GitHub won't take ${WORKFLOW_PATH} from this computer's git login, which lacks the "workflow" permission. Run \`gh auth refresh -s workflow\` (or sign git in to GitHub again), then try again, or ask a book owner to publish once.`,
+      );
+    }
+    throw error;
+  }
 }
 
 /**
@@ -183,20 +237,23 @@ async function waitForRun(bookDir, slug, branch, sha, log, { timeoutMs = RUN_TIM
 async function deployPreview(bookDir, config, log, { wait = true } = {}) {
   const slug = appSlugFor(config);
   if (!isGitRepo(bookDir)) {
-    throw new Error(await ciProblem(bookDir, MANUSCRIPT_BRANCH, false));
+    throw new Error(NOT_A_REPO);
   }
   const { email, name } = signedInAuthor();
 
-  await runGit(bookDir, ["fetch", "origin", "--prune"], log);
-  const problem = await ciProblem(bookDir, MANUSCRIPT_BRANCH, false);
-  if (problem) {
-    throw new Error(problem);
-  }
-
   log(`\nStarting a publish of '${MANUSCRIPT_BRANCH}' on GitHub...`);
-  const sha = await pushFreshCommit(
+  await runGit(bookDir, ["fetch", "origin", "--prune"], log);
+  const files = await workflowFilesFor(bookDir, MANUSCRIPT_BRANCH, false, log);
+  await ensureRepositoryLinked(bookDir, slug, log);
+  const sha = await pushCommit(
     bookDir,
-    { from: MANUSCRIPT_BRANCH, to: MANUSCRIPT_BRANCH, email, message: `Publish (${name.firstName} ${name.lastName})` },
+    {
+      from: MANUSCRIPT_BRANCH,
+      to: MANUSCRIPT_BRANCH,
+      email,
+      message: `Publish (${name.firstName} ${name.lastName})${Object.keys(files).length ? " and set up publishing from GitHub" : ""}`,
+      files,
+    },
     log,
   );
   if (!wait) {
@@ -274,7 +331,7 @@ function stageBranchFor(branch) {
 async function stagePreview(bookDir, config, branch, log) {
   const slug = appSlugFor(config);
   if (!isGitRepo(bookDir)) {
-    throw new Error(await ciProblem(bookDir, branch, true));
+    throw new Error(NOT_A_REPO);
   }
   const { email, name } = signedInAuthor();
   if (branch === draftBranchNameFor(name.firstName, name.lastName)) {
@@ -282,17 +339,14 @@ async function stagePreview(bookDir, config, branch, log) {
     await saveDraftToCloud(bookDir, email, branch, log);
   }
 
-  await runGit(bookDir, ["fetch", "origin", "--prune"], log);
-  const problem = await ciProblem(bookDir, branch, true);
-  if (problem) {
-    throw new Error(problem);
-  }
-
   const stageBranch = stageBranchFor(branch);
   log(`\nStaging '${branch}' on GitHub (branch ${stageBranch})...`);
-  const sha = await pushFreshCommit(
+  await runGit(bookDir, ["fetch", "origin", "--prune"], log);
+  const files = await workflowFilesFor(bookDir, branch, true, log);
+  await ensureRepositoryLinked(bookDir, slug, log);
+  const sha = await pushCommit(
     bookDir,
-    { from: branch, to: stageBranch, email, message: `Stage ${branch}`, force: true },
+    { from: branch, to: stageBranch, email, message: `Stage ${branch}`, force: true, files },
     log,
   );
   const run = await waitForRun(bookDir, slug, stageBranch, sha, log);

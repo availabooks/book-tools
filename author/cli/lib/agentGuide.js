@@ -61,9 +61,10 @@ reloads.
 
 - It stages your own draft by default. \`--branch manuscript\` stages the shared
   manuscript (what \`publish\` would ship); \`--branch draft-<name>\` a co-author's.
-- It needs sign-in, and the book set up to publish from GitHub (\`doctor\` says
-  so; a book owner runs \`availabooks ci setup\` and \`ci link\`). The URL is
-  remembered for \`audio --site staged\`.
+- It needs sign-in and publish access to the book. A book that isn't set up on
+  GitHub yet gets set up as it goes: \`stage\` adds the workflow to its preview,
+  and the first \`publish\` adds it to the manuscript and links the repository.
+  The URL is remembered for \`audio --site staged\`.
 - If it fails, it prints a link to the GitHub Actions run. Usually \`check\`
   found an error there: run \`availabooks check\` here, fix it, and stage again.
 
