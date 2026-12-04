@@ -464,21 +464,20 @@ async function refreshProfileQuietly() {
 }
 
 /**
- * Mints a short-lived Cloudflare Pages-deploy token for `slug`, gated by the
- * signed-in user's book-publish authorization (see app/src/book-access.ts).
- * @param {string} slug - The book's app-catalog slug (config.json's appSlug).
+ * The latest run of the shared publish workflow that GitHub Actions reported
+ * for `branch` of `slug` (see app's /api/books/:slug/runs/:branch), or null.
+ * Resolves to { slug, run: { branch, sha, status, url, runUrl, at } | null }.
+ * @param {string} slug
+ * @param {string} branch
  * @param {(text: string) => void} [log]
  */
-async function requestPublishToken(slug, log) {
-  if (log) {
-    log(`Requesting a publish token for '${slug}'...`);
-  }
-  return apiRequest(`/api/books/${slug}/publish-token`, { method: "POST" }, log);
+async function getBookRun(slug, branch, log) {
+  return apiRequest(`/api/books/${slug}/runs/${encodeURIComponent(branch)}`, {}, log);
 }
 
 /**
  * Asks for a short-lived grant to publish `slug`'s interview pages to EPIC
- * (see epicInterviews.js), gated the same way as requestPublishToken.
+ * (see epicInterviews.js), gated by publish access to the book.
  * Resolves to { book, exp, sig }.
  * @param {string} slug - The book's app-catalog slug (config.json's appSlug).
  * @param {(text: string) => void} [log]
@@ -647,7 +646,7 @@ module.exports = {
   isSuperuser,
   getProfile,
   refreshProfileQuietly,
-  requestPublishToken,
+  getBookRun,
   requestEpicGrant,
   updateBookCatalog,
   getBookAccess,
