@@ -113,7 +113,8 @@ The usual path:
    manuscript, then publishes. It is \`draft merge\` followed by \`publish\`. On a
    conflict it stops; add \`--on-conflict draft|manuscript\`.
 
-If your changes are already merged, \`availabooks publish\` alone is enough.
+If your changes are already merged, \`availabooks publish\` alone is enough. If
+they aren't, it publishes without them and lists them at the end.
 \`availabooks publish-interviews\` publishes just the interviews/ files.
 
 \`stage\` and \`publish\` need the book in its GitHub repository; a book with

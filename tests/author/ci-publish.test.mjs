@@ -248,4 +248,37 @@ describe("setting a book up on its first stage and publish", () => {
     assert.equal(sh(origin, "rev-parse", "manuscript"), before);
     linked = "availabooks/t";
   });
+
+  it("says nothing about the draft when it has nothing the manuscript lacks", async () => {
+    sh(book, "fetch", "-q", "origin");
+    sh(book, "checkout", "-q", "-B", "draft-ada-test", "origin/manuscript");
+    const lines = [];
+    await deployPreview(book, config, (text) => lines.push(text));
+    assert.ok(!lines.join("\n").includes("not published"), lines.join("\n"));
+  });
+
+  it("names draft changes the publish left out, committed or not", async () => {
+    const withChapter = { ...config, versions: { default: { chapters: [{ id: "intro", title: "Introduction" }] } } };
+    fs.mkdirSync(path.join(book, "chapters"), { recursive: true });
+    fs.writeFileSync(path.join(book, "chapters", "01-intro.md"), "# Intro\n");
+    sh(book, "add", "-A");
+    sh(book, "commit", "-qm", "draft work");
+    fs.writeFileSync(path.join(book, "notes.md"), "not committed\n");
+    // A co-author's newer manuscript change isn't the author's to share.
+    const coAuthor = path.join(root, "co-author");
+    sh(root, "clone", "-q", "-b", "manuscript", origin, coAuthor);
+    fs.writeFileSync(path.join(coAuthor, "theirs.md"), "co-author\n");
+    sh(coAuthor, "add", "-A");
+    sh(coAuthor, "commit", "-qm", "co-author work");
+    sh(coAuthor, "push", "-q", "origin", "manuscript");
+    const lines = [];
+    await deployPreview(book, withChapter, (text) => lines.push(text));
+    const output = lines.join("\n");
+    assert.match(output, /draft \(draft-ada-test\) has changes the manuscript doesn't/);
+    assert.match(output, /- Introduction\n/);
+    assert.match(output, /- notes\.md\n/);
+    assert.match(output, /availabooks publish --share/);
+    assert.ok(!output.includes("theirs.md"), output);
+    assert.equal(spawnSync("git", ["cat-file", "-e", "manuscript:chapters/01-intro.md"], { cwd: origin }).status, 128);
+  });
 });

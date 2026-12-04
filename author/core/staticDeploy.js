@@ -11,6 +11,8 @@ const {
   pushFreshCommit,
   remoteFileText,
   runGit,
+  unsharedDraftPaths,
+  labelConflictingPaths,
   GitError,
   MANUSCRIPT_BRANCH,
 } = require("./git");
@@ -219,6 +221,34 @@ async function waitForRun(bookDir, slug, branch, sha, log, { timeoutMs = RUN_TIM
 }
 
 /**
+ * The note a publish ends with when the author's own draft has work the
+ * manuscript doesn't (publish ships only the manuscript), or null. Never
+ * fails the publish: if git can't tell, it says nothing.
+ * @param {string} bookDir
+ * @param {object} config - Parsed config.json, for chapter titles.
+ * @param {string} draftBranch - The signed-in author's draft branch.
+ * @returns {Promise<string | null>}
+ */
+async function unsharedDraftNotice(bookDir, config, draftBranch) {
+  let paths;
+  try {
+    paths = await unsharedDraftPaths(bookDir, draftBranch);
+  } catch {
+    return null;
+  }
+  if (!paths.length) return null;
+  const labels = [...new Set(labelConflictingPaths(paths, config).map((file) => file.label))];
+  const shown = labels.slice(0, 8).map((label) => `  - ${label}`);
+  if (labels.length > shown.length) shown.push(`  - and ${labels.length - shown.length} more`);
+  return [
+    `\nNote: your draft (${draftBranch}) has changes the manuscript doesn't, so they were not published:`,
+    ...shown,
+    "To include them, merge your draft into the manuscript and publish again: `availabooks publish --share`,",
+    "or \"Merge my Draft to the Manuscript\" then \"Publish Manuscript to Web\" in VS Code.",
+  ].join("\n");
+}
+
+/**
  * Publishes the shared "manuscript" branch — never a draft — to
  * availabooks.com/<slug>. The book's GitHub repository does the build and
  * deploy (availabooks/book-ci): this pushes one fresh commit to manuscript,
@@ -243,6 +273,7 @@ async function deployPreview(bookDir, config, log, { wait = true } = {}) {
 
   log(`\nStarting a publish of '${MANUSCRIPT_BRANCH}' on GitHub...`);
   await runGit(bookDir, ["fetch", "origin", "--prune"], log);
+  const leftOut = await unsharedDraftNotice(bookDir, config, draftBranchNameFor(name.firstName, name.lastName));
   const files = await workflowFilesFor(bookDir, MANUSCRIPT_BRANCH, false, log);
   await ensureRepositoryLinked(bookDir, slug, log);
   const sha = await pushCommit(
@@ -258,6 +289,7 @@ async function deployPreview(bookDir, config, log, { wait = true } = {}) {
   );
   if (!wait) {
     log(`Publishing on GitHub Actions: ${actionsUrlFor(bookDir)}`);
+    if (leftOut) log(leftOut);
     return null;
   }
 
@@ -272,6 +304,7 @@ async function deployPreview(bookDir, config, log, { wait = true } = {}) {
       log(`\nWarning: ${error.message || error} Publish the interviews again to retry.`);
     }
   }
+  if (leftOut) log(leftOut);
   return run.url;
 }
 

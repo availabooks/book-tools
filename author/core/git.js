@@ -664,6 +664,33 @@ async function remoteFileText(bookDir, branch, filePath) {
   }
 }
 
+/**
+ * Files on the author's own draft that the manuscript doesn't have yet: what
+ * a plain publish leaves out. Counts commits on the draft since it last met
+ * the manuscript (so a co-author's newer manuscript edits don't count) and,
+ * when the draft is checked out, uncommitted and untracked files. Expects a
+ * fresh fetch of origin/manuscript.
+ * @param {string} bookDir
+ * @param {string} draftBranch - The author's draft-<first>-<last> branch.
+ * @returns {Promise<string[]>} Repo-relative paths, sorted; empty when none.
+ */
+async function unsharedDraftPaths(bookDir, draftBranch) {
+  const paths = new Set();
+  const lines = (stdout) => stdout.split("\n").map((line) => line.trim()).filter(Boolean);
+  const draftRef = (await localBranchExists(bookDir, draftBranch))
+    ? `refs/heads/${draftBranch}`
+    : (await remoteBranchExists(bookDir, draftBranch)) ? `refs/remotes/origin/${draftBranch}` : null;
+  if (draftRef && (await remoteBranchExists(bookDir, MANUSCRIPT_BRANCH))) {
+    const committed = await runGit(bookDir, ["diff", "--name-only", `refs/remotes/origin/${MANUSCRIPT_BRANCH}...${draftRef}`]);
+    lines(committed).forEach((filePath) => paths.add(filePath));
+  }
+  if ((await currentBranch(bookDir)) === draftBranch) {
+    lines(await runGit(bookDir, ["diff", "--name-only", "HEAD"])).forEach((filePath) => paths.add(filePath));
+    lines(await runGit(bookDir, ["ls-files", "--others", "--exclude-standard"])).forEach((filePath) => paths.add(filePath));
+  }
+  return [...paths].sort();
+}
+
 module.exports = {
   GitError,
   MANUSCRIPT_BRANCH,
@@ -684,4 +711,6 @@ module.exports = {
   pushFreshCommit,
   remoteFileText,
   runGit,
+  unsharedDraftPaths,
+  labelConflictingPaths,
 };

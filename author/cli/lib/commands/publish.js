@@ -16,6 +16,8 @@ Nothing is built or uploaded from this computer. Needs \`availabooks login\`
 and publish access to the book. A book not set up on GitHub yet is set up by
 its first publish: the publish commit adds .github/workflows/publish.yml, and
 the repository gets linked to the book.
+If your own draft has changes the manuscript doesn't, publish lists them at
+the end: they weren't published (use --share to include them).
 
   --share        First save your draft and merge it into the manuscript, so
                  what you've written is what gets published (\`draft merge\`).
