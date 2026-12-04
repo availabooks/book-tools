@@ -9,6 +9,7 @@ const COMMANDS = [
   require("../lib/commands/agent-guide"),
   require("../lib/commands/doctor"),
   require("../lib/commands/guide"),
+  require("../lib/commands/components"),
   require("../lib/commands/check"),
   require("../lib/commands/render"),
   require("../lib/commands/build"),
