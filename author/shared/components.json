@@ -1,5 +1,5 @@
 {
-  "$comment": "The reader-facing components a chapter can use, for AI authors (the authoring connector's list_components/get_component and `availabooks components`). Only developers add entries. Every file in dev/ must be listed (tests/author/components.test.mjs checks): status public = an author puts it in a chapter on purpose; automatic = loaded for them (config may switch it); internal = not for chapters; deprecated = still works, use replacedBy. Full formats stay in authoring-chapters.md; 'guide' names the section.",
+  "$comment": "The reader-facing components a chapter can use, for AI authors (the authoring connector's list_components/get_component and `availabooks components`). Only developers add entries. Every file in system-files/dev/ must be listed, and 'file' is relative to system-files/ (tests/author/components.test.mjs checks): status public = an author puts it in a chapter on purpose; automatic = loaded for them (config may switch it); internal = not for chapters; deprecated = still works, use replacedBy. Full formats stay in authoring-chapters.md; 'guide' names the section.",
   "components": [
     {
       "id": "a-quiz",

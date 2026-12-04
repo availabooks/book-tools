@@ -1,24 +1,9 @@
-const fs = require("fs");
-const path = require("path");
-
 const { CliError } = require("../output");
 
-// The registry of reader-facing components (tools/system-files/components.json),
-// published alongside the system files like the authoring guide. Read it from
-// this checkout, or the published copy when the checkout doesn't have it.
-const LOCAL_REGISTRY = path.resolve(__dirname, "..", "..", "..", "..", "system-files", "components.json");
-const PUBLISHED_REGISTRY = "https://availabooks-system.pages.dev/components.json";
-
-async function loadRegistry() {
-  if (fs.existsSync(LOCAL_REGISTRY)) {
-    return JSON.parse(fs.readFileSync(LOCAL_REGISTRY, "utf8"));
-  }
-  const response = await fetch(PUBLISHED_REGISTRY).catch(() => null);
-  if (!response || !response.ok) {
-    throw new CliError("Couldn't find the component registry locally or download it.", { hint: PUBLISHED_REGISTRY });
-  }
-  return response.json();
-}
+// The registry of reader-facing components (tools/author/shared/components.json).
+// Built into the CLI (the bundle inlines it), so it needs no download; the
+// Availabooks app's authoring connector reads the same file from the repo.
+const registry = require("../../../shared/components.json");
 
 /**
  * One component as text: what it is, how to use it, and an example.
@@ -49,13 +34,13 @@ module.exports = {
   availabooks components monaco  How to use one: front matter, Markdown, an example.
   availabooks components --all   Also the ones loaded automatically, internal and deprecated.
 
-The list is tools/system-files/components.json. Full formats are in
+The list is tools/author/shared/components.json. Full formats are in
 \`availabooks guide\`.`,
   options: {
     all: { type: "boolean" },
   },
   async run({ args, flags, out }) {
-    const { components } = await loadRegistry();
+    const { components } = registry;
     if (args[0]) {
       const component = components.find((entry) => entry.id === args[0]);
       if (!component) {

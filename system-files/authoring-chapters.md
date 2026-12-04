@@ -12,10 +12,10 @@ in the `tools/author/vscode` extension). Where a convention below has a sharp
 edge if hand-typed, that's called out explicitly — prefer the editor for those.
 
 The interactive components a chapter can use (quizzes, code editors, SQL boxes,
-simulators, spoken practice) are listed in `components.json`, published next to this
-guide (`availabooks components` prints it; the authoring connector's
-`list_components` reads it). Each entry says how to turn the component on and gives
-an example; the sections below have the full formats for the bigger ones.
+simulators, spoken practice) are listed by `availabooks components` (and the authoring
+connector's `list_components`), from `author/shared/components.json` in book-tools.
+Each entry says how to turn the component on and gives an example; the sections below
+have the full formats for the bigger ones.
 
 ## The book folder
 

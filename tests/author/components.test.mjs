@@ -3,13 +3,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 
-// tools/system-files/components.json tells AI authors (the authoring
+// tools/author/shared/components.json tells AI authors (the authoring
 // connector, `availabooks components`) which components a chapter can use.
 // These checks keep it in step with the files it describes, so a new file in
 // dev/ can't ship without someone deciding whether authors should see it.
 
 const systemFiles = new URL("../../system-files/", import.meta.url).pathname;
-const { components } = JSON.parse(fs.readFileSync(path.join(systemFiles, "components.json"), "utf8"));
+const { components } = JSON.parse(fs.readFileSync(new URL("../../author/shared/components.json", import.meta.url), "utf8"));
 const guide = fs.readFileSync(path.join(systemFiles, "authoring-chapters.md"), "utf8");
 const STATUSES = ["public", "automatic", "internal", "deprecated"];
 
