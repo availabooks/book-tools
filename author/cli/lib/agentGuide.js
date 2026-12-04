@@ -24,6 +24,12 @@ URL in a browser on the same machine and sign in with an AvailaBooks account
 \`availabooks whoami\`: it succeeds once you're signed in and fails until then
 (sign-in finishes in the background within 5 minutes). The session is saved.
 
+If the browser isn't on this machine (a cloud agent, a server, SSH), run
+\`availabooks login --device --no-wait\` instead. It prints a short code and an
+address (app.availabooks.com/cli/activate) and returns at once: show both to
+the user, who opens the address on any device, signs in and approves the code.
+Then \`availabooks whoami\` succeeds (the code lasts 10 minutes).
+
 In a git-backed book each author edits on their own draft branch
 (draft-<first>-<last>), so most commands need to know who you are.
 
