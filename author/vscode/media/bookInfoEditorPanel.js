@@ -614,7 +614,7 @@ function App() {
     section(
       { class: "card" },
       h2("Catalog & Cover"),
-      textField("Subject", formData.subject, (v) => { formData.subject = v; }, { hint: "Groups this book on the availabooks.com catalog, e.g. \"Primary sources\". Use the exact same wording as other books in the group." }),
+      textField("Subject", formData.subject, (v) => { formData.subject = v; }, { hint: "Groups this book on the availabooks.org catalog, e.g. \"Primary sources\". Use the exact same wording as other books in the group." }),
       textAreaField("Description", formData.description, (v) => { formData.description = v; }, { hint: "One or two sentences shown on this book's catalog card." }),
       HeroImageField(),
     ),
@@ -629,7 +629,7 @@ function App() {
       { class: "card" },
       h2("Publishing"),
       textField("Book ID", formData.bookId, undefined, { readonly: true, hint: "Internal identifier — not editable here." }),
-      textField("App Slug", formData.appSlug, (v) => { formData.appSlug = v; }, { hint: "Must match this book's slug at availabooks.com, or access/publish will break." }),
+      textField("App Slug", formData.appSlug, (v) => { formData.appSlug = v; }, { hint: "Must match this book's slug at availabooks.org, or access/publish will break." }),
       textField("Pages Project Name", formData.pagesProjectName, (v) => { formData.pagesProjectName = v; }),
       textField("Cloudflare Account ID", formData.cloudflareAccountId, (v) => { formData.cloudflareAccountId = v; }),
       selectField(

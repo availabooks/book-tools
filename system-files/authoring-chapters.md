@@ -123,7 +123,7 @@ blockquote at build time.
 ## Conversation practice
 
 The preferred home for a spoken practice scenario is the public library at
-[conversations.availabooks.com](https://conversations.availabooks.com): build it on the Create page (your own
+[conversations.availabooks.org](https://conversations.availabooks.org): build it on the Create page (your own
 AI can help), publish it, and link to its `/s/<id>` page from the chapter. Learners get the same prompt,
 results card, and history there, plus reviews. The in-book block below is still available when a scenario
 belongs inside the chapter.
@@ -187,7 +187,7 @@ a grade. Readers can edit or invent them.
 
 An `.interview` div sets up an interview that the reader *conducts*: their own AI assistant
 plays the person being interviewed (a client, a witness, a historical figure), the way
-[epic.availabooks.com](https://epic.availabooks.com) practice scenes work. Add
+[epic.availabooks.org](https://epic.availabooks.org) practice scenes work. Add
 `_$_import: interview` to the chapter's front matter. The reader copies the prompt into their
 assistant, which replies with short instructions; they switch to voice mode, say "Begin interview",
 run the interview, say "End interview", leave voice mode, type "Feedback", and paste the
@@ -211,7 +211,7 @@ The interview itself runs on its own page on EPIC, not in the chapter. It takes 
   with the page's title in front matter (`title: "Apply Lucy v. Zehmer to a Client's Napkin
   Deal"`). The build never ships `interviews/`, so the persona, the facts the interviewee
   holds back, and the record stay off the chapter page. **Publish Manuscript to Web**
-  publishes these files to `https://epic.availabooks.com/interviews/<appSlug>/<id>/`, and
+  publishes these files to `https://epic.availabooks.org/interviews/<appSlug>/<id>/`, and
   **Availabooks: Publish Interviews to EPIC** publishes them on their own. The pages are
   unlisted: only the book links to them.
 
@@ -478,7 +478,7 @@ Don't edit `system-files/dev/muse-simulator.js`; change the source and run
 ## Excel simulator (Simmy)
 
 A `.simmy` div embeds the Availabooks Excel simulator (`<simmy-app>` from
-`cdn.availabooks.com/simmy/simmy.js`). The chapter supplies a YAML module URL;
+`cdn.availabooks.org/simmy/simmy.js`). The chapter supplies a YAML module URL;
 after the reader submits, missed tasks get a copyable AI prompt under the
 simulator.
 

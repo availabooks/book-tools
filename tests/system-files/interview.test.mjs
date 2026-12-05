@@ -67,7 +67,7 @@ describe("buildPrompt", () => {
 
 describe("epicInterviewUrl", () => {
   it("points at the book's interview page on EPIC", () => {
-    assert.equal(interview.epicInterviewUrl("blaw", "napkin-deal"), "https://epic.availabooks.com/interviews/blaw/napkin-deal/");
+    assert.equal(interview.epicInterviewUrl("blaw", "napkin-deal"), "https://epic.availabooks.org/interviews/blaw/napkin-deal/");
   });
 });
 

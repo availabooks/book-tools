@@ -43,7 +43,7 @@ describe("epicInterviews", () => {
   });
 
   it("links an interview back to the chapter that has its block", () => {
-    assert.equal(chapterUrlFor(bookDir, config, "napkin-deal"), "https://availabooks.com/blaw/6");
+    assert.equal(chapterUrlFor(bookDir, config, "napkin-deal"), "https://availabooks.org/blaw/6");
     assert.equal(chapterUrlFor(bookDir, config, "nowhere"), "");
   });
 

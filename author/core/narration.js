@@ -15,8 +15,8 @@ const authClient = require("./authClient");
 // actually request. Ids are content hashes in one flat per-book namespace,
 // so clips made from a staged manuscript are picked up as-is on publish.
 
-const PUBLIC_SITE_ORIGIN = "https://availabooks.com";
-const APP_ORIGIN = "https://app.availabooks.com";
+const PUBLIC_SITE_ORIGIN = "https://availabooks.org";
+const APP_ORIGIN = "https://app.availabooks.org";
 
 const MANIFEST_PATTERN_ID = "audio-manifest";
 const AUDIO_SRC_PATTERN = /^\/audio\/([^/]+)\/[^/]+\.mp3$/;
@@ -143,7 +143,7 @@ function narrationRoleFor($, el) {
 
 /**
  * A deployed book's chapter list from its book.json.
- * @param {string} baseUrl - The site root, e.g. "https://availabooks.com/js" or a staged
+ * @param {string} baseUrl - The site root, e.g. "https://availabooks.org/js" or a staged
  *   "https://manuscript.book-js.pages.dev" (no trailing slash).
  * @returns {Promise<{ href: string, label: string, title: string }[]>}
  */

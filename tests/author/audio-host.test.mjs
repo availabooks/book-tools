@@ -46,7 +46,7 @@ describe("clipIdsInHtml", () => {
 describe("resolveBuildAudioHost", () => {
   it("returns the app's setting", async () => {
     globalThis.fetch = async (url) => {
-      assert.equal(String(url), "https://app.availabooks.com/audio/demo/hosting");
+      assert.equal(String(url), "https://app.availabooks.org/audio/demo/hosting");
       return Response.json({ host: "pages", updatedAt: null, version: "v1" });
     };
     assert.equal(await audioHost.resolveBuildAudioHost("demo", {}, () => {}), "pages");
@@ -80,10 +80,10 @@ describe("copyClipsIntoSite", () => {
     const asked = [];
     globalThis.fetch = async (url) => {
       asked.push(String(url));
-      if (String(url) === "https://app.availabooks.com/audio/demo/bbb222.mp3") return audioResponse([1, 2]);
-      if (String(url) === "https://availabooks.com/demo-app/audio/ccc333.mp3") return audioResponse([3]);
+      if (String(url) === "https://app.availabooks.org/audio/demo/bbb222.mp3") return audioResponse([1, 2]);
+      if (String(url) === "https://availabooks.org/demo-app/audio/ccc333.mp3") return audioResponse([3]);
       // R2 doesn't have ccc333 or ddd444; the Pages site answers ddd444 with its HTML fallback.
-      if (String(url).includes("app.availabooks.com")) return new Response("", { status: 404 });
+      if (String(url).includes("app.availabooks.org")) return new Response("", { status: 404 });
       return htmlResponse();
     };
 

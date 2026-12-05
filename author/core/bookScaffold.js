@@ -7,7 +7,7 @@ const SLUG_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 // The org's single Cloudflare account id — identical today across every
 // existing book's config.json (see books/js and books/sql).
-const DEFAULT_CLOUDFLARE_ACCOUNT_ID = "0bfdb544606ce71a8c67be03fabd48ee";
+const DEFAULT_CLOUDFLARE_ACCOUNT_ID = "56ae4ee353abdf6d3abb11acc10c1041";
 
 // Every book's repo lives under this GitHub org today (books/js ->
 // availabooks/js, books/sql -> availabooks/sql) — the default when "Add
@@ -74,7 +74,7 @@ Fill in "About this book" below from the interview, including the class and its 
 function agentInstructionsFor(title, { interview = false } = {}) {
   return `# AI instructions for ${title}
 
-${interview ? PLANNING_INTERVIEW : ""}This file is for AI assistants working on this book only. The platform's general rules for writing chapters are in \`tools/system-files/authoring-chapters.md\` in the monorepo (also published at https://availabooks-system.pages.dev/authoring-chapters.md), and they apply here too. Where this file and that one disagree, this file wins for this book.
+${interview ? PLANNING_INTERVIEW : ""}This file is for AI assistants working on this book only. The platform's general rules for writing chapters are in \`tools/system-files/authoring-chapters.md\` in the monorepo (also published at https://availabooks.org/authoring-chapters.md), and they apply here too. Where this file and that one disagree, this file wins for this book.
 
 This file and \`CLAUDE.md\` are not published. The build reads only \`chapters/\`, \`assessments/\` and \`images/\`.
 

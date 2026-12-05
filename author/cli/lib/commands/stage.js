@@ -8,7 +8,7 @@ module.exports = {
 
 Builds the branch (like \`availabooks build\`) and uploads it to the book's
 Cloudflare Pages project as a preview deployment, then prints its
-*.pages.dev URL. The published site at availabooks.com/<slug> is not
+*.pages.dev URL. The published site at availabooks.org/<slug> is not
 changed. Needs \`availabooks login\` and wrangler (\`npm install -g wrangler\`).
 
   --branch  mine (default), manuscript, or draft-<name> — see \`build --help\`.

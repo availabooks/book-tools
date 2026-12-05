@@ -12,10 +12,10 @@ const { publishInterviews } = require("./epicInterviews");
 // pass through wrangler.js's shell:true invocation.
 const PROJECT_NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
-// Reader-facing origin. The router proxies availabooks.com/<slug>/ to the
-// Pages hostname stored on the allowlist entry (see updatePublicListing),
-// which is <pagesProjectName>.pages.dev — not necessarily book-<slug>.
-const PUBLIC_SITE_ORIGIN = "https://availabooks.com";
+// Reader-facing origin: github.com/availabooks/site serves each listed book
+// at availabooks.org/<slug>/, built from its manuscript branch. The per-book
+// Pages projects below are only for staged previews.
+const PUBLIC_SITE_ORIGIN = "https://availabooks.org";
 
 /**
  * Resolves the Cloudflare Pages project name for a book: config.json's
@@ -50,11 +50,9 @@ function appSlugFor(config) {
 }
 
 /**
- * Landing-page catalog details for a book, from config.json — the same
- * fields tools/developer-tools/bookAllowlist.js's catalogEntryFromConfig
- * copies, sent to app's catalog endpoint (see authClient.updateBookCatalog)
- * after each publish. Chapter count is the largest version's, since a
- * multi-version book publishes each version separately.
+ * Home-page catalog details for a book, from config.json. `ci-build --catalog`
+ * writes them for github.com/availabooks/site, which lists the book on
+ * availabooks.org with them. Chapter count is the largest version's.
  * @param {object} config - Parsed config.json.
  */
 function catalogEntryFor(config) {
@@ -76,58 +74,14 @@ function catalogEntryFor(config) {
 }
 
 /**
- * Adds/refreshes the book's entry in the availabooks.com allowlist that
- * router/src/worker.js routes by, returning the URL readers can actually
- * reach it at: availabooks.com/<slug>/ once listed, otherwise the project's
- * own production *.pages.dev alias. Never throws — the deploy itself has
- * already succeeded by the time this runs, so a listing failure is only
- * logged.
- * @param {string} slug - config.json's appSlug.
- * @param {string} projectName - Cloudflare Pages project name.
- * @param {object} config - Parsed config.json.
- * @param {(text: string) => void} log - Output sink for progress lines.
- */
-async function updatePublicListing(slug, projectName, config, log) {
-  const listedUrl = `${PUBLIC_SITE_ORIGIN}/${slug}/`;
-  const pagesUrl = `https://${projectName}.pages.dev/`;
-
-  if (!config.title) {
-    log("\nNot listing on availabooks.com: config.json has no 'title'.");
-    return pagesUrl;
-  }
-
-  log("");
-  try {
-    const entry = catalogEntryFor(config);
-    // The router 404s a listed book that has no host. This is the Pages
-    // project the deploy just wrote, so a later catalog refresh can't drop it.
-    entry.host = `${projectName}.pages.dev`;
-    const { status } = await authClient.updateBookCatalog(slug, entry, log);
-    if (status === "unlisted") {
-      log(
-        `'${slug}' isn't approved for availabooks.com yet, and only a superuser can add it — ask one to publish it once (or approve it with the developer tools' "Manage Book Access"). Until then it's only at ${pagesUrl}`,
-      );
-      return pagesUrl;
-    }
-    log(status === "added" ? `Added '${slug}' to availabooks.com.` : `Refreshed the availabooks.com listing for '${slug}'.`);
-    // The router caches the allowlist for up to a minute (see worker.js).
-    if (status === "added") {
-      log("It can take up to a minute before the new URL starts working.");
-    }
-    return listedUrl;
-  } catch (error) {
-    log(`Could not update the availabooks.com listing: ${error.message || error}`);
-    return pagesUrl;
-  }
-}
-
-/**
- * Publishes a book to production: for a git-backed book, only ever from the
- * shared "manuscript" branch — never a draft. Checks out manuscript (synced
- * to origin/manuscript, so a stale local copy can never get published over a
- * newer shared one), builds it fresh into manuscriptOutDirFor(bookDir), then
- * deploys that to Cloudflare Pages on the book's own dedicated project and
- * lists it on availabooks.com (see updatePublicListing).
+ * Publishes a book to production. availabooks.org is built from each listed
+ * book's shared "manuscript" branch on GitHub (github.com/availabooks/site):
+ * a push to manuscript makes the book repo's workflow ask the site to
+ * redeploy. So publishing here means checking out manuscript (synced to
+ * origin/manuscript; shareBeforePublish has already merged and pushed the
+ * author's draft) and building it locally the same way the site will, so a
+ * chapter that doesn't build shows up now rather than in the site's run.
+ * Nothing is uploaded from this machine.
  *
  * "manuscript" is only ever checked out for the duration of this function —
  * everything after the checkout runs inside a try/finally, so a thrown error
@@ -140,11 +94,14 @@ async function updatePublicListing(slug, projectName, config, log) {
  */
 async function deployPreview(bookDir, config, log) {
   const outDir = manuscriptOutDirFor(bookDir);
-  const projectName = pagesProjectNameFor(bookDir, config);
-  const accountId = config.cloudflareAccountId;
   const slug = appSlugFor(config);
 
   const gitBacked = isGitRepo(bookDir);
+  if (!gitBacked) {
+    throw new Error(
+      "availabooks.org publishes books from GitHub, so this book needs to be a git repository under github.com/availabooks first.",
+    );
+  }
   let authorName = null;
   let stashInfo;
   if (gitBacked) {
@@ -168,16 +125,12 @@ async function deployPreview(bookDir, config, log) {
     const { chapterCount } = await buildStaticSite(bookDir, config, outDir, log, undefined, { strictAudioHost: true });
     log(`Built ${chapterCount} chapter page(s).`);
 
-    const { token } = await authClient.requestPublishToken(slug, log);
-
-    log(`\nEnsuring Cloudflare Pages project '${projectName}'...`);
-    await ensurePagesProject(projectName, log, accountId, token, outDir);
-
-    log("\nPublishing to production...");
-    const deployUrl = await deployToPages(outDir, projectName, log, accountId, token);
-    log(`Cloudflare deployment: ${deployUrl}`);
-    const liveUrl = await updatePublicListing(slug, projectName, config, log);
-    log(`\nPublished: ${liveUrl}`);
+    const liveUrl = `${PUBLIC_SITE_ORIGIN}/${slug}/`;
+    log(
+      `\nThe '${MANUSCRIPT_BRANCH}' branch on GitHub is what availabooks.org shows. Once it has your changes, ` +
+        `${liveUrl} updates within a few minutes (watch the "Deploy availabooks.org" run in github.com/availabooks/site/actions). ` +
+        `A new book appears there only after it's added to the site's catalog.json.`,
+    );
 
     // The chapters link to these pages, so they go out with the manuscript.
     // A failure here leaves the book published and says how to retry.
@@ -236,8 +189,8 @@ const STAGING_BRANCH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
  * Stages an already-built preview online: uploads outDir to the book's
  * Cloudflare Pages project as a preview deployment on `branch`, reachable at
  * <branch-alias>.<project>.pages.dev. Unlike deployPreview, this never
- * deploys to "main" and never touches the availabooks.com listing, so
- * availabooks.com/<slug> keeps serving the last published manuscript.
+ * deploys to "main" and never touches the availabooks.org listing, so
+ * availabooks.org/<slug> keeps serving the last published manuscript.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {object} config - Parsed config.json.
  * @param {string} outDir - Absolute path to the built static site to upload.

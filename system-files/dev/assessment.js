@@ -433,7 +433,7 @@ function getAssessmentJson(id){
       // falls back to location.origin — see staticSiteTemplate.html): a
       // plain static JSON file, no Blogger feed wrapper. Relative (not
       // root-relative) so it still resolves correctly when served under a
-      // path prefix (e.g. availabooks.com/js/).
+      // path prefix (e.g. availabooks.org/js/).
       fetch(`assessments/${id}.json`)
         .then(response => response.json())
         .then(doc => gotAssessment(doc))

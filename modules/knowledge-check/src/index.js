@@ -28,7 +28,7 @@ function ensureStyles() {
 function deps() {
     return {
         fetch: window.fetch.bind(window),
-        appUrl: () => (window.globals && window.globals.appUrl) || "https://app.availabooks.com",
+        appUrl: () => (window.globals && window.globals.appUrl) || "https://app.availabooks.org",
         createClient: (options) => withPageVolume(new VoiceClient(options)),
         location: window.location,
     }

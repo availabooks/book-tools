@@ -28,7 +28,7 @@ afterEach(() => dom && dom.window.close())
  */
 async function page({ status = 200 } = {}) {
     dom = new JSDOM('<!doctype html><body><div class="recap" id="check-one"><div class="recap-tutor"></div></div></body>', {
-        url: "https://availabooks.com/blaw/6.html",
+        url: "https://availabooks.org/blaw/6.html",
         runScripts: "outside-only",
         pretendToBeVisual: true,
     })
@@ -79,7 +79,7 @@ describe("the built bundle", () => {
         await until(() => sockets.length > 0, "the voice WebSocket")
         const url = new URL(sockets[0].url)
         assert.equal(url.protocol, "wss:")
-        assert.equal(url.host, "app.availabooks.com")
+        assert.equal(url.host, "app.availabooks.org")
         assert.equal(url.pathname, "/agents/knowledge-check-agent/session")
         for (const [name, value] of Object.entries({ book: "blaw", chapter: "/6.html", block: "check-one" })) {
             assert.equal(url.searchParams.get(name), value, name)

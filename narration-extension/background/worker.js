@@ -6,7 +6,7 @@ import { getAudioIds, pruneAudio } from "./prune.js";
 
 // Open the side panel on the toolbar icon click rather than a popup — the
 // panel stays open across tab switches, which matters here since a batch
-// run means flipping between the availabooks.com tab and the Revoicer tab.
+// run means flipping between the availabooks.org tab and the Revoicer tab.
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch((err) => {
   console.error("Could not set side panel behavior:", err);
 });

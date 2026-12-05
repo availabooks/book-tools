@@ -1,7 +1,7 @@
 # Availabooks Narration Assistant (Chrome extension)
 
 Reads a published chapter's narratable paragraphs straight off
-availabooks.com, drives Revoicer to generate one audio clip per paragraph,
+availabooks.org, drives Revoicer to generate one audio clip per paragraph,
 and uploads each clip directly to Availabooks — no local file juggling, no
 rebuild. Full server-side contract this implements against:
 `../../CHROME_EXTENSION_AUDIO_INTEGRATION.md`.
@@ -33,8 +33,8 @@ or a `CORS_ORIGINS` change.
   - Clip ids are content hashes in one per-book folder, so clips made from
     the staged manuscript are used as-is when it's published. Paragraphs
     edited in between just need a "missing only" run.
-  - Staged builds proxy `/audio/*` through `_redirects`, so the preview's
-    player works too.
+  - The preview's player loads clips from the same place the published
+    site does, so it works too.
   - Don't prune until you've published: prune only keeps clips that
     *published* chapters use.
 - Source: `tools/author/core/narration.js`. Its text rules are a port of
@@ -96,13 +96,13 @@ on that origin).
 ## Use
 
 The extension lives in Chrome's **side panel** (not a popup) since a batch
-run means switching between the availabooks.com tab and the Revoicer tab —
+run means switching between the availabooks.org tab and the Revoicer tab —
 a popup would close every time focus left it. Click the extension's toolbar
 icon once to open the panel; it stays open across tab switches for the rest
 of the browsing session.
 
 1. Open a chapter page on an audio-enabled book (e.g.
-   `https://availabooks.com/interpretation/1.html`).
+   `https://availabooks.org/interpretation/1.html`).
 2. Open a Revoicer tab, signed in, ready to accept text.
 3. In the side panel, click **Extract this chapter** (reads
    `#audio-manifest`, one entry per narratable paragraph).
@@ -136,8 +136,8 @@ clips**, review the list, then confirm the delete. See
   reads and reuses them — no guessing at numbering or hostname→slug maps.
 - **Auth is just the browser's existing cookie.** The app's session cookie
   is Partitioned, so Chrome only sends it when the top-level site is
-  availabooks.com — never on a fetch from the extension's service worker.
-  Uploads and prunes therefore run inside an open availabooks.com tab
+  availabooks.org — never on a fetch from the extension's service worker.
+  Uploads and prunes therefore run inside an open availabooks.org tab
   (`background/appFetch.js`, `credentials: "include"`), so keep a chapter
   tab open during a run. There's no sign-in flow to build into
   the extension (contrast `tools/author/core/authClient.js`'s VS Code
@@ -160,7 +160,7 @@ clips**, review the list, then confirm the delete. See
   via `chrome.scripting.executeScript` (no persistent content script needed
   for an origin only granted at runtime).
 - `background/upload.js` — the `PUT`/error-handling against
-  `app.availabooks.com`.
+  `app.availabooks.org`.
 - `background/prune.js` — finds a book's currently-referenced audio ids and
   calls the prune endpoint to remove orphaned clips (see
   `../../AUDIO_PRUNE_TOOL.md`).

@@ -8,7 +8,7 @@
 //     signed in to Teather. Values the app kept for them before (R2) are moved
 //     over the first time, then removed from the app.
 //   - AvailaBooks accounts, or when the bridge can't be used (a site outside
-//     availabooks.com, or Teather signed in as someone else): the Pro app's
+//     availabooks.org, or Teather signed in as someone else): the Pro app's
 //     /api/state (R2: users/{id}/state/{key}.json).
 //
 //     const store = syncedStorage.define("learner-known:js", {
@@ -268,7 +268,7 @@
     // ---- talking to the Pro app ----
 
     function appUrl() {
-        return (window.globals && window.globals.appUrl) || "https://app.availabooks.com"
+        return (window.globals && window.globals.appUrl) || "https://app.availabooks.org"
     }
 
     function stateUrl(path = "") {
@@ -380,8 +380,8 @@
      */
     async function chooseBackend(user) {
         if (user.accountType !== "google" || !user.email) return "http"
-        // only availabooks.com pages share the app's Teather sign-in (and may frame the bridge)
-        if (!/(^|\.)availabooks\.com$/.test(window.location.hostname)) return "http"
+        // only availabooks.org pages share the app's Teather sign-in (and may frame the bridge)
+        if (!/(^|\.)availabooks\.org$/.test(window.location.hostname)) return "http"
         try {
             const hello = await askBridge("hello")
             if (hello.email && hello.email === String(user.email).toLowerCase()) return "teather"

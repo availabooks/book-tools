@@ -127,9 +127,9 @@
     return Math.floor(total / 60) + ":" + (s < 10 ? "0" : "") + s
   }
 
-  // Narration clips live only on the app. Preview (local.availabooks.com)
+  // Narration clips live only on the app. Preview (local.availabooks.org)
   // does not proxy /audio, so every page loads them from production.
-  var CLIP_ORIGIN = "https://app.availabooks.com"
+  var CLIP_ORIGIN = "https://app.availabooks.org"
 
   /**
    * Where a book served from its own Pages site keeps its clips, from

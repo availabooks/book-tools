@@ -76,7 +76,7 @@
      */
     function appUrl() {
         const raw = window.globals && window.globals.appUrl
-        return typeof raw === "string" && raw.trim() ? raw.replace(/\/$/, "") : "https://app.availabooks.com"
+        return typeof raw === "string" && raw.trim() ? raw.replace(/\/$/, "") : "https://app.availabooks.org"
     }
 
     /**

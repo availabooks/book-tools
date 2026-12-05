@@ -14,15 +14,15 @@
   },
   "permissions": ["storage", "scripting", "tabs", "sidePanel"],
   "host_permissions": [
-    "https://availabooks.com/*",
-    "https://app.availabooks.com/*",
+    "https://availabooks.org/*",
+    "https://app.availabooks.org/*",
     "https://revoicer.app/*",
     "https://revoicer.s3.amazonaws.com/*"
   ],
   "optional_host_permissions": ["*://*/*"],
   "content_scripts": [
     {
-      "matches": ["https://availabooks.com/*"],
+      "matches": ["https://availabooks.org/*"],
       "js": ["content/extract.js"],
       "run_at": "document_idle"
     }

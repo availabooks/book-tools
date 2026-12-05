@@ -22,7 +22,7 @@ function announce(message, button, url) {
 /** core.deployPreview, plus an "Open Site" toast. */
 async function deployPreview(bookDir, config, log) {
   const liveUrl = await core.deployPreview(bookDir, config, log);
-  announce(`Published '${core.pagesProjectNameFor(bookDir, config)}' to production.`, "Open Site", liveUrl);
+  announce(`'${config.title || config.appSlug}' goes live on availabooks.org in a few minutes.`, "Open Site", liveUrl);
   return liveUrl;
 }
 

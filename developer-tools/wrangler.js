@@ -235,7 +235,7 @@ async function listPagesProjectHosts(log, accountId) {
   }
   const hosts = new Map();
   for (const project of projects) {
-    // e.g. "epic-cgq.pages.dev, epic.availabooks.com" — custom domains too.
+    // e.g. "epic-cgq.pages.dev, epic.availabooks.org" — custom domains too.
     const host = String(project["Project Domains"] || "")
       .split(",")
       .map((domain) => domain.trim())

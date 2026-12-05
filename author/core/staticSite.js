@@ -33,15 +33,6 @@ const { buildAssessmentFiles } = require("./staticAssessments");
 const { buildPagefindIndex } = require("./pagefindIndex");
 const { audioSlugFor, resolveBuildAudioHost, clipIdsInHtml, copyClipsIntoSite, removeSiteClips } = require("./audioHost");
 
-// Matches template.html's <head> comment: production's own origin
-// proxies /dev/* and /stable/* here so a plain root-relative
-// <script src="/<systemVersion>/..."> tag resolves to the shared system
-// files without a per-book rebuild whenever they change.
-const SYSTEM_FILES_ORIGIN = "https://availabooks-system.pages.dev";
-
-// `app` Worker origin serving narration clips (app/src/routes/api/audio.ts).
-const AUDIO_ORIGIN = "https://app.availabooks.com";
-
 /**
  * A book's chosen system-files version, from config.json's "system" field
  * ("dev" or "stable") — defaults to "dev" for books that haven't set it, so
@@ -53,12 +44,12 @@ function systemVersionFor(config) {
   return config.system === "stable" ? "stable" : "dev";
 }
 
-// The live, public origin — distinct from SYSTEM_FILES_ORIGIN above (that
-// one is the internal _redirects proxy target). This is what a script tag
-// in the browser actually needs when it can't load system files off local
-// disk, since only the router (router/src/worker.js) knows how to reach
-// the shared system-files project from the outside.
-const PRODUCTION_ORIGIN = "https://availabooks.com";
+// The live, public origin. github.com/availabooks/site serves the system
+// files at /dev/ and /stable/ beside every book, so a root-relative
+// <script src="/<systemVersion>/..."> tag works there. This is what a
+// script tag needs anywhere else: a standalone preview, or a build that
+// can't load system files off local disk.
+const PRODUCTION_ORIGIN = "https://availabooks.org";
 
 /**
  * Whether this machine can see the chosen system-files version locally —
@@ -80,15 +71,14 @@ function systemFilesAvailableLocally(bookDir, systemVersion) {
 /**
  * Base to prepend to every /<systemVersion>/... system-files reference in
  * the built page: "" (root-relative — resolves locally via the dev/stable
- * junction, and in production via the router) when this machine can see
- * them locally, or the live production origin when it can't, so the build
- * still works for an author previewing/publishing without the private
- * tools/system-files codebase — @see systemFilesAvailableLocally.
+ * junction, and in production because availabooks.org serves /dev/ and
+ * /stable/ itself) when this machine can see them locally, or the live
+ * production origin when it can't, so the build still works for an author
+ * previewing/publishing without the private tools/system-files codebase —
+ * @see systemFilesAvailableLocally.
  *
- * A standalone build (one staged at its own *.pages.dev origin rather than
- * served through the router) always gets the production origin: Pages
- * ignores _redirects' 200 rewrite to SYSTEM_FILES_ORIGIN and serves its HTML
- * fallback, so a root-relative /<systemVersion>/css.css would load as HTML.
+ * A standalone build (one staged at its own *.pages.dev origin) always gets
+ * the production origin, since that origin has no system files of its own.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {string} systemVersion - "dev" or "stable", see systemVersionFor.
  * @param {(text: string) => void} log - Output sink for progress lines.
@@ -136,28 +126,6 @@ async function loadTemplateHtml(bookDir, systemVersion, systemFilesBase, log) {
     throw new Error(`Failed to fetch page template from ${url}: ${response.status} ${response.statusText}`);
   }
   return response.text();
-}
-
-/**
- * Writes outDir's _redirects file: a Cloudflare Pages same-origin proxy
- * rewrite (status 200, not a redirect) so /<systemVersion>/* resolves to the
- * shared availabooks-system Pages project. Written once at the deployed
- * root, since a versioned book's outDir/<versionName>/ subfolders are all
- * part of the same Cloudflare Pages deployment (see buildStaticSite).
- * With audio enabled, /audio/* is listed too, but Pages ignores 200 rewrites
- * to another origin and serves its HTML fallback instead, so audio-player.js
- * loads clips straight from `app` off availabooks.com (where the router
- * proxies /audio/* itself, so requests never get here).
- * @param {string} outDir - Absolute path to the site being built.
- * @param {string} systemVersion - "dev" or "stable", see systemVersionFor.
- * @param {boolean} [audioEnabled] - config.json's audioEnabled.
- */
-function writeSystemRedirects(outDir, systemVersion, audioEnabled) {
-  const lines = [`/${systemVersion}/* ${SYSTEM_FILES_ORIGIN}/${systemVersion}/:splat 200`];
-  if (audioEnabled) {
-    lines.push(`/audio/* ${AUDIO_ORIGIN}/audio/:splat 200`);
-  }
-  fs.writeFileSync(path.join(outDir, "_redirects"), `${lines.join("\n")}\n`, "utf8");
 }
 
 /**
@@ -612,9 +580,6 @@ async function buildStaticSite(bookDir, config, outDir, log, chapterBases, optio
   } else {
     removeSiteClips(outDir);
   }
-
-  writeSystemRedirects(outDir, systemVersion, Boolean(config.audioEnabled) && audioHost === "r2");
-  log("  Wrote _redirects");
 
   return { chapterCount, assessmentCount, outDir };
 }

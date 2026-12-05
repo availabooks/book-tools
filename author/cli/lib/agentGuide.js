@@ -54,7 +54,7 @@ stage and give them the URL.
 
 \`availabooks stage --json\` builds a branch and uploads it to Cloudflare Pages,
 then prints a \`*.pages.dev\` URL that anyone with the link can open. It isn't
-password-protected, and availabooks.com/<slug> is not changed. Stage again
+password-protected, and availabooks.org/<slug> is not changed. Stage again
 after more edits. The URL stays the same for a branch, so the user just reloads.
 
 - It stages your own draft by default. \`--branch manuscript\` stages the shared
@@ -90,7 +90,7 @@ Your edits stay on your draft branch until you share them:
 - \`availabooks draft list\` shows the manuscript and every saved draft.
 - \`availabooks draft discard --yes\` throws away uncommitted work.
 
-## Publish: production (availabooks.com/<slug>)
+## Publish: production (availabooks.org/<slug>)
 
 \`availabooks publish\` builds the shared manuscript branch and deploys it to
 production, then prints the live URL. It never publishes your draft. Chapter

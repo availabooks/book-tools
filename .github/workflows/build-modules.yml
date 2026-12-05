@@ -5,11 +5,12 @@ on:
     paths:
       - "modules/**"
       - "system-files/dev/**"
+      - "system-files/stable/**"
+      - "system-files/authoring-chapters.md"
       - ".github/workflows/build-modules.yml"
 
 permissions:
   contents: write
-  deployments: write
 
 concurrency:
   group: build-modules-${{ github.ref }}
@@ -53,36 +54,11 @@ jobs:
           git commit -m "Build system modules from source."
           git push
 
-      # Pages replaces the whole project on every upload. Put back the stable
-      # files currently being served so this dev deploy cannot publish a
-      # promotion that is only committed. Promoting and deploying stable stays
-      # manual (Developer Tools, or the Deploy system files workflow).
-      - name: Keep the live stable channel
+      # availabooks.org (github.com/availabooks/site) serves system-files/dev and
+      # system-files/stable as committed on main, so ask it to redeploy. Promoting
+      # to stable is a commit to system-files/stable, which also lands here.
+      - name: Ask availabooks.org to redeploy
         if: github.ref == 'refs/heads/main'
-        run: |
-          set -euo pipefail
-          base="https://availabooks-system.pages.dev/stable"
-          probe=$(curl -sS -o /dev/null -w "%{http_code}" "$base/system.js")
-          if [ "$probe" != "200" ]; then
-            echo "Refusing to deploy dev: live stable/system.js returned $probe."
-            exit 1
-          fi
-          git ls-files system-files/stable | while read -r f; do
-            rel="${f#system-files/stable/}"
-            code=$(curl -sS -o "$f.live" -w "%{http_code}" "$base/$rel")
-            if [ "$code" = "200" ]; then
-              mv "$f.live" "$f"
-            else
-              rm -f "$f.live" "$f"
-              echo "Omitting stable file that is not live yet: $rel ($code)"
-            fi
-          done
-
-      - name: Deploy system files
-        if: github.ref == 'refs/heads/main'
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: "0bfdb544606ce71a8c67be03fabd48ee"
-          command: pages deploy system-files --project-name=availabooks-system --branch=main --commit-dirty=true
-          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          GH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+        run: gh api repos/availabooks/site/dispatches -f event_type=system-files-updated

@@ -6,7 +6,7 @@
 
 import { appFetch } from "./appFetch.js";
 
-const APP_ORIGIN = "https://app.availabooks.com";
+const APP_ORIGIN = "https://app.availabooks.org";
 
 // A run picks up a list saved in the meantime within this long.
 const MAX_AGE_MS = 60 * 1000;
@@ -51,7 +51,7 @@ export async function currentPronunciations(slug) {
 }
 
 /**
- * Saves the whole list. Sent through an availabooks.com tab, so the user's
+ * Saves the whole list. Sent through an availabooks.org tab, so the user's
  * sign-in goes along (see appFetch.js); saving needs publish access to `slug`.
  * Returns { ok, entries, version, updatedAt }, or { ok: false, error, conflict? }
  * where a conflict carries the list someone else saved in the meantime.
@@ -73,7 +73,7 @@ export async function savePronunciations(slug, entries, version, preferredTabId)
     return { ok: true, entries: payload.entries, version: payload.version, updatedAt: payload.updatedAt };
   }
   if (status === 401) {
-    return { ok: false, error: "Not signed in at availabooks.com. Sign in there, then save again." };
+    return { ok: false, error: "Not signed in at availabooks.org. Sign in there, then save again." };
   }
   if (status === 403) {
     return { ok: false, error: "This account can't publish this book, so it can't change the pronunciation list." };

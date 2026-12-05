@@ -6,7 +6,7 @@
 <title>{{BOOK_TITLE}}</title>
 <script>
   if(location.hostname === `127.0.0.1` || location.hostname === `localhost`){
-    location.href = location.href.replace(location.origin, "https://local.availabooks.com:" + location.port)
+    location.href = location.href.replace(location.origin, "https://local.availabooks.org:" + location.port)
   }
 </script>
 <!-- external libraries -->
@@ -67,7 +67,7 @@
       // static JSON asset (see staticSite.js's buildBookJson) — no feed
       // shape to unwrap, just fetch and hand it to initialize(). Relative
       // (not root-relative) so it still resolves correctly when served
-      // under a path prefix (e.g. availabooks.com/js/).
+      // under a path prefix (e.g. availabooks.org/js/).
       fetch('book.json')
         .then((response) => response.json())
         .then((bookInfo) => initialize(bookInfo));

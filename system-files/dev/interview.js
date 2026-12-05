@@ -1,6 +1,6 @@
 // Interview practice: the reader conducts an interview with a character their
 // own AI assistant plays (ChatGPT, Claude, Gemini, Meta AI…), the way
-// epic.availabooks.com runs its practice scenes. A business-law student
+// epic.availabooks.org runs its practice scenes. A business-law student
 // interviews a client about a contract, a history student questions a
 // witness, and so on. The block builds the prompt from the chapter's
 // div.interview. The assistant's first reply explains how the session works
@@ -14,7 +14,7 @@
 // - Empty, in a chapter (`::: {.interview #napkin-deal}` then `:::`): a link
 //   to the interview's EPIC page, plus the paste box and saved debriefs. The
 //   book's interviews/<id>.md holds the full block, published to
-//   epic.availabooks.com/interviews/<appSlug>/<id>/ by Author Tools.
+//   epic.availabooks.org/interviews/<appSlug>/<id>/ by Author Tools.
 // - Full, on that EPIC page (inside [data-return-url]): the whole interview,
 //   ending with a link back to the chapter instead of the paste box.
 // - Full, in a chapter: the whole interview and the paste box in one place.
@@ -58,7 +58,7 @@
 
     const CARD_START = "=== AVAILABOOKS INTERVIEW v1 ==="
     const CARD_END = "=== END ==="
-    const EPIC_ORIGIN = "https://epic.availabooks.com"
+    const EPIC_ORIGIN = "https://epic.availabooks.org"
     const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
     // two-word phrases survive speech recognition better than one word; the
     // "conversation" forms and the typed command also work
@@ -536,7 +536,7 @@
     // ---- QR code for the phone ----
 
     // Where this script was loaded from: qrcode.js sits beside it. EPIC pages
-    // load interview.js from availabooks.com and have no system.js helpers.
+    // load interview.js from availabooks.org and have no system.js helpers.
     const SCRIPT_DIR = typeof document !== "undefined" && document.currentScript && document.currentScript.src
         ? document.currentScript.src.replace(/\/[^/]*$/, "")
         : ""

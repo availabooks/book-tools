@@ -1,55 +1,34 @@
-const path = require("path");
 const vscode = require("vscode");
 
-const { ensurePagesProject, deployToPages } = require("./wrangler");
-
-const PROJECT_NAME = "availabooks-system";
-// Same Cloudflare account as the book-js Pages project (matches the
-// availabooks.com zone / app.availabooks.com Worker).
-const ACCOUNT_ID = "0bfdb544606ce71a8c67be03fabd48ee";
+// availabooks.org (github.com/availabooks/site) copies tools/system-files/dev
+// and tools/system-files/stable from book-tools' main branch on every deploy,
+// so publishing system files means pushing them. Build modules asks the site
+// to redeploy after each push to main; this workflow does it by hand.
+const DEPLOY_WORKFLOW_URL = "https://github.com/availabooks/book-tools/actions/workflows/deploy.yml";
 
 /**
- * Deploys tools/system-files/ (both dev/ and stable/, as they currently sit
- * on disk — real, git-tracked source, no build step) to the shared
- * "availabooks-system" Cloudflare Pages project, straight to production. A
- * Pages deploy is always a full snapshot of the whole directory, so every
- * deploy publishes both dev/ and stable/ together (see
- * systemFilesPromote.js for the explicit dev → stable promotion step).
- * @param {string} repoRoot - Absolute path to the monorepo root.
+ * Explains how system files publish now and offers the manual redeploy
+ * workflow. Nothing is uploaded from this machine.
+ * @param {string} _repoRoot - Absolute path to the monorepo root (unused).
  * @param {(text: string) => void} log - Output sink for progress lines.
  */
-async function deploySystemFiles(repoRoot, log) {
-  const outDir = path.join(repoRoot, "tools", "system-files");
-
-  log(`\nEnsuring Cloudflare Pages project '${PROJECT_NAME}'...`);
-  await ensurePagesProject(PROJECT_NAME, log, ACCOUNT_ID, outDir);
-
-  log("\nDeploying (wrangler only uploads files that changed)...");
-  const url = await deployToPages(outDir, PROJECT_NAME, log, ACCOUNT_ID);
-  const base = url.replace(/\/+$/, "");
-  const devUrl = `${base}/dev/`;
-  const stableUrl = `${base}/stable/`;
-  log(`\nDeployed dev: ${devUrl}`);
-  log(`Deployed stable: ${stableUrl}`);
-
-  // Not awaited: showInformationMessage's promise only resolves once the
-  // user dismisses the toast or clicks a button, which could be never — the
-  // deploy itself is already done, so it must not block the task (and with
-  // it, the sidebar's running/disabled state) on that interaction.
+async function deploySystemFiles(_repoRoot, log) {
+  log(
+    "System files publish from GitHub: availabooks.org serves system-files/dev and system-files/stable " +
+      "as committed on book-tools' main branch.\n" +
+      "Commit and push your changes (including a dev → stable promotion). The push asks availabooks.org " +
+      `to redeploy, and it updates within a few minutes.\nTo redeploy without a change, run ${DEPLOY_WORKFLOW_URL}`,
+  );
+  // Not awaited: the toast only resolves when dismissed.
   vscode.window
-    .showInformationMessage(`Deployed dev/ and stable/ to '${PROJECT_NAME}'.`, "Open dev", "Open stable")
+    .showInformationMessage("System files publish when you push them to book-tools' main branch.", "Open Deploy Workflow")
     .then((choice) => {
-      if (choice === "Open dev") {
-        vscode.env.openExternal(vscode.Uri.parse(devUrl));
-      } else if (choice === "Open stable") {
-        vscode.env.openExternal(vscode.Uri.parse(stableUrl));
+      if (choice) {
+        vscode.env.openExternal(vscode.Uri.parse(DEPLOY_WORKFLOW_URL));
       }
     });
-
-  return { devUrl, stableUrl };
 }
 
 module.exports = {
-  PROJECT_NAME,
   deploySystemFiles,
 };

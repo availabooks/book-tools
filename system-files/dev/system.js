@@ -1,10 +1,10 @@
-const PUBLISHED_APP_URL = "https://app.availabooks.com"
-const LOCAL_APP_URL = "https://local.availabooks.com:2732"
+const PUBLISHED_APP_URL = "https://app.availabooks.org"
+const LOCAL_APP_URL = "https://local.availabooks.org:2732"
 /** Hosts that serve this Pro app (keep in sync with app/src/http/app-origin.ts). */
 const APP_HOSTS = new Set([
-    "local.availabooks.com",
-    "dev.availabooks.com",
-    "app.availabooks.com",
+    "local.availabooks.org",
+    "dev.availabooks.org",
+    "app.availabooks.org",
 ])
 
 /**
@@ -13,8 +13,8 @@ const APP_HOSTS = new Set([
  */
 function defaultAppUrl() {
     if (
-        location.hostname === "dev.availabooks.com" ||
-        location.hostname === "app.availabooks.com" ||
+        location.hostname === "dev.availabooks.org" ||
+        location.hostname === "app.availabooks.org" ||
         location.origin === LOCAL_APP_URL
     ) {
         return location.origin
@@ -23,7 +23,7 @@ function defaultAppUrl() {
 }
 
 const globals = {
-    systemUrl: "https://system.availabooks.com",
+    systemUrl: "https://system.availabooks.org",
     // Safe synchronous default until resolveAppUrl() (called from
     // initialize()) settles this - see resolveAppUrl below.
     appUrl: defaultAppUrl(),
@@ -71,7 +71,7 @@ globals.userReady = new Promise(resolve => { resolveUserReady = resolve })
 /**
  * Points globals.appUrl at this Pro app when the page is already on an app
  * host (local / dev tunnel / production). Book hostnames (sql., etc.) use the
- * published app. On local.availabooks.com, probes :2732 when this origin is
+ * published app. On local.availabooks.org, probes :2732 when this origin is
  * not already the local Pro app.
  */
 async function resolveAppUrl() {
@@ -82,8 +82,8 @@ async function resolveAppUrl() {
         return
     }
     if (
-        location.hostname === "dev.availabooks.com" ||
-        location.hostname === "app.availabooks.com" ||
+        location.hostname === "dev.availabooks.org" ||
+        location.hostname === "app.availabooks.org" ||
         location.origin === LOCAL_APP_URL
     ) {
         globals.appUrl = location.origin
@@ -278,8 +278,8 @@ function updateLoginButton() {
  * tools/author/core/pagefindIndex.js, which builds one per book version
  * into <versionOutDir>/pagefind/). The URL is built from location.href, not
  * a bare relative specifier, because system.js itself is a classic (non-
- * module) script loaded from a shared origin (availabooks-system.pages.dev,
- * proxied via /dev/system.js) — a dynamic import() in a classic script
+ * module) script loaded from the shared /dev or /stable folder (or https://availabooks.org
+ * from a standalone preview) — a dynamic import() in a classic script
  * resolves a relative specifier against *that script's own URL*, not the
  * current page, so "./pagefind/pagefind.js" would look for the bundle next
  * to system.js instead of next to the chapter page. Resolving against
@@ -318,7 +318,7 @@ function loadPagefind() {
  * wherever pagefind.js itself was actually loaded from - not a fixed string
  * baked into the index - so in a real deploy it comes back as a full
  * absolute URL matching the current page's own origin (e.g.
- * "https://availabooks.com/sql/13.html"), not a bare "/13.html" the way the
+ * "https://availabooks.org/sql/13.html"), not a bare "/13.html" the way the
  * raw build-time index content looks (verified directly against a real
  * deployed index - an earlier version of this function assumed the latter
  * and silently never matched anything). Resolving it as a URL and comparing
@@ -434,7 +434,7 @@ function getAssessment(){
   const urlParams = new URLSearchParams(window.location.search);
   const assessmentId=urlParams.get('assessment')
   if(assessmentId){
-    fetch(`https://assements.availabooks.com/feeds/posts/default/-/${assessmentId}?alt=json&max-results=1`)
+    fetch(`https://assements.availabooks.org/feeds/posts/default/-/${assessmentId}?alt=json&max-results=1`)
     .then(response => {return response.json()})
     .then(data => {
         console.log("=====assessment data========")
@@ -999,8 +999,8 @@ function courseRoleLabel(course) {
 }
 
 /**
- * Extracts a book slug from an availabooks.com host or blog URL.
- * @param {string | null | undefined} hostOrUrl - Hostname or URL like sql.availabooks.com.
+ * Extracts a book slug from an availabooks.org host or blog URL.
+ * @param {string | null | undefined} hostOrUrl - Hostname or URL like sql.availabooks.org.
  */
 function bookSlugFromHost(hostOrUrl) {
     if (!hostOrUrl || typeof hostOrUrl !== "string") {
@@ -1015,7 +1015,7 @@ function bookSlugFromHost(hostOrUrl) {
         // keep host as trimmed string
     }
     host = host.split("/")[0]
-    const suffix = ".availabooks.com"
+    const suffix = ".availabooks.org"
     if (!host.endsWith(suffix)) {
         return null
     }
@@ -1024,7 +1024,7 @@ function bookSlugFromHost(hostOrUrl) {
 }
 
 /**
- * Returns the slug for the book the user is viewing (subdomain of availabooks.com).
+ * Returns the slug for the book the user is viewing (subdomain of availabooks.org).
  */
 function currentBookSlug() {
     const fromBlog = bookSlugFromHost(globals.bookInfo?.blogUrl)
@@ -1145,11 +1145,11 @@ async function syncActiveCourseToCurrentBook(courses) {
 
 /**
  * Builds the public URL for a course book, optionally at a saved chapter/section.
- * @param {string} slug - Book slug (subdomain of availabooks.com).
+ * @param {string} slug - Book slug (subdomain of availabooks.org).
  * @param {{ chapter?: string; section?: string; path?: string } | null} [position] - Saved position for the book.
  */
 function bookUrl(slug, position) {
-    const base = `https://${slug}.availabooks.com`
+    const base = `https://${slug}.availabooks.org`
     const path =
         typeof position?.path === "string" &&
         position.path.startsWith("/") &&
@@ -1271,18 +1271,18 @@ function syncHashToSectionInView() {
 
 /**
  * Saves this page's URL (including the section hash) in a cookie shared
- * across *.availabooks.com, so app pages can offer "Return to book".
+ * across *.availabooks.org, so app pages can offer "Return to book".
  */
 function rememberBookPlace() {
     const host = location.hostname
-    const shared = host === "availabooks.com" || host.endsWith(".availabooks.com")
+    const shared = host === "availabooks.org" || host.endsWith(".availabooks.org")
     const parts = [
         `availabooks_last_book=${encodeURIComponent(location.href)}`,
         "Path=/",
         `Max-Age=${60 * 60 * 24 * 365}`,
         "SameSite=Lax",
     ]
-    if (shared) { parts.push("Domain=availabooks.com") }
+    if (shared) { parts.push("Domain=availabooks.org") }
     if (location.protocol === "https:") { parts.push("Secure") }
     document.cookie = parts.join("; ")
 }
@@ -2010,17 +2010,17 @@ function applyFullWidth(fullWidth) {
 
 /**
  * True when the page is a local preview a phone can't reach (see the
- * localhost -> local.availabooks.com redirect in template.html).
+ * localhost -> local.availabooks.org redirect in template.html).
  */
 function isLocalPreview() {
-    return ["local.availabooks.com", "localhost", "127.0.0.1"].includes(location.hostname)
+    return ["local.availabooks.org", "localhost", "127.0.0.1"].includes(location.hostname)
 }
 
 /**
  * The link a phone should open to land on this page and section. Local
- * previews map to the published availabooks.com/<appSlug>/ copy, since the
- * phone can't resolve local.availabooks.com. bookUrl() isn't used: it builds
- * the older <slug>.availabooks.com form.
+ * previews map to the published availabooks.org/<appSlug>/ copy, since the
+ * phone can't resolve local.availabooks.org. bookUrl() isn't used: it builds
+ * the older <slug>.availabooks.org form.
  */
 function phoneUrl() {
     if (!isLocalPreview()) {
@@ -2032,7 +2032,7 @@ function phoneUrl() {
     }
     const page = stripHtmlExt(location.pathname.split("/").pop() || "")
     const path = page === "index" ? "" : page
-    return `https://availabooks.com/${encodeURIComponent(slug)}/${path}${path ? location.hash : ""}`
+    return `https://availabooks.org/${encodeURIComponent(slug)}/${path}${path ? location.hash : ""}`
 }
 
 /**
@@ -2222,7 +2222,7 @@ function makePrompt(evt, props) {
 /**
  * Slug of the book on this page, for Add to My stuff. Books on
  * their own subdomain use currentBookSlug(); books served by path
- * (availabooks.com/<slug>/...) use the first path segment. The app checks the
+ * (availabooks.org/<slug>/...) use the first path segment. The app checks the
  * slug against its catalog.
  */
 function savableBookSlug() {
@@ -2231,7 +2231,7 @@ function savableBookSlug() {
         return fromHost
     }
     const host = location.hostname
-    if (host === "availabooks.com" || host === "localhost" || host === "127.0.0.1") {
+    if (host === "availabooks.org" || host === "localhost" || host === "127.0.0.1") {
         return location.pathname.split("/").filter(Boolean)[0] || null
     }
     return null
@@ -2265,7 +2265,7 @@ async function addSavedBook(slug) {
 /**
  * Opens or closes the account menu under the avatar in the page header.
  * Signed in: who you are, Add to My stuff (if this book isn't there yet),
- * My stuff, Profile, and Log out. Signed out: availabooks.com and Log in.
+ * My stuff, Profile, and Log out. Signed out: availabooks.org and Log in.
  */
 function handleLogin() {
     if (closeAccountMenu()) {
@@ -2290,7 +2290,7 @@ function handleLogin() {
             { label: "Log out", icon: "logout", onclick: handleLogout, divided: true },
         ].filter(Boolean)
         : [
-            { label: "Availabooks.com", icon: "public", href: "https://availabooks.com" },
+            { label: "Availabooks.com", icon: "public", href: "https://availabooks.org" },
             { label: "Log in", icon: "login", href: getUrl(globals.appUrl + "/login?next=" + next) },
         ]
 
@@ -2589,7 +2589,7 @@ function addBookFooter() {
     if (!toc || document.querySelector('.book-footer')) { return }
     const footer = document.createElement('footer')
     footer.className = 'book-footer'
-    footer.innerHTML = `<div class="book-qr" hidden></div>This is a free book from Availabooks. All books at Availabooks are free.<br>Learn more at <a href="https://availabooks.com/">Availabooks.com</a>`
+    footer.innerHTML = `<div class="book-qr" hidden></div>This is a free book from Availabooks. All books at Availabooks are free.<br>Learn more at <a href="https://availabooks.org/">Availabooks.com</a>`
     toc.parentElement.appendChild(footer)
     addBookFooterQr(footer.querySelector('.book-qr'))
 }

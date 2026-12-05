@@ -1,22 +1,22 @@
 // Copied unchanged from ../../narration-extension/background/appFetch.js (an unpacked
 // extension cannot import from a sister folder). Keep the two in sync.
 
-// Signed-in requests to app.availabooks.com, sent from inside an open
-// https://availabooks.com tab rather than from this service worker.
+// Signed-in requests to app.availabooks.org, sent from inside an open
+// https://availabooks.org tab rather than from this service worker.
 //
 // Why: the app's session cookie is Partitioned (CHIPS — see
 // app/src/auth/session.ts's sessionCookieBaseOptions), so the browser only
-// sends it when the top-level site is availabooks.com. A fetch from the
+// sends it when the top-level site is availabooks.org. A fetch from the
 // extension's service worker has chrome-extension://<id> as its top-level
 // site, so the cookie never goes along and every call comes back 401 even
 // while the user is signed in. A fetch made by a script running in an
-// availabooks.com tab carries that tab's partition, and is a same-site,
-// CORS-allowed (*.availabooks.com) request from the app's point of view.
+// availabooks.org tab carries that tab's partition, and is a same-site,
+// CORS-allowed (*.availabooks.org) request from the app's point of view.
 
-const SITE_TAB_PATTERN = "https://availabooks.com/*";
+const SITE_TAB_PATTERN = "https://availabooks.org/*";
 
 /**
- * Runs inside the availabooks.com tab via chrome.scripting.executeScript —
+ * Runs inside the availabooks.org tab via chrome.scripting.executeScript —
  * must be self-contained. Never rejects; returns { status, payload } or
  * { networkError }.
  * @param {string} url
@@ -56,7 +56,7 @@ function pageFetch(url, method, contentType, bodyText, bodyIsBase64) {
 }
 
 /**
- * An open availabooks.com tab to send requests from: `preferredTabId` when
+ * An open availabooks.org tab to send requests from: `preferredTabId` when
  * it is still one, else any open one, else null.
  * @param {number | null | undefined} preferredTabId
  */
@@ -70,15 +70,15 @@ async function findSiteTab(preferredTabId) {
 }
 
 /**
- * Sends one signed-in request to app.availabooks.com through an
- * availabooks.com tab. Resolves to { status, payload }; throws with a
+ * Sends one signed-in request to app.availabooks.org through an
+ * availabooks.org tab. Resolves to { status, payload }; throws with a
  * user-facing message when no such tab is open or the request can't be sent.
  * @param {{ url: string, method: string, contentType: string, bodyText: string, bodyIsBase64?: boolean, preferredTabId?: number | null }} request
  */
 export async function appFetch({ url, method, contentType, bodyText, bodyIsBase64 = false, preferredTabId }) {
   const tabId = await findSiteTab(preferredTabId);
   if (tabId == null) {
-    throw new Error("Keep an availabooks.com chapter tab open — uploads are sent through it so your sign-in goes along.");
+    throw new Error("Keep an availabooks.org chapter tab open — uploads are sent through it so your sign-in goes along.");
   }
   const [{ result } = {}] = await chrome.scripting.executeScript({
     target: { tabId },
@@ -86,10 +86,10 @@ export async function appFetch({ url, method, contentType, bodyText, bodyIsBase6
     args: [url, method, contentType, bodyText, bodyIsBase64],
   });
   if (!result) {
-    throw new Error("The availabooks.com tab didn't return a result — reload it and retry.");
+    throw new Error("The availabooks.org tab didn't return a result — reload it and retry.");
   }
   if (result.networkError) {
-    throw new Error(`Request to app.availabooks.com failed: ${result.networkError}`);
+    throw new Error(`Request to app.availabooks.org failed: ${result.networkError}`);
   }
   return result;
 }

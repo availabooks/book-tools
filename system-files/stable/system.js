@@ -1,8 +1,8 @@
 const globals = {
-    systemUrl: "https://system.availabooks.com",
+    systemUrl: "https://system.availabooks.org",
     appUrl:
-        "https://app.availabooks.com",
-        // "https://local.availabooks.com:2732",
+        "https://app.availabooks.org",
+        // "https://local.availabooks.org:2732",
     bookInfo: null,
     pageData: {},
     variables: {},
@@ -294,7 +294,7 @@ function getAssessment(){
   const urlParams = new URLSearchParams(window.location.search);
   const assessmentId=urlParams.get('assessment')
   if(assessmentId){
-    fetch(`https://assements.availabooks.com/feeds/posts/default/-/${assessmentId}?alt=json&max-results=1`)
+    fetch(`https://assements.availabooks.org/feeds/posts/default/-/${assessmentId}?alt=json&max-results=1`)
     .then(response => {return response.json()})
     .then(data => {
         console.log("=====assessment data========")
@@ -767,8 +767,8 @@ function courseRoleLabel(course) {
 }
 
 /**
- * Extracts a book slug from an availabooks.com host or blog URL.
- * @param {string | null | undefined} hostOrUrl - Hostname or URL like sql.availabooks.com.
+ * Extracts a book slug from an availabooks.org host or blog URL.
+ * @param {string | null | undefined} hostOrUrl - Hostname or URL like sql.availabooks.org.
  */
 function bookSlugFromHost(hostOrUrl) {
     if (!hostOrUrl || typeof hostOrUrl !== "string") {
@@ -783,7 +783,7 @@ function bookSlugFromHost(hostOrUrl) {
         // keep host as trimmed string
     }
     host = host.split("/")[0]
-    const suffix = ".availabooks.com"
+    const suffix = ".availabooks.org"
     if (!host.endsWith(suffix)) {
         return null
     }
@@ -792,7 +792,7 @@ function bookSlugFromHost(hostOrUrl) {
 }
 
 /**
- * Returns the slug for the book the user is viewing (subdomain of availabooks.com).
+ * Returns the slug for the book the user is viewing (subdomain of availabooks.org).
  */
 function currentBookSlug() {
     const fromBlog = bookSlugFromHost(globals.bookInfo?.blogUrl)
@@ -913,11 +913,11 @@ async function syncActiveCourseToCurrentBook(courses) {
 
 /**
  * Builds the public URL for a course book, optionally at a saved chapter/section.
- * @param {string} slug - Book slug (subdomain of availabooks.com).
+ * @param {string} slug - Book slug (subdomain of availabooks.org).
  * @param {{ chapter?: string; section?: string; path?: string } | null} [position] - Saved position for the book.
  */
 function bookUrl(slug, position) {
-    const base = `https://${slug}.availabooks.com`
+    const base = `https://${slug}.availabooks.org`
     const path =
         typeof position?.path === "string" &&
         position.path.startsWith("/") &&

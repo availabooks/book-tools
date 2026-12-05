@@ -21,7 +21,7 @@ The book folder's name must be its appSlug (the workflow checks it out as
 books/<appSlug>), because narration clips are looked up by folder name.
 
   --out <dir>       Where to write the site. Must not exist yet or be empty.
-  --catalog <file>  Also write the availabooks.com listing details (title,
+  --catalog <file>  Also write the availabooks.org listing details (title,
                     authors, subject, description, chapters) as JSON.`,
   options: {
     out: { type: "string" },

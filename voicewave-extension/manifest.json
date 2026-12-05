@@ -14,8 +14,8 @@
   },
   "permissions": ["storage", "unlimitedStorage", "scripting", "tabs", "sidePanel"],
   "host_permissions": [
-    "https://availabooks.com/*",
-    "https://app.availabooks.com/*",
+    "https://availabooks.org/*",
+    "https://app.availabooks.org/*",
     "https://voicewave.ai/*",
     "https://*.voicewave.ai/*",
     "https://*.linodeobjects.com/*"
@@ -23,7 +23,7 @@
   "optional_host_permissions": ["*://*/*"],
   "content_scripts": [
     {
-      "matches": ["https://availabooks.com/*"],
+      "matches": ["https://availabooks.org/*"],
       "js": ["content/extractBook.js"],
       "run_at": "document_idle"
     }

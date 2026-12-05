@@ -3,7 +3,7 @@ const http = require("http");
 const https = require("https");
 const { URL } = require("url");
 
-const APP_BASE_URL = "https://app.availabooks.com";
+const APP_BASE_URL = "https://app.availabooks.org";
 const SESSION_SECRET_KEY = "availabooks.session";
 const SESSION_EMAIL_KEY = "availabooks.sessionEmail";
 const SESSION_NAME_KEY = "availabooks.sessionName";
@@ -491,7 +491,7 @@ async function requestEpicGrant(slug, log) {
 }
 
 /**
- * Lists a just-published book on availabooks.com — the router's allowlist
+ * Lists a just-published book on availabooks.org — the router's allowlist
  * and landing-page catalog (see app/src/routes/api/books.ts's
  * updateCatalog). Resolves to { slug, status }, where status is "added",
  * "updated", or "unlisted" (the book isn't listed yet and only a superuser
@@ -503,7 +503,7 @@ async function requestEpicGrant(slug, log) {
  */
 async function updateBookCatalog(slug, entry, log) {
   if (log) {
-    log(`Updating the availabooks.com listing for '${slug}'...`);
+    log(`Updating the availabooks.org listing for '${slug}'...`);
   }
   return apiRequest(`/api/books/${slug}/catalog`, { method: "POST", body: entry }, log);
 }

@@ -259,7 +259,7 @@ async function restoreCurrentSubmission(){
 
   let current
   try{
-    const url = `https://app.availabooks.com/api/submissions/current?assessmentId=${encodeURIComponent(globals.assessment.id)}`
+    const url = `https://app.availabooks.org/api/submissions/current?assessmentId=${encodeURIComponent(globals.assessment.id)}`
     console.log("restoreCurrentSubmission - fetching current submission:", url)
     const response = await courseFetch(url, options)
     if(!response.ok){ throw new Error(`HTTP error! Status: ${response.status}`) }

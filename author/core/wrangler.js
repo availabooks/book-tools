@@ -196,7 +196,7 @@ async function ensurePagesProject(projectName, log, accountId, apiToken, cwd) {
  * router (router/src/worker.js) proxies to. Any other branch is a preview
  * deployment at <branch-alias>.<project>.pages.dev, which the router never
  * serves, so "Stage Preview Online" can use it without touching
- * availabooks.com/<slug>.
+ * availabooks.org/<slug>.
  * @param {string} outDir - Absolute path to the built static site.
  * @param {string} projectName - Cloudflare Pages project name.
  * @param {(text: string) => void} log - Output sink for progress lines.

@@ -31,7 +31,7 @@ async function until(test, label) {
   assert.fail(`timed out waiting for ${label}`)
 }
 
-const PRODUCTION = "https://app.availabooks.com"
+const PRODUCTION = "https://app.availabooks.org"
 let dom
 
 afterEach(() => dom && dom.window.close())
@@ -46,7 +46,7 @@ afterEach(() => dom && dom.window.close())
  * @param {(ids: string[]) => string} [options.body] - The chapter's markup; one <p> per clip by default.
  * @param {string} [options.clipBase] - A <meta name="availabooks-clip-base"> value (a book served from its Pages site).
  */
-async function load({ count = 3, exists = () => true, url = "https://app.availabooks.com/blaw/6.html", volume = false, body, clipBase } = {}) {
+async function load({ count = 3, exists = () => true, url = "https://app.availabooks.org/blaw/6.html", volume = false, body, clipBase } = {}) {
   const ids = Array.from({ length: count }, (_, i) => String.fromCharCode(97 + i))
   const manifest = JSON.stringify(ids.map((id) => ({ id, src: `/audio/blaw/${id}.mp3` })))
   dom = new JSDOM(
@@ -68,7 +68,7 @@ async function load({ count = 3, exists = () => true, url = "https://app.availab
     }
     get src() { return this._src }
     set src(value) {
-      this._src = value ? new URL(value, "https://app.availabooks.com").href : ""
+      this._src = value ? new URL(value, "https://app.availabooks.org").href : ""
       this.readyState = 0
       this.ended = false
       this.error = null
@@ -347,7 +347,7 @@ describe("a chapter act holding the advance", { skip: SKIP }, () => {
 })
 
 describe("a clip that only exists on this page (a local preview)", { skip: SKIP }, () => {
-  const url = "https://local.availabooks.com:5500/blaw/6.html"
+  const url = "https://local.availabooks.org:5500/blaw/6.html"
   // Production has every clip but b; the page serves b itself. Every lookup is recorded.
   const asked = []
   const exists = (clipUrl) => {
@@ -363,7 +363,7 @@ describe("a clip that only exists on this page (a local preview)", { skip: SKIP 
     await until(() => page.clipEvents() >= 1, "narration to start")
     page.main.finish()
     await until(() => page.status.textContent === "2 of 3", "the second clip")
-    await until(() => page.mainSrc().startsWith("https://local.availabooks.com:5500/audio/blaw/b.mp3"), "the local copy to be used")
+    await until(() => page.mainSrc().startsWith("https://local.availabooks.org:5500/audio/blaw/b.mp3"), "the local copy to be used")
     await until(() => page.clipEvents() >= 2, "the local copy to play")
     return page
   }
@@ -380,7 +380,7 @@ describe("a clip that only exists on this page (a local preview)", { skip: SKIP 
     await until(() => page.status.textContent === "1 of 3", "the first clip")
     page.click(page.next)
     await until(() => page.status.textContent === "2 of 3", "the second clip again")
-    await until(() => page.mainSrc().startsWith("https://local.availabooks.com:5500/audio/blaw/b.mp3"), "the local copy to be used again")
+    await until(() => page.mainSrc().startsWith("https://local.availabooks.org:5500/audio/blaw/b.mp3"), "the local copy to be used again")
     await tick()
     await tick()
     assert.equal(page.status.textContent, "2 of 3", "the clip was skipped as if it had failed")
@@ -390,7 +390,7 @@ describe("a clip that only exists on this page (a local preview)", { skip: SKIP 
 })
 
 describe("a book served from its own Pages site", { skip: SKIP }, () => {
-  const SITE = "https://availabooks.com/blaw"
+  const SITE = "https://availabooks.org/blaw"
 
   it("plays clips from the book's site, not the app", async () => {
     const page = await load({ url: `${SITE}/6.html`, clipBase: "audio/" })

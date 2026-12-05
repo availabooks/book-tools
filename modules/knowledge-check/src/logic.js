@@ -2,18 +2,18 @@
 
 export const AGENT_NAME = "KnowledgeCheckAgent"
 const SESSION_NAME = "session"
-const DEFAULT_APP_URL = "https://app.availabooks.com"
+const DEFAULT_APP_URL = "https://app.availabooks.org"
 
 /**
  * The book's slug: the book's own appSlug when it has one, else the subdomain
- * (js.availabooks.com), else the first path segment (availabooks.com/js/3).
+ * (js.availabooks.org), else the first path segment (availabooks.org/js/3).
  * @param {{ appSlug?: string } | null | undefined} bookInfo - Parsed book.json, if it loaded.
  * @param {{ hostname: string, pathname: string }} location - The page's location.
  */
 export function bookSlug(bookInfo, location) {
     const fromBook = String((bookInfo && bookInfo.appSlug) || "").trim().toLowerCase()
     if (fromBook) return fromBook
-    const host = /^([a-z0-9-]+)\.availabooks\.com$/.exec(location.hostname)
+    const host = /^([a-z0-9-]+)\.availabooks\.org$/.exec(location.hostname)
     if (host && !["app", "www", "dev", "local"].includes(host[1])) return host[1]
     return (location.pathname.split("/")[1] || "").toLowerCase()
 }
@@ -21,7 +21,7 @@ export function bookSlug(bookInfo, location) {
 /**
  * The chapter page's path inside its book, as the book's own site serves it. Everything up to
  * and including the book's own folder is dropped, so these all give "/3.html":
- * "/3.html" (a book's own domain), "/js/3.html" (availabooks.com/js/...), and
+ * "/3.html" (a book's own domain), "/js/3.html" (availabooks.org/js/...), and
  * "/draft/someone/js/3.html" (an author's draft preview).
  * @param {string} slug - The book's slug.
  * @param {string} pathname - The page's location.pathname.

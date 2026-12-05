@@ -22,12 +22,12 @@
     }
     if (!Array.isArray(clips) || clips.length === 0) { return }
 
-    // Clips live on the app. Preview hosts (including local.availabooks.com)
+    // Clips live on the app. Preview hosts (including local.availabooks.org)
     // do not proxy /audio, and a plain <audio> element needs no CORS, so every
     // page loads them from production. A clip that is not there yet can still
     // play from the same path on this page, which is how a local preview
     // hears a line before it has been uploaded.
-    const CLIP_ORIGIN = "https://app.availabooks.com"
+    const CLIP_ORIGIN = "https://app.availabooks.org"
 
     // A book whose clips are served from its own Pages site says where they
     // are, relative to this page (tools/author/core/audioHost.js). The

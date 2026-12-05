@@ -76,7 +76,7 @@ login goes along. If the page sends a token from `localStorage` or a CSRF token 
 
 ## Use
 
-1. Open any chapter of an audio-enabled book on availabooks.com, and keep that tab open (uploads go through it so
+1. Open any chapter of an audio-enabled book on availabooks.org, and keep that tab open (uploads go through it so
    your Availabooks sign-in goes along).
 2. Open VoiceWave in another tab and log in. The extension finds that tab by itself.
 3. Click the extension's toolbar icon to open the side panel, then **Load this book**. It reads `book.json` and every
@@ -97,7 +97,7 @@ login goes along. If the page sends a token from `localStorage` or a CSRF token 
 
 A whole-book run is resumable. Each item's status is saved as it changes, so if Chrome suspends the extension, or
 you Pause, pressing **Start** again carries on from the next unfinished clip. The run stops by itself on errors the
-next clip would hit too (logged out of VoiceWave or Availabooks, no publish access, no availabooks.com tab). Other
+next clip would hit too (logged out of VoiceWave or Availabooks, no publish access, no availabooks.org tab). Other
 failures are marked and skipped. **Retry failed** re-queues them.
 
 Text repeated in the book (e.g. a "Key Terms" heading in every chapter) has the same clip id, so it is generated once

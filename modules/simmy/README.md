@@ -1,7 +1,7 @@
 # simmy
 
 Chapter host for the Availabooks Excel simulator. Loads
-`https://cdn.availabooks.com/simmy/simmy.js` and mounts `<simmy-app>` into each
+`https://cdn.availabooks.org/simmy/simmy.js` and mounts `<simmy-app>` into each
 `div.simmy` block. After Submit, missed tasks get a copyable AI prompt under the
 simulator.
 

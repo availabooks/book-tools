@@ -59,7 +59,7 @@ async function buildBranch(bookDir, config, target, authorName, log, buildOption
 /**
  * Builds `target` fresh (see buildBranch) and stages it online as a Cloudflare
  * Pages preview deployment on the same-named branch (see stagePreview);
- * availabooks.com/<slug> is left alone. A book without a git repo only has
+ * availabooks.org/<slug> is left alone. A book without a git repo only has
  * the manuscript, so it stages there. Remembers the URL (see stagedPreviews.js).
  * @param {string} bookDir
  * @param {object} config

@@ -6,7 +6,7 @@
 //   slug: string,            // URL slug, e.g. "interpretation"
 //   audioSlug: string,       // clip namespace: /audio/<audioSlug>/<id>.mp3
 //   bookTitle: string, url: string,
-//   siteTabId: number | null,       // availabooks.com tab; uploads go through it (appFetch.js)
+//   siteTabId: number | null,       // availabooks.org tab; uploads go through it (appFetch.js)
 //   voicewaveTabId: number | null,  // last VoiceWave tab used
 //   running: boolean,
 //   error: string | null,           // set when the whole run had to stop

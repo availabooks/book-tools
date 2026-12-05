@@ -230,7 +230,7 @@ async function ensureSignedInWithName(progressLog) {
   }
   if (!name || !name.firstName || !name.lastName) {
     vscode.window.showWarningMessage(
-      "Your Availabooks profile has no name on file — add one at availabooks.com, then try again.",
+      "Your Availabooks profile has no name on file — add one at availabooks.org, then try again.",
     );
     return undefined;
   }
@@ -317,7 +317,7 @@ async function buildPreviewFor(bookDir, config, target, authorName, runLog, buil
 /**
  * Builds a fresh preview of `target` (see buildPreviewFor), then stages it
  * online as a Cloudflare Pages preview deployment on the same-named branch
- * (see staticDeploy.stagePreview) — availabooks.com/<slug> is left alone.
+ * (see staticDeploy.stagePreview) — availabooks.org/<slug> is left alone.
  * A book without a git repo only has the manuscript, so it stages there.
  * @param {string} bookDir
  * @param {object} config
@@ -1372,7 +1372,7 @@ class AuthorToolsController {
     }
     const slug = await vscode.window.showInputBox({
       title: "New Availabook (2/6)",
-      prompt: `Slug — becomes github.com/${AVAILABOOKS_ORG}/<slug>, books/<slug>/, and availabooks.com/<slug>/`,
+      prompt: `Slug — becomes github.com/${AVAILABOOKS_ORG}/<slug>, books/<slug>/, and availabooks.org/<slug>/`,
       value: slugFromTitle(title.trim()),
       ignoreFocusOut: true,
       validateInput: (value) => {
@@ -1475,7 +1475,7 @@ class AuthorToolsController {
         this.log(`Invited ${login} to ${repo} (GitHub emails them).`);
       }
 
-      this.log(`\n'${details.title}' is ready. Publish the stub from Preview and Publish, then use Developer Tools → Manage Book Access to list it on availabooks.com.`);
+      this.log(`\n'${details.title}' is ready. Publish the stub from Preview and Publish, then use Developer Tools → Manage Book Access to list it on availabooks.org.`);
       this.setSelectedBookPath(bookDir);
       this.pushState();
       const OPEN = "Open on GitHub";
@@ -1655,7 +1655,7 @@ class AuthorToolsController {
   /**
    * Builds the requested target ("manuscript" or a "draft-*" branch) and
    * stages it online at a *.pages.dev preview URL, without changing
-   * availabooks.com/<slug>.
+   * availabooks.org/<slug>.
    * @param {string} target
    */
   handleStagePreviewOnline(target) {

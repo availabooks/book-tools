@@ -5,7 +5,7 @@ and when running locally, it overwrites what ever is imported from the blog */
 @import url("https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&display=swap");
 :root {
 --font-zoom: 1;
-/* Brand tokens (brand.md §2), the same palette as app.availabooks.com and availabooks.com. */
+/* Brand tokens (brand.md §2), the same palette as app.availabooks.org and availabooks.org. */
 --avb-ink: #1B2A4A;
 --avb-ai: #C2662D;
 --avb-ai-text: #A4521F;

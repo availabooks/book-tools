@@ -48,7 +48,7 @@
       },
       {
         "command": "developerTools.deploySystemFiles",
-        "title": "Availabooks: Deploy System Files to Cloudflare Pages"
+        "title": "Availabooks: Publish System Files (push to GitHub)"
       },
       {
         "command": "developerTools.deployConversations",

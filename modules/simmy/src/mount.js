@@ -3,7 +3,7 @@
 
 const STYLE_ID = "simmy-host-styles"
 const SCRIPT_ID = "simmy-cdn-script"
-const DEFAULT_CDN = "https://cdn.availabooks.com/simmy/simmy.js"
+const DEFAULT_CDN = "https://cdn.availabooks.org/simmy/simmy.js"
 
 const CSS = `
 div.simmy { margin: 1.5rem 0; }

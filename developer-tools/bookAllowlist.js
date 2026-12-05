@@ -9,14 +9,14 @@ const { kvGetJson, kvPutJson, listPagesProjectHosts } = require("./wrangler");
 const SLUG_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 // Same Cloudflare account as every book's config.json (see bookScaffold.js's
-// DEFAULT_CLOUDFLARE_ACCOUNT_ID) and systemDeploy.js's ACCOUNT_ID.
-const ACCOUNT_ID = "0bfdb544606ce71a8c67be03fabd48ee";
+// DEFAULT_CLOUDFLARE_ACCOUNT_ID).
+const ACCOUNT_ID = "56ae4ee353abdf6d3abb11acc10c1041";
 
 // KV namespace backing router/src/worker.js's book allowlist (bound there as
 // BOOK_ALLOWLIST — see router/wrangler.jsonc). Created once via
 // `wrangler kv namespace create book-allowlist`; the id is duplicated here
 // the same way ACCOUNT_ID is duplicated across every book's config.json.
-const KV_NAMESPACE_ID = "5505a3b9a52945ec9100fb73679bd868";
+const KV_NAMESPACE_ID = "f59c4abac5ef44caaf5d0491c3a64223";
 
 // Single KV key holding the whole allowlist as a JSON array of
 // { slug, title, host, project?, authors?, subject?, description?, chapters? }
@@ -25,7 +25,7 @@ const KV_NAMESPACE_ID = "5505a3b9a52945ec9100fb73679bd868";
 // book's Pages project's real *.pages.dev host (see withPagesHost), which
 // the router proxies to; project is that project's name when config.json's
 // pagesProjectName sets one (otherwise book-<slug>). Everything past that is
-// catalog detail for the availabooks.com landing page (see
+// catalog detail for the availabooks.org landing page (see
 // router/src/landing.js), copied from config.json by catalogEntryFromConfig.
 const INDEX_KEY = "index";
 
@@ -34,7 +34,7 @@ const INDEX_KEY = "index";
  * account, read from Cloudflare rather than guessed: when <project>.pages.dev
  * already belongs to another account, our project gets a suffixed host, and
  * the guessed one would have the router serve that stranger's site on
- * availabooks.com. The project is book.project (from config.json's
+ * availabooks.org. The project is book.project (from config.json's
  * pagesProjectName) or book-<slug>.
  * @param {{ slug: string, project?: string }} book
  * @param {Map<string, string>} hosts - A listPagesProjectHosts result.
@@ -58,7 +58,7 @@ async function listAuthorizedBooks(log) {
 }
 
 /**
- * Adds (or replaces) a book in the allowlist, making availabooks.com/<slug>/
+ * Adds (or replaces) a book in the allowlist, making availabooks.org/<slug>/
  * route to its book-<slug> Pages project and listing it in the landing page's
  * catalog.
  * @param {{ slug: string, title: string }} book - A catalogEntryFromConfig
@@ -82,7 +82,7 @@ async function authorizeBook(book, log) {
 }
 
 /**
- * Removes a book from the allowlist — availabooks.com/<slug>/ starts
+ * Removes a book from the allowlist — availabooks.org/<slug>/ starts
  * returning 404 as soon as the router's cache (see worker.js) expires.
  * @param {string} slug
  * @param {(text: string) => void} log - Output sink for progress lines.

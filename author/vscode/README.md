@@ -14,7 +14,7 @@ webview editors, and the dialogs.
 For the markdown conventions chapters are actually written in (callouts,
 cross-chapter links, figures and captions, etc.), see
 [`tools/system-files/authoring-chapters.md`](../../system-files/authoring-chapters.md)
-— published at `https://availabooks-system.pages.dev/authoring-chapters.md` once
+— published at `https://availabooks.org/authoring-chapters.md` once
 system files are next deployed, so it's readable from a book-only clone too, not
 just this monorepo.
 
@@ -211,10 +211,10 @@ never edit the shared manuscript directly. Task reference:
     example `https://manuscript.book-<slug>.pages.dev` or
     `https://draft-<your-name>.book-<slug>.pages.dev`. Anyone with the link
     can view it, so it's a way to share a preview with co-authors or
-    reviewers. It never changes `availabooks.com/<slug>`. Staging uses the
+    reviewers. It never changes `availabooks.org/<slug>`. Staging uses the
     same publish token as publishing, so it needs publish access to the book.
 - **Publish** → **Publish Manuscript to Web** builds the latest shared
-  `manuscript` branch and makes it live at `availabooks.com/<slug>`. Only
+  `manuscript` branch and makes it live at `availabooks.org/<slug>`. Only
   the manuscript can be published, so a draft has to be merged first.
   Cloudflare can't promote a staged preview to the live site, so publishing
   always rebuilds the manuscript on your machine.

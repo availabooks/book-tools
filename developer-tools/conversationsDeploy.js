@@ -4,9 +4,9 @@ const { pathToFileURL } = require("url");
 const { ensurePagesProject, deployToPages } = require("./wrangler");
 
 const PROJECT_NAME = "availabooks-conversations";
-// Same Cloudflare account as availabooks-system and the availabooks.com zone.
-const ACCOUNT_ID = "0bfdb544606ce71a8c67be03fabd48ee";
-const SITE_URL = "https://conversations.availabooks.com/";
+// Same Cloudflare account as availabooks-system and the availabooks.org zone.
+const ACCOUNT_ID = "56ae4ee353abdf6d3abb11acc10c1041";
+const SITE_URL = "https://conversations.availabooks.org/";
 
 /**
  * Builds conversations/dist/ (the conversation practice site, plus the shared

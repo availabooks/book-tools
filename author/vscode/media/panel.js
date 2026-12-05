@@ -32,7 +32,7 @@ const TASKS = [
   {
     id: "publish",
     label: "Publish",
-    hint: "Publish the shared manuscript to availabooks.com",
+    hint: "Publish the shared manuscript to availabooks.org",
   },
   {
     id: "manageAudio",
@@ -877,7 +877,7 @@ function PreviewVersionPicker() {
  * The "Preview" task's body: a branch picker + "Build Preview", an optional
  * version picker + "Open Preview Locally", and "Stage Preview Online", which
  * builds the picked branch and uploads it to a *.pages.dev preview URL
- * without changing availabooks.com.
+ * without changing availabooks.org.
  */
 function PreviewBody() {
   return div(
@@ -917,7 +917,7 @@ function PreviewBody() {
     ),
     p(
       { class: "choice-hint" },
-      "Staging uploads a fresh build to a *.pages.dev link you can share. It doesn't change availabooks.com.",
+      "Staging uploads a fresh build to a *.pages.dev link you can share. It doesn't change availabooks.org.",
     ),
   );
 }
@@ -970,7 +970,7 @@ function PublishBody() {
     ),
     p(
       { class: "choice-hint" },
-      "Builds the latest shared manuscript and makes it live at availabooks.com.",
+      "Builds the latest shared manuscript and makes it live at availabooks.org.",
     ),
   );
 }

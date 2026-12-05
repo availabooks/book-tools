@@ -9,15 +9,15 @@ import { DEFAULT_VOICE, VOICES, voiceDetail, voiceGroups, voiceLabel } from "../
 
 describe("bookSlug", () => {
     it("prefers the book's own appSlug", () => {
-        assert.equal(bookSlug({ appSlug: "JS" }, { hostname: "x.availabooks.com", pathname: "/3" }), "js")
+        assert.equal(bookSlug({ appSlug: "JS" }, { hostname: "x.availabooks.org", pathname: "/3" }), "js")
     })
     it("falls back to the subdomain, ignoring platform hosts", () => {
-        assert.equal(bookSlug(null, { hostname: "sql.availabooks.com", pathname: "/3" }), "sql")
-        assert.equal(bookSlug({}, { hostname: "app.availabooks.com", pathname: "/js/3" }), "js")
-        assert.equal(bookSlug({}, { hostname: "local.availabooks.com", pathname: "/blaw/2" }), "blaw")
+        assert.equal(bookSlug(null, { hostname: "sql.availabooks.org", pathname: "/3" }), "sql")
+        assert.equal(bookSlug({}, { hostname: "app.availabooks.org", pathname: "/js/3" }), "js")
+        assert.equal(bookSlug({}, { hostname: "local.availabooks.org", pathname: "/blaw/2" }), "blaw")
     })
     it("then to the first path segment", () => {
-        assert.equal(bookSlug(null, { hostname: "availabooks.com", pathname: "/Genai101/4.html" }), "genai101")
+        assert.equal(bookSlug(null, { hostname: "availabooks.org", pathname: "/Genai101/4.html" }), "genai101")
     })
 })
 
@@ -26,7 +26,7 @@ describe("chapterPath", () => {
         assert.equal(chapterPath("js", "/3.html"), "/3.html")
         assert.equal(chapterPath("js", "/3"), "/3")
     })
-    it("drops the slug when reached as availabooks.com/slug/...", () => {
+    it("drops the slug when reached as availabooks.org/slug/...", () => {
         assert.equal(chapterPath("js", "/js/3.html"), "/3.html")
         assert.equal(chapterPath("js", "/js/part/3"), "/part/3")
     })
@@ -47,31 +47,31 @@ describe("urls and options", () => {
     })
     it("builds the status url, encoding the chapter path", () => {
         assert.equal(
-            statusUrl("https://app.availabooks.com", query),
-            "https://app.availabooks.com/api/knowledge-check/status?book=js&chapter=%2F3.html&block=ch3",
+            statusUrl("https://app.availabooks.org", query),
+            "https://app.availabooks.org/api/knowledge-check/status?book=js&chapter=%2F3.html&block=ch3",
         )
     })
     it("uses only the origin of the app url, with a default", () => {
-        assert.equal(appOrigin("https://local.availabooks.com:2732/some/path"), "https://local.availabooks.com:2732")
-        assert.equal(appOrigin(""), "https://app.availabooks.com")
-        assert.equal(appOrigin("not a url"), "https://app.availabooks.com")
-        assert.equal(appHost("https://local.availabooks.com:2732"), "local.availabooks.com:2732")
+        assert.equal(appOrigin("https://local.availabooks.org:2732/some/path"), "https://local.availabooks.org:2732")
+        assert.equal(appOrigin(""), "https://app.availabooks.org")
+        assert.equal(appOrigin("not a url"), "https://app.availabooks.org")
+        assert.equal(appHost("https://local.availabooks.org:2732"), "local.availabooks.org:2732")
     })
     it("points the voice client at the app host", () => {
-        const options = clientOptions("https://app.availabooks.com", query)
+        const options = clientOptions("https://app.availabooks.org", query)
         assert.deepEqual(options, {
-            agent: "KnowledgeCheckAgent", name: "session", host: "app.availabooks.com", query,
+            agent: "KnowledgeCheckAgent", name: "session", host: "app.availabooks.org", query,
             interruptThreshold: 2,
         })
     })
     it("never lets microphone loudness interrupt the tutor, since it can't tell an echo from the learner", () => {
         // RMS levels run 0 to 1, so a threshold above 1 can't be crossed.
-        assert.ok(clientOptions("https://app.availabooks.com", query).interruptThreshold > 1)
+        assert.ok(clientOptions("https://app.availabooks.org", query).interruptThreshold > 1)
     })
     it("sends a signed-out reader to sign in and back", () => {
-        const url = new URL(loginUrl("https://app.availabooks.com", "https://js.availabooks.com/3.html"))
+        const url = new URL(loginUrl("https://app.availabooks.org", "https://js.availabooks.org/3.html"))
         assert.equal(url.pathname, "/login")
-        assert.equal(url.searchParams.get("next"), "https://js.availabooks.com/3.html")
+        assert.equal(url.searchParams.get("next"), "https://js.availabooks.org/3.html")
     })
 })
 

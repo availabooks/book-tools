@@ -5,11 +5,11 @@ const { conflictStrategy } = require("../merge");
 
 module.exports = {
   name: "publish",
-  summary: "Publish the manuscript to production (availabooks.com/<slug>).",
+  summary: "Publish the manuscript to production (availabooks.org/<slug>).",
   usage: `availabooks publish [--share] [--on-conflict draft|manuscript|abort] [--book <path>]
 
 Builds the shared manuscript and deploys it to production, listing it at
-availabooks.com/<slug>. For a git-backed book it publishes the "manuscript"
+availabooks.org/<slug>. For a git-backed book it publishes the "manuscript"
 branch, never a draft, then returns you to your own draft. Chapter
 interviews go out with it. Needs \`availabooks login\` and wrangler.
 

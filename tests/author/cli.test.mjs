@@ -308,18 +308,26 @@ describe("publishing from GitHub Actions", () => {
     assert.ok(!fs.existsSync(path.join(out, "index.html")));
   });
 
-  test("ci setup writes the caller workflow once", () => {
+  test("ci setup writes the workflow that asks the site to rebuild, once", () => {
     const { code, json } = cli(["ci", "setup"], { cwd: book });
     assert.equal(code, 0);
     const text = fs.readFileSync(json.file, "utf8");
-    assert.match(text, /uses: availabooks\/book-ci\/\.github\/workflows\/publish\.yml@v1/);
-    assert.match(text, /id-token: write/);
-    assert.match(text, /group: publish-\$\{\{ github\.ref \}\}/);
+    assert.match(text, /branches: \[manuscript\]/);
+    assert.match(text, /gh api repos\/availabooks\/site\/dispatches/);
+    assert.match(text, /event_type=book-published/);
+    assert.match(text, /secrets\.SITE_DISPATCH_TOKEN/);
     assert.equal(cli(["ci", "setup"], { cwd: book }).code, 1);
     assert.equal(cli(["ci", "setup", "--force"], { cwd: book }).code, 0);
   });
 
-  test("ci show needs an account", () => {
-    assert.equal(cli(["ci", "show"], { cwd: book }).code, 4);
+  test("ci show works without an account and reports the workflow", () => {
+    const { code, json } = cli(["ci", "show"], { cwd: book });
+    assert.equal(code, 0);
+    assert.equal(json.slug, "t");
+    assert.equal(json.workflow, true);
+  });
+
+  test("ci link is retired in favour of the site's catalog.json", () => {
+    assert.notEqual(cli(["ci", "link", "a/b"], { cwd: book }).code, 0);
   });
 });

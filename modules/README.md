@@ -40,10 +40,9 @@ memory and fails if the committed file differs.
 Pushing `modules/` (or a hand edit under `system-files/dev/`) runs
 [Build modules](../.github/workflows/build-modules.yml). That workflow rebuilds every
 module, runs the tests, and commits `system-files/dev/` back to the same branch, including
-`main`, when the committed files were stale. On `main` it then deploys `dev/` to
-the `availabooks-system` Pages project. A Pages upload replaces the whole site, so
-the job puts the already-live `stable/` files back into the upload and does not
-promote. Publishing `stable/` stays manual: promote, then Deploy System Files in
-Developer Tools, or run [Deploy system files](../.github/workflows/deploy.yml)
-by hand. Both deploys need `CLOUDFLARE_API_TOKEN` on `availabooks/book-tools`
-(Account / Cloudflare Pages / Edit).
+`main`, when the committed files were stale. On `main` it then asks
+[availabooks.org](https://github.com/availabooks/site) to redeploy. The site copies
+`system-files/dev/` and `system-files/stable/` as committed on `main`, so promoting to
+`stable/` publishes once the promotion is committed and pushed. To redeploy without a
+change, run [Deploy system files](../.github/workflows/deploy.yml) by hand. Both need the
+`SITE_DISPATCH_TOKEN` secret on `availabooks/book-tools`.

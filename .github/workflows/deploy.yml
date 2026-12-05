@@ -1,29 +1,19 @@
 name: Deploy system files
 
-# Manual publish of the committed tree, stable/ included. Dev publishes itself
-# from Build modules; this workflow does not run on push.
+# Redeploys availabooks.org (github.com/availabooks/site) by hand. The site
+# copies system-files/dev and system-files/stable from main, so this publishes
+# what is committed there. Build modules does the same after every push to main.
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
-  deployments: write
-
-concurrency:
-  group: deploy-system-files
-  cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Deploy system files
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: "0bfdb544606ce71a8c67be03fabd48ee"
-          command: pages deploy system-files --project-name=availabooks-system --branch=main
-          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+      - name: Ask availabooks.org to redeploy
+        env:
+          GH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+        run: gh api repos/availabooks/site/dispatches -f event_type=system-files-updated

@@ -35,7 +35,7 @@ async function shareBeforePublish(bookDir, config, log, resolveConflict) {
     name = await authClient.getProfile(log);
   }
   if (!name || !name.firstName || !name.lastName) {
-    throw new Error("Your Availabooks profile has no name on file — add one at availabooks.com, then try again.");
+    throw new Error("Your Availabooks profile has no name on file — add one at availabooks.org, then try again.");
   }
 
   await ensureOnOwnDraftBranch(bookDir, name.firstName, name.lastName, log);

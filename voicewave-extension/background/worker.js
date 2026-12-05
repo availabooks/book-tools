@@ -5,7 +5,7 @@ import { getSettings } from "./settings.js";
 import { currentBookNarration, fetchBookNarration, saveBookNarration } from "./bookNarration.js";
 import { currentPronunciations, fetchPronunciations, savePronunciations } from "./pronunciations.js";
 
-// The side panel stays open while switching between the availabooks.com tab
+// The side panel stays open while switching between the availabooks.org tab
 // and the VoiceWave tab; a popup would close each time.
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch((err) => {
   console.error("Could not set side panel behavior:", err);
@@ -156,7 +156,7 @@ async function loadBook() {
   try {
     const response = await chrome.tabs.sendMessage(tab.id, { type: "AVAILABOOKS_EXTRACT_BOOK" }).catch(() => null);
     if (!response) {
-      return { ok: false, error: "Couldn't reach the page. Open any chapter of the book on availabooks.com (reload it if it was open before the extension was installed)." };
+      return { ok: false, error: "Couldn't reach the page. Open any chapter of the book on availabooks.org (reload it if it was open before the extension was installed)." };
     }
     if (!response.ok) {
       return { ok: false, error: response.error };
@@ -398,7 +398,7 @@ async function runLoop() {
       const result = await uploadClip(job.audioSlug, item.id, audioBase64, job.siteTabId);
       if (!result.ok) {
         await setItemStatus(chapterIndex, item.id, "failed", result.error);
-        // Signed out, no publish access, or no availabooks.com tab: the next
+        // Signed out, no publish access, or no availabooks.org tab: the next
         // clip would fail the same way.
         if (/sign in|publish access|tab open/i.test(result.error)) {
           await stopRun(result.error);

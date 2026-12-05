@@ -150,9 +150,9 @@ async function runBuildCommand(target) {
 }
 
 /**
- * Command Palette flow for deploying tools/system-files/ to Cloudflare
- * Pages: every deploy publishes both dev/ and stable/ as they currently sit
- * on disk (a Pages deploy is always a full snapshot of the directory).
+ * Command Palette flow explaining how tools/system-files/ publishes
+ * (pushed to book-tools main; availabooks.org copies dev/ and stable/ from
+ * there). See systemDeploy.js.
  */
 async function runDeploySystemFilesCommand() {
   await withRepoRoot(async (repoRoot) => {
@@ -191,7 +191,7 @@ async function runStartAppServerCommand() {
 
 /**
  * Command Palette flow for publishing the app/ Worker (`npm run deploy`)
- * straight to production at app.availabooks.com.
+ * straight to production at app.availabooks.org.
  */
 async function runPublishAppCommand() {
   await withRepoRoot(async (repoRoot) => {
@@ -227,7 +227,7 @@ async function pickBookToAuthorize(repoRoot, alreadyAuthorized) {
 
   const slug = await vscode.window.showInputBox({
     title: "Book slug",
-    prompt: "Matches config.json's appSlug — becomes availabooks.com/<slug>/",
+    prompt: "Matches config.json's appSlug — becomes availabooks.org/<slug>/",
     placeHolder: "e.g. interpretation",
     ignoreFocusOut: true,
     validateInput: (value) => (SLUG_PATTERN.test(value.trim()) ? undefined : "Use only lowercase letters, digits, and hyphens (not leading/trailing)."),
@@ -237,7 +237,7 @@ async function pickBookToAuthorize(repoRoot, alreadyAuthorized) {
   }
   const title = await vscode.window.showInputBox({
     title: "Book title",
-    prompt: "Shown on the availabooks.com landing page",
+    prompt: "Shown on the availabooks.org landing page",
     placeHolder: "e.g. Interpreting the American Founding",
     ignoreFocusOut: true,
     validateInput: (value) => (value.trim() ? undefined : "Required."),
@@ -272,7 +272,7 @@ async function runManageBookAllowlistCommand() {
       const items = [
         { label: AUTHORIZE },
         ...(books.length ? [{ label: REFRESH }] : []),
-        ...books.map((book) => ({ label: book.title, description: `availabooks.com/${book.slug}/`, slug: book.slug })),
+        ...books.map((book) => ({ label: book.title, description: `availabooks.org/${book.slug}/`, slug: book.slug })),
       ];
       const picked = await vscode.window.showQuickPick(items, {
         title: "Manage Book Access (Cloudflare Router)",
@@ -290,7 +290,7 @@ async function runManageBookAllowlistCommand() {
         await runWithProgress(`Authorizing '${chosen.slug}' on Cloudflare…`, async () => {
           log(`$ authorize book slug '${chosen.slug}'\n`);
           await authorizeBook(chosen, log);
-          log(`\nAuthorized. Live at https://availabooks.com/${chosen.slug}/ within about a minute.`);
+          log(`\nAuthorized. Live at https://availabooks.org/${chosen.slug}/ within about a minute.`);
         });
         continue;
       }
@@ -305,7 +305,7 @@ async function runManageBookAllowlistCommand() {
       }
 
       const confirm = await vscode.window.showWarningMessage(
-        `Revoke '${picked.slug}' — availabooks.com/${picked.slug}/ will start returning 404 within about a minute. Continue?`,
+        `Revoke '${picked.slug}' — availabooks.org/${picked.slug}/ will start returning 404 within about a minute. Continue?`,
         { modal: true },
         "Revoke",
       );
@@ -501,8 +501,8 @@ class DeveloperToolsController {
   }
 
   /**
-   * Deploys tools/system-files/ (dev/ and stable/, as they currently sit on
-   * disk) to the shared Cloudflare Pages project.
+   * Explains how tools/system-files/ publishes (by pushing to book-tools
+   * main) and offers the manual redeploy workflow. See systemDeploy.js.
    */
   runDeploySystemFiles() {
     const repoRoot = findRepoRoot(workspaceFolderPaths());
@@ -513,15 +513,14 @@ class DeveloperToolsController {
       return;
     }
 
-    this.runExclusive("Deploying system files to Cloudflare Pages", () =>
+    this.runExclusive("Publishing system files", () =>
       deploySystemFiles(repoRoot, (text) => this.log(text)));
   }
 
   /**
    * Copies tools/system-files/dev/ over tools/system-files/stable/ — the
    * explicit "ship verified dev changes to everyone else" action. Doesn't
-   * deploy by itself; run "Deploy System Files" afterward to publish the
-   * promoted files.
+   * publish by itself: commit and push the promoted files to book-tools main.
    */
   runPromoteToStable() {
     const repoRoot = findRepoRoot(workspaceFolderPaths());

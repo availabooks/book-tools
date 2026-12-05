@@ -4,7 +4,7 @@ function sendMessage(message) {
 
 // Public GET, no auth (CHROME_EXTENSION_AUDIO_INTEGRATION.md §6) — same
 // path background/upload.js PUTs/checks against.
-const APP_ORIGIN = "https://app.availabooks.com";
+const APP_ORIGIN = "https://app.availabooks.org";
 // `version` (item.audioVersion, set on a successful upload — see worker.js)
 // is a cache-buster: the server sends Cache-Control: immutable for this
 // route, so a clip re-uploaded under the same id (paragraph text, and thus

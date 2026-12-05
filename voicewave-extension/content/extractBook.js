@@ -1,4 +1,4 @@
-// Runs on https://availabooks.com/* pages. On EXTRACT_BOOK it reads the
+// Runs on https://availabooks.org/* pages. On EXTRACT_BOOK it reads the
 // whole book that the current page belongs to: <site>/<slug>/book.json for
 // the chapter list, then every chapter's HTML for its #audio-manifest. The
 // open page only tells us which book; which chapter is open doesn't matter.
@@ -111,7 +111,7 @@ function narrationRoleFor(el) {
 
 /**
  * One chapter's narratable elements, in manifest order.
- * @param {string} baseUrl - e.g. "https://availabooks.com/interpretation"
+ * @param {string} baseUrl - e.g. "https://availabooks.org/interpretation"
  * @param {string} href - Chapter href from book.json, e.g. "1.html".
  * @returns {Promise<{ audioSlug: string | null, items: { id: string, text: string, role: "heading" | "body", midParagraph: boolean }[] }>}
  */
@@ -201,7 +201,7 @@ async function findBook() {
 async function extractBook() {
   const found = await findBook();
   if (!found) {
-    return { ok: false, error: "Couldn't find this book's book.json. Open a chapter of an Availabooks book on availabooks.com." };
+    return { ok: false, error: "Couldn't find this book's book.json. Open a chapter of an Availabooks book on availabooks.org." };
   }
   const { sitePath, book } = found;
   const slug = sitePath.split("/").filter(Boolean)[0];

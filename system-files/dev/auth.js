@@ -8,7 +8,7 @@
 
     const MOUNTED = "data-auth-mounted"
     const STYLES_ATTR = "data-auth-styles"
-    const PUBLISHED_APP_URL = "https://app.availabooks.com"
+    const PUBLISHED_APP_URL = "https://app.availabooks.org"
 
     const STYLES = `
 @layer availabooks-auth {
@@ -424,7 +424,7 @@
                 const message = error instanceof Error ? error.message : String(error)
                 show({
                     kind: "error",
-                    message: `Could not reach Pro auth (${message}). Is the Pro server running at this origin? Books must be on *.availabooks.com (or localhost) so the session cookie is sent.`,
+                    message: `Could not reach Pro auth (${message}). Is the Pro server running at this origin? Books must be on *.availabooks.org (or localhost) so the session cookie is sent.`,
                 })
             }
         }

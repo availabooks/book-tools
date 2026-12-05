@@ -755,7 +755,7 @@
 
     // ---- QR code for the phone ----
 
-    /** The published URL a phone can open: system.js's phoneUrl() maps local previews to availabooks.com. */
+    /** The published URL a phone can open: system.js's phoneUrl() maps local previews to availabooks.org. */
     function publishedPageUrl() {
         if (typeof window.phoneUrl === "function") return window.phoneUrl()
         return location.href
@@ -831,7 +831,7 @@
     }
 
     function appUrl() {
-        return (window.globals && window.globals.appUrl) || "https://app.availabooks.com"
+        return (window.globals && window.globals.appUrl) || "https://app.availabooks.org"
     }
 
     /**

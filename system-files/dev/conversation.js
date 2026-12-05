@@ -290,7 +290,7 @@
         return rows.concat(left)
     }
 
-    // ---- library scenarios (conversations.availabooks.com) ----
+    // ---- library scenarios (conversations.availabooks.org) ----
 
     /**
      * Field limits for a library scenario. The app checks the same ones when

@@ -26,7 +26,7 @@ function requireAudioEnabled(config) {
 
 /**
  * The deployed site to work on, from --site: "published" (default) is
- * availabooks.com/<slug>; "staged" is the newest remembered `availabooks
+ * availabooks.org/<slug>; "staged" is the newest remembered `availabooks
  * stage` of --branch (any, if not given); or a full URL. A book with several
  * versions needs --version, since each deploys under its own folder.
  */
@@ -350,7 +350,7 @@ Where readers load clips from (narration is always edited in R2):
                             to narrate again or serve from R2.
 
 Which site (generate, list, delete, regenerate):
-  --site published|staged|<url>   Default published (availabooks.com/<slug>).
+  --site published|staged|<url>   Default published (availabooks.org/<slug>).
                                   staged uses your newest \`availabooks stage\`
                                   (--branch picks which one).
   --version <v>                   Required when the book has several versions.

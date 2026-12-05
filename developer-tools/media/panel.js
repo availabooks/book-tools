@@ -163,7 +163,7 @@ function App() {
         { class: "choice-hint" },
         "Copies tools/system-files/dev/ over stable/ — the explicit " +
           "\"ship verified dev changes to everyone else\" step. Review the " +
-          "resulting diff in tools/ before deploying stable.",
+          "resulting diff in tools/, then commit and push it to publish.",
       ),
       div(
         { class: "top-actions" },
@@ -176,18 +176,17 @@ function App() {
     ),
     section(
       { class: "card" },
-      h2("Deploy to Cloudflare"),
+      h2("Publish"),
       p(
         { class: "choice-hint" },
-        "Uploads tools/system-files/ (dev/ and stable/, as they currently " +
-          "sit on disk) — only the files that changed since the last " +
-          "deploy. Most books load stable/ — test changes against dev/ " +
-          "first, then Promote before deploying stable.",
+        "availabooks.org serves system-files/dev/ and stable/ as committed " +
+          "on book-tools main, so pushing publishes. Most books load " +
+          "stable/ — test changes against dev/ first, then Promote.",
       ),
       div(
         { class: "top-actions" },
         ghostButton(
-          "Deploy System Files",
+          "Publish System Files",
           runDeploySystem,
           { icon: "upload", disabled: () => running.val },
         ),
@@ -198,7 +197,7 @@ function App() {
       h2("App"),
       p(
         { class: "choice-hint" },
-        "The app/ Worker (sign-in, courses, roster) at app.availabooks.com.",
+        "The app/ Worker (sign-in, courses, roster) at app.availabooks.org.",
       ),
       div(
         { class: "top-actions" },

@@ -279,8 +279,8 @@ const MUSE_SIM_SETUPS = {
       {
         expect: { kind: "button", id: "get-link" }, target: "btn-get-link", check: 0,
         say: [
-          { from: "agent", text: "Your link: availabooks.com/apps/pantry-planner (a demo link). Anyone who opens it gets the app in their browser. No install, no account, no app store." },
-          { from: "agent", card: { type: "sent", title: "Share link created", body: "availabooks.com/apps/pantry-planner", label: "Share link" } }
+          { from: "agent", text: "Your link: availabooks.org/apps/pantry-planner (a demo link). Anyone who opens it gets the app in their browser. No install, no account, no app store." },
+          { from: "agent", card: { type: "sent", title: "Share link created", body: "availabooks.org/apps/pantry-planner", label: "Share link" } }
         ]
       },
       {

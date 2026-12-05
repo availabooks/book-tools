@@ -160,12 +160,12 @@ describe("helpers", () => {
 
   it("builds the phone link: the chapter with ?recap=<id> and no hash", () => {
     assert.equal(
-      recap.recapPhoneUrl("https://availabooks.com/js/3.html#loops", "ch3-recap"),
-      "https://availabooks.com/js/3.html?recap=ch3-recap",
+      recap.recapPhoneUrl("https://availabooks.org/js/3.html#loops", "ch3-recap"),
+      "https://availabooks.org/js/3.html?recap=ch3-recap",
     );
     assert.equal(
-      recap.recapPhoneUrl("https://availabooks.com/js/3.html?v=2", "ch3-recap"),
-      "https://availabooks.com/js/3.html?v=2&recap=ch3-recap",
+      recap.recapPhoneUrl("https://availabooks.org/js/3.html?v=2", "ch3-recap"),
+      "https://availabooks.org/js/3.html?v=2&recap=ch3-recap",
     );
   });
 

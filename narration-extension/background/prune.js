@@ -2,13 +2,13 @@
 // every audio id a book's published chapters currently reference, then asks
 // the server to delete any R2 clip under that book's audio/<slug>/ prefix
 // that isn't in that list. pruneAudio reuses the browser's own Availabooks
-// session cookie through an open availabooks.com tab, same as upload.js
+// session cookie through an open availabooks.org tab, same as upload.js
 // (see appFetch.js for why).
 
 import { appFetch } from "./appFetch.js";
 
-const SITE_ORIGIN = "https://availabooks.com";
-const APP_ORIGIN = "https://app.availabooks.com";
+const SITE_ORIGIN = "https://availabooks.org";
+const APP_ORIGIN = "https://app.availabooks.org";
 
 // <script type="application/json" id="audio-manifest">[...]</script> — see
 // tools/author/core/html.js's injectChapterAudio. Regex rather than
@@ -97,7 +97,7 @@ export async function pruneAudio(slug, keepIds, confirm) {
   if (status === 401) {
     return {
       ok: false,
-      error: "Not signed in at app.availabooks.com — sign in there in a normal tab, then retry.",
+      error: "Not signed in at app.availabooks.org — sign in there in a normal tab, then retry.",
     };
   }
   if (status === 403) {

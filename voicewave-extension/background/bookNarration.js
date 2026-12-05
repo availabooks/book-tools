@@ -7,7 +7,7 @@
 import { appFetch } from "./appFetch.js";
 import { getBookVoices, setBookVoices } from "./settings.js";
 
-const APP_ORIGIN = "https://app.availabooks.com";
+const APP_ORIGIN = "https://app.availabooks.org";
 
 // A run picks up choices saved in the meantime within this long.
 const MAX_AGE_MS = 60 * 1000;
@@ -66,7 +66,7 @@ export async function currentBookNarration(slug) {
 }
 
 /**
- * Saves the book's choices, through an availabooks.com tab so the user's
+ * Saves the book's choices, through an availabooks.org tab so the user's
  * sign-in goes along (see appFetch.js); needs publish access to the book.
  * Returns { ok, narration } or { ok: false, error, conflict? }, where a
  * conflict carries the choices someone else saved in the meantime.
@@ -91,7 +91,7 @@ export async function saveBookNarration(slug, choices, version, preferredTabId) 
     return { ok: true, narration };
   }
   if (status === 401) {
-    return { ok: false, error: "Not signed in at availabooks.com. Sign in there, then try again." };
+    return { ok: false, error: "Not signed in at availabooks.org. Sign in there, then try again." };
   }
   if (status === 403) {
     return { ok: false, error: "This account can't publish this book, so it can't change its narration settings." };

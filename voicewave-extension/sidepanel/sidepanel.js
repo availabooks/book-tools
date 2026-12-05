@@ -3,7 +3,7 @@ function sendMessage(message) {
 }
 
 // Public GET, no auth — the same path background/upload.js PUTs to.
-const APP_ORIGIN = "https://app.availabooks.com";
+const APP_ORIGIN = "https://app.availabooks.org";
 
 // `version` busts the cache: clips are served Cache-Control: immutable, so a
 // clip re-made under the same id needs a new URL. The server ignores it.
@@ -282,7 +282,7 @@ function renderJob(job) {
   chaptersEl.innerHTML = "";
 
   if (!job) {
-    $("book-summary").textContent = "No book loaded yet. Open any chapter of the book on availabooks.com.";
+    $("book-summary").textContent = "No book loaded yet. Open any chapter of the book on availabooks.org.";
     $("progress-summary").textContent = "";
     $("job-error").textContent = "";
     $("bar-fill").style.width = "0";

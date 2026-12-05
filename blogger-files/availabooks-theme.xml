@@ -945,7 +945,7 @@ right: .75rem;
     }
   }
 
-  // Ported from buildMenu() in system.html (https://system.availabooks.com/1970/02/system.html),
+  // Ported from buildMenu() in system.html (https://system.availabooks.org/1970/02/system.html),
   // trimmed to just the chapter/section table of contents — the course,
   // search and AI-tools panels in that version depend on other subsystems
   // (enrollment, assessments) that aren't part of this loader.
@@ -1305,7 +1305,7 @@ right: .75rem;
     document.body.style.setProperty("--font-zoom", globals.variables.fontZoom);
   }
 
-  // Ported from fontSize() in availabooks.com's system.js. Called with no
+  // Ported from fontSize() in availabooks.org's system.js. Called with no
   // argument (the "rotate_auto" reset icon) it snaps back to 1x; otherwise
   // it nudges by the given amount (+/-0.1 from the increase/decrease
   // icons), rounded to avoid floating-point drift, then persists the
@@ -1323,7 +1323,7 @@ right: .75rem;
   // Moves to the prior/next chapter using globals.bookInfo.chapterNav,
   // computed in buildMenu() from the chapter's position in
   // globals.bookInfo.chapters — same approach as navigate() in
-  // availabooks.com's system.js, adapted since our chapters carry a full
+  // availabooks.org's system.js, adapted since our chapters carry a full
   // chapter.url rather than a ready-made relative href. #prior-button and
   // #next-button already exist in the template's markup with
   // onclick="navigate('prior'|'next')".
@@ -1384,7 +1384,7 @@ right: .75rem;
   window.onscroll = setDimness;
 
   // Ported from searchBook() in system.html
-  // (https://system.availabooks.com/1970/02/system.html). Re-queries the
+  // (https://system.availabooks.org/1970/02/system.html). Re-queries the
   // blog's own feed for posts labeled "chapter" that also match the typed
   // phrase, then renders each match with a bit of surrounding context.
   function searchBook() {

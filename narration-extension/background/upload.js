@@ -1,11 +1,11 @@
 // See CHROME_EXTENSION_AUDIO_INTEGRATION.md — reuses the browser's own
-// Availabooks session cookie. The PUT goes through an open availabooks.com
+// Availabooks session cookie. The PUT goes through an open availabooks.org
 // tab (appFetch.js), because the cookie is Partitioned and is never sent on
 // a fetch from this service worker.
 
 import { appFetch } from "./appFetch.js";
 
-const APP_ORIGIN = "https://app.availabooks.com";
+const APP_ORIGIN = "https://app.availabooks.org";
 
 /**
  * PUTs one paragraph's clip. Returns { ok: true } or { ok: false, error }
@@ -37,7 +37,7 @@ export async function uploadClip(slug, id, audioBase64, chapterTabId) {
   if (status === 401) {
     return {
       ok: false,
-      error: "Not signed in at app.availabooks.com — sign in there in a normal tab, then retry.",
+      error: "Not signed in at app.availabooks.org — sign in there in a normal tab, then retry.",
     };
   }
   if (status === 403) {

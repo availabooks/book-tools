@@ -41,9 +41,9 @@ function deps(overrides = {}) {
             if (String(url) === "book.json") return { ok: true, json: async () => ({ appSlug: "js" }) }
             return { status: response.status, json: async () => response.body }
         },
-        appUrl: () => "https://app.availabooks.com",
+        appUrl: () => "https://app.availabooks.org",
         createClient: (options) => { const client = fakeClient(options); clients.push(client); return client },
-        location: { hostname: "js.availabooks.com", pathname: "/3.html", href: "https://js.availabooks.com/3.html" },
+        location: { hostname: "js.availabooks.org", pathname: "/3.html", href: "https://js.availabooks.org/3.html" },
         ...overrides,
     }
 }
@@ -54,7 +54,7 @@ function block(attributes = 'id="ch3"') {
 }
 
 beforeEach(() => {
-    dom = new JSDOM("<!doctype html><body></body>", { url: "https://js.availabooks.com/3.html" })
+    dom = new JSDOM("<!doctype html><body></body>", { url: "https://js.availabooks.org/3.html" })
     Object.assign(globalThis, { window: dom.window, document: dom.window.document, localStorage: dom.window.localStorage })
     clients = []
     requests = []
@@ -108,10 +108,10 @@ describe("starting a check", () => {
         click(div.querySelector("button.kc-primary"))
         await until(() => clients.length === 1, "client")
         const status = requests.find((request) => request.url.includes("/api/knowledge-check/status"))
-        assert.equal(status.url, "https://app.availabooks.com/api/knowledge-check/status?book=js&chapter=%2F3.html&block=ch3")
+        assert.equal(status.url, "https://app.availabooks.org/api/knowledge-check/status?book=js&chapter=%2F3.html&block=ch3")
         assert.equal(status.init.credentials, "include")
         assert.deepEqual(clients[0].options, {
-            agent: "KnowledgeCheckAgent", name: "session", host: "app.availabooks.com",
+            agent: "KnowledgeCheckAgent", name: "session", host: "app.availabooks.org",
             query: { book: "js", chapter: "/3.html", block: "ch3" }, interruptThreshold: 2,
         })
     })
@@ -206,8 +206,8 @@ describe("when the server says no", () => {
         click(div.querySelector("button.kc-primary"))
         await until(() => div.querySelector(".kc-note a"), "sign-in link")
         const link = new URL(div.querySelector(".kc-note a").href)
-        assert.equal(link.origin + link.pathname, "https://app.availabooks.com/login")
-        assert.equal(link.searchParams.get("next"), "https://js.availabooks.com/3.html")
+        assert.equal(link.origin + link.pathname, "https://app.availabooks.org/login")
+        assert.equal(link.searchParams.get("next"), "https://js.availabooks.org/3.html")
         assert.equal(clients.length, 0)
     })
 

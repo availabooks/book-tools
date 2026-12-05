@@ -5,7 +5,7 @@ import { before, describe, it } from "node:test"
 import { JSDOM } from "jsdom"
 
 const dom = new JSDOM("<!doctype html><html><head></head><body></body></html>", {
-    url: "https://muse.availabooks.com/1.html",
+    url: "https://muse.availabooks.org/1.html",
 })
 const { window } = dom
 globalThis.window = window

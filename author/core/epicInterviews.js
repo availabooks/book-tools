@@ -16,8 +16,8 @@ const { listChapters, sourceBaseForChapterId } = require("./book");
 // signs for the book's owners (app/src/epic/grant.ts). EPIC stores it
 // unlisted at /interviews/<appSlug>/<id>/.
 
-const EPIC_ORIGIN = "https://epic.availabooks.com";
-const BOOK_ORIGIN = "https://availabooks.com";
+const EPIC_ORIGIN = "https://epic.availabooks.org";
+const BOOK_ORIGIN = "https://availabooks.org";
 const INTERVIEW_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$/;
 
 /** Absolute paths of the book's interview files, as [{ id, file }]. */

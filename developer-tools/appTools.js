@@ -4,7 +4,7 @@ const vscode = require("vscode");
 const { runCommand } = require("./build");
 
 const APP_DIR = "app";
-const APP_URL = "https://app.availabooks.com";
+const APP_URL = "https://app.availabooks.org";
 
 let devTerminal;
 
@@ -27,7 +27,7 @@ function startAppServer(repoRoot) {
 
 /**
  * Runs `npm run deploy` (build + `wrangler deploy`) in app/, publishing the
- * app Worker straight to production at app.availabooks.com.
+ * app Worker straight to production at app.availabooks.org.
  * @param {string} repoRoot - Absolute path to the monorepo root.
  * @param {(text: string) => void} log - Output sink for progress lines.
  */
@@ -40,9 +40,9 @@ async function publishApp(repoRoot, log) {
 
   const choice = await vscode.window.showInformationMessage(
     `Published app to ${APP_URL}.`,
-    "Open app.availabooks.com",
+    "Open app.availabooks.org",
   );
-  if (choice === "Open app.availabooks.com") {
+  if (choice === "Open app.availabooks.org") {
     vscode.env.openExternal(vscode.Uri.parse(APP_URL));
   }
 }

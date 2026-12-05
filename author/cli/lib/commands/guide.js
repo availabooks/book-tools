@@ -8,7 +8,7 @@ const { CliError, usageError } = require("../output");
 // is installed from the monorepo, so read it from there; fall back to the
 // published copy if this checkout doesn't have it.
 const LOCAL_GUIDE = path.resolve(__dirname, "..", "..", "..", "..", "system-files", "authoring-chapters.md");
-const PUBLISHED_GUIDE = "https://availabooks-system.pages.dev/authoring-chapters.md";
+const PUBLISHED_GUIDE = "https://availabooks.org/authoring-chapters.md";
 
 async function loadGuide() {
   if (fs.existsSync(LOCAL_GUIDE)) {

@@ -136,7 +136,7 @@ async function authorNameFor(bookDir, log) {
   }
   if (!name || !name.firstName || !name.lastName) {
     throw new CliError("Your Availabooks profile has no first and last name, which your draft branch is named after.", {
-      hint: "Add your name to your profile at availabooks.com, then run `availabooks login` again.",
+      hint: "Add your name to your profile at availabooks.org, then run `availabooks login` again.",
     });
   }
   return name;
