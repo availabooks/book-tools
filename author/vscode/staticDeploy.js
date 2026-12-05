@@ -27,12 +27,4 @@ async function deployPreview(bookDir, config, log) {
   return liveUrl;
 }
 
-/** core.stagePreview, plus the URL in the log and an "Open Staged Preview" toast. */
-async function stagePreview(bookDir, config, branch, log) {
-  const stagedUrl = await core.stagePreview(bookDir, config, branch, log);
-  log(`\nStaged: ${stagedUrl} (the published site is unchanged)`);
-  announce(`Staged a preview of '${branch}' online.`, "Open Staged Preview", stagedUrl);
-  return stagedUrl;
-}
-
-module.exports = { ...core, deployPreview, stagePreview };
+module.exports = { ...core, deployPreview };

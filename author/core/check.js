@@ -315,7 +315,7 @@ function checkConfig(bookDir, bases, report) {
     report({ severity: "warning", rule: "config", file, message: "config.json has no \"title\"." });
   }
   if (!config.appSlug) {
-    report({ severity: "warning", rule: "config", file, message: "config.json has no \"appSlug\" — staging and publishing need it." });
+    report({ severity: "warning", rule: "config", file, message: "config.json has no \"appSlug\" — publishing needs it." });
   }
   const versions = versionNames(config);
   if (!versions.length) {

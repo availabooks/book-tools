@@ -54,38 +54,17 @@ Commands that change the book switch you to your own draft branch first:
 - \`info show|set|unset|hero\` reads and changes config.json (title, authors, versions).
 - \`dictionary add <word>\`, \`instructions [--print]\`.
 
-## Show your work: stage
+## Show your work: a local preview
 
-Staging is how the user will want to see your work. After meaningful changes,
-stage and give them the URL.
-
-\`availabooks stage --json\` saves your draft and has the book's GitHub
-repository build and deploy it as a preview, waits for that (usually 2-4
-minutes), then prints a \`*.pages.dev\` URL that anyone with the link can open.
-It isn't password-protected, and availabooks.org/<slug> is not changed. Stage
-again after more edits. The URL stays the same for a branch, so the user just
-reloads.
-
-- It stages your own draft by default. \`--branch manuscript\` stages the shared
-  manuscript (what \`publish\` would ship); \`--branch draft-<name>\` a co-author's.
-- It needs sign-in and publish access to the book. A book that isn't set up on
-  GitHub yet gets set up as it goes: \`stage\` adds the workflow to its preview,
-  and the first \`publish\` adds it to the manuscript and links the repository.
-  The URL is remembered for \`audio --site staged\`.
-- If it fails, it prints a link to the GitHub Actions run. Usually \`check\`
-  found an error there: run \`availabooks check\` here, fix it, and stage again.
-
-## Local preview (when you can't stage)
-
-Use this only when staging isn't possible (no sign-in, the book not set up
-on GitHub, or no network), or for a quick look of your own between stages.
-It builds on this machine, so it needs pandoc and pandoc-crossref.
+Previews run on this machine; nothing goes online until the manuscript is
+published. After meaningful changes, build and serve the book and give the
+user the URL. It needs pandoc and pandoc-crossref.
 
 1. \`availabooks build\` builds the whole site (every chapter, the table of
    contents, assessments, the search index) into <repo>/local/.
    For a git-backed book it builds your own draft by default;
-   \`--branch manuscript\` builds the shared manuscript, \`--branch draft-<name>\` a
-   co-author's.
+   \`--branch manuscript\` builds the shared manuscript (what \`publish\` would
+   ship), \`--branch draft-<name>\` a co-author's.
 2. \`availabooks serve --detach --json\` serves that build at
    \`http://127.0.0.1:<port>/...\` and returns the URL and the server's pid. Give
    the same \`--branch\` you built. \`serve\` doesn't rebuild: after more edits, run
@@ -108,32 +87,35 @@ Your edits stay on your draft branch until you share them:
 ## Publish: production (availabooks.org/<slug>)
 
 \`availabooks publish\` saves your draft and merges it into the shared
-manuscript (\`draft merge\`), then has GitHub build the manuscript and deploy it
-to production, waits for it, and prints the live URL. Chapter interviews go out
-with it. \`--no-wait\` returns as soon as the run starts. On a merge conflict it
-stops and publishes nothing; add \`--on-conflict draft|manuscript\`.
+manuscript (\`draft merge\`), then pushes the manuscript to GitHub, which asks
+availabooks.org to rebuild. It prints the live URL; the page updates a few
+minutes later. Chapter interviews go out with it. On a merge conflict it stops
+and publishes nothing; add \`--on-conflict draft|manuscript\`. A book appears on
+availabooks.org only once it's listed in github.com/availabooks/site's
+catalog.json (an AvailaBooks admin adds it).
 
 The usual path:
 1. \`availabooks check\` is clean.
-2. The user has seen it on a staged URL (\`stage --branch manuscript\` shows
-   exactly what will ship).
+2. The user has seen it in a local preview (\`build --branch manuscript\` then
+   \`serve --branch manuscript\` shows exactly what will ship).
 3. \`availabooks publish\`.
 
 \`publish --skip-draft\` publishes the manuscript as it is, without your draft,
 and lists the draft changes it left out.
 \`availabooks publish-interviews\` publishes just the interviews/ files.
 
-\`stage\` and \`publish\` need the book in its GitHub repository; a book with
-no git repo can only \`build\` and \`serve\` locally.
+\`publish\` needs the book in its GitHub repository; a book with no git repo can
+only \`build\` and \`serve\` locally.
 
 ## Audio (optional)
 
 \`audio\` narrates the deployed pages with edge-tts, in this order:
-1. \`audio enable\`, then \`stage\` or \`publish\` so the pages get audio ids.
+1. \`audio enable\`, then \`publish\` so the pages get audio ids.
 2. \`audio voices\` lists the choices; \`audio voices set --heading <v> --body <v>\`.
 3. \`audio generate [chapter]\` narrates what's missing (\`--mode all\` redoes
-   everything) on the published site by default, or on your latest stage with
-   \`--site staged\`. \`audio list|delete|regenerate <chapter>\` handle single clips.
+   everything) on the published site by default, or on a local build with
+   \`--site <url>\` (the URL \`serve\` prints). \`audio list|delete|regenerate <chapter>\`
+   handle single clips.
 A book with several versions needs \`--version <v>\` on these.
 
 ## Other

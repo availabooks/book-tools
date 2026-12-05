@@ -77,12 +77,12 @@ function systemFilesAvailableLocally(bookDir, systemVersion) {
  * previewing/publishing without the private tools/system-files codebase —
  * @see systemFilesAvailableLocally.
  *
- * A standalone build (one staged at its own *.pages.dev origin) always gets
- * the production origin, since that origin has no system files of its own.
+ * A standalone build (ci-build's, which github.com/availabooks/site serves)
+ * always gets the production origin, so it never depends on this machine.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {string} systemVersion - "dev" or "stable", see systemVersionFor.
  * @param {(text: string) => void} log - Output sink for progress lines.
- * @param {boolean} [standalone] - Whether the build is staged at its own origin.
+ * @param {boolean} [standalone] - Whether the build is ci-build's standalone site.
  */
 function systemFilesBaseFor(bookDir, systemVersion, log, standalone) {
   if (standalone) {
@@ -517,7 +517,7 @@ async function buildOneVersion(
  * @param {string[]} [chapterBases] - Source chapter bases to (re)build, from a
  *   picker selection. Applies across every version being built.
  * @param {{standalone?: boolean, strictAudioHost?: boolean}} [options] - standalone: the site will be
- *   staged at its own *.pages.dev origin, see systemFilesBaseFor.
+ *   built by ci-build for availabooks.org, see systemFilesBaseFor.
  *   strictAudioHost: stop when the app can't say where the book's clips are
  *   served from (a publish), rather than assuming R2 (see audioHost.js).
  */

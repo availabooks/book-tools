@@ -67,10 +67,6 @@
         "title": "Availabooks: Build Preview…"
       },
       {
-        "command": "authorTools.stagePreviewOnline",
-        "title": "Availabooks: Stage Preview Online…"
-      },
-      {
         "command": "authorTools.editAssessment",
         "title": "Availabooks: Edit Assignment…"
       },

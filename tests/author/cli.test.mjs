@@ -261,8 +261,8 @@ describe("sign-in and admin gates", () => {
 describe("agent-guide", () => {
   const { content } = cli(["agent-guide"]).json;
 
-  test("covers local preview, staging, and publishing", () => {
-    for (const phrase of ["availabooks build", "availabooks serve", "availabooks stage", "availabooks publish", "publish --skip-draft", "--on-conflict", "login --no-wait"]) {
+  test("covers local preview and publishing", () => {
+    for (const phrase of ["availabooks build", "availabooks serve", "availabooks publish", "publish --skip-draft", "--on-conflict", "login --no-wait"]) {
       assert.ok(content.includes(phrase), `missing: ${phrase}`);
     }
   });
@@ -317,26 +317,36 @@ describe("publishing from GitHub Actions", () => {
     const { code, json } = cli(["ci", "setup"], { cwd: book });
     assert.equal(code, 0);
     const text = fs.readFileSync(json.file, "utf8");
-    assert.match(text, /uses: availabooks\/book-ci\/\.github\/workflows\/publish\.yml@v1/);
-    assert.match(text, /id-token: write/);
-    assert.match(text, /group: publish-\$\{\{ github\.ref \}\}/);
-    assert.match(text, /branches: \[manuscript, "stage-\*"\]/);
+    assert.match(text, /gh api repos\/availabooks\/site\/dispatches/);
+    assert.match(text, /event_type=book-published/);
+    assert.match(text, /secrets\.SITE_DISPATCH_TOKEN/);
+    assert.match(text, /branches: \[manuscript\]/);
+    assert.doesNotMatch(text, /book-ci|id-token/);
     assert.equal(cli(["ci", "setup"], { cwd: book }).code, 1);
     assert.equal(cli(["ci", "setup", "--force"], { cwd: book }).code, 0);
   });
 
-  test("ci show needs an account", () => {
-    assert.equal(cli(["ci", "show"], { cwd: book }).code, 4);
+  test("ci show needs no account and reports the workflow", () => {
+    const { code, json } = cli(["ci", "show"], { cwd: book });
+    assert.equal(code, 0);
+    assert.equal(json.slug, "t");
+    assert.equal(json.workflow, "ok");
+  });
+
+  test("ci link is retired", () => {
+    assert.equal(cli(["ci", "link", "availabooks/t"], { cwd: book }).code, 2);
+  });
+
+  test("stage is retired and points at a local preview", () => {
+    const { code, json } = cli(["stage"], { cwd: book });
+    assert.equal(code, 2);
+    assert.match(json.error.message, /availabooks build/);
   });
 });
 
-describe("publish and stage set up the GitHub workflow (local git remote)", () => {
+describe("publish sets up the GitHub workflow (local git remote)", () => {
   const origin = path.join(root, "gh", "origin.git");
   const book = path.join(root, "gh", "books", "t");
-
-  function remoteBranches() {
-    return git(origin, "for-each-ref", "--format=%(refname:short)", "refs/heads").split("\n").sort();
-  }
 
   before(() => {
     fs.mkdirSync(path.dirname(origin), { recursive: true });
@@ -372,13 +382,6 @@ describe("publish and stage set up the GitHub workflow (local git remote)", () =
       assert.equal(code, 1);
       assert.match(json.error.message, /wasn't replaced/);
       assert.equal(git(origin, "rev-parse", "manuscript"), before);
-    });
-
-    test("stage won't either, and creates no branch", () => {
-      const { code, json } = cli(["stage", "--branch", "manuscript"], { cwd: book, signedIn: true });
-      assert.equal(code, 1);
-      assert.match(json.error.message, /ci setup --force/);
-      assert.deepEqual(remoteBranches().filter((name) => name.startsWith("stage-")), []);
     });
 
     test("doctor warns about it", () => {

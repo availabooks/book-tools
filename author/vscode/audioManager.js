@@ -76,7 +76,7 @@ function openAudioManager(context, { baseUrl, isPublished, chapters, initialHref
     return;
   }
 
-  const siteLabel = isPublished ? "published" : "staged";
+  const siteLabel = isPublished ? "published" : "local";
   const panel = vscode.window.createWebviewPanel(
     "authorTools.audioManager",
     `Chapter Audio (${siteLabel})`,
@@ -155,7 +155,7 @@ function openAudioManager(context, { baseUrl, isPublished, chapters, initialHref
       `Delete ${ids.length} audio clip${ids.length === 1 ? "" : "s"}?`,
       {
         modal: true,
-        detail: "Clips are shared by id between the staged and published sites, so any paragraph with the same text loses its audio on both until it is regenerated.",
+        detail: "Clips are shared by id, so every paragraph with the same text loses its audio until it is regenerated.",
       },
       DELETE,
     );

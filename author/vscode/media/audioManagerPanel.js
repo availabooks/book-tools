@@ -123,9 +123,7 @@ function ClipTable() {
       // this almost always means the deployed copy predates it.
       return p(
         { class: "hint" },
-        siteLabel === "staged"
-          ? `This chapter on the staged preview (${siteHost}) has no audio ids: that preview was built before audio was turned on, or before this chapter was added. Stage the preview again (Preview ▸ Stage Preview Online), or run Manage Chapter Audio again and choose Published.`
-          : `This published chapter has no audio ids: it was published before audio was turned on. Publish the book again, then refresh.`,
+        `This published chapter has no audio ids: it was published before audio was turned on. Publish the book again, then refresh.`,
       );
     }
     if (items.val.length === 0) {

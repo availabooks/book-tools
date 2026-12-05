@@ -731,7 +731,7 @@ AI agent without VS Code), the `availabooks` CLI in `tools/author/cli` does the 
 unpaired footnotes, missing images), `availabooks render <chapter>` prints one
 chapter as built, and `availabooks build` builds the whole site (`availabooks serve`
 then serves it at a local URL). The CLI also covers the rest of the extension:
-`stage` and `publish` put the book online, `draft save|merge|discard` shares your
+`publish` puts the book online, `draft save|merge|discard` shares your
 work, and `chapter`, `image`, `assessment`, `info`, `audio` and `access` manage the
 book — run `availabooks --help`. **pandoc-crossref must
 be installed and on PATH, matching your pandoc version exactly** (release binaries

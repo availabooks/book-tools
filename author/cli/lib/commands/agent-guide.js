@@ -6,8 +6,7 @@ module.exports = {
   usage: `availabooks agent-guide
 
 Prints the workflow: sign-in, the edit/check/render loop,
-local preview (build + serve), sharing drafts, staging an unlisted preview
-online, publishing to production, audio, and what to do when a command fails.
+local preview (build + serve), sharing drafts, publishing to production, audio, and what to do when a command fails.
 Read it before working on a book. (For how to write chapters, run
 \`availabooks guide\`.)`,
   options: {},

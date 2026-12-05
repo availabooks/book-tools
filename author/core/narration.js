@@ -6,14 +6,14 @@ const cheerio = require("cheerio");
 
 const authClient = require("./authClient");
 
-// Fully automated chapter narration: reads a published (or staged preview)
+// Fully automated chapter narration: reads a published (or locally served)
 // chapter's #audio-manifest (see html.js's injectChapterAudio/paragraphHashId), voices
 // each narratable element with the edge-tts CLI, and PUTs each clip to the
 // same /audio/<slug>/<id>.mp3 endpoint the Chrome narration extension
 // (tools/narration-extension) uploads to. Working from a deployed page — not
 // a local build — guarantees every clip's id matches what readers' players
 // actually request. Ids are content hashes in one flat per-book namespace,
-// so clips made from a staged manuscript are picked up as-is on publish.
+// so clips made from a local build of the manuscript are picked up as-is on publish.
 
 const PUBLIC_SITE_ORIGIN = "https://availabooks.org";
 const APP_ORIGIN = "https://app.availabooks.org";
@@ -138,13 +138,13 @@ function narrationRoleFor($, el) {
 }
 
 // ---------------------------------------------------------------------------
-// Deployed site (published or staged)
+// Deployed site (published, or a local build being served)
 // ---------------------------------------------------------------------------
 
 /**
  * A deployed book's chapter list from its book.json.
- * @param {string} baseUrl - The site root, e.g. "https://availabooks.org/js" or a staged
- *   "https://manuscript.book-js.pages.dev" (no trailing slash).
+ * @param {string} baseUrl - The site root, e.g. "https://availabooks.org/js" or a local
+ *   "http://127.0.0.1:8080/js" (no trailing slash).
  * @returns {Promise<{ href: string, label: string, title: string }[]>}
  */
 async function fetchSiteChapters(baseUrl) {
@@ -465,7 +465,7 @@ async function generateChapterAudio({ baseUrl, chapters, mode, onlyIds, voices, 
       const { audioSlug } = page;
       const items = onlyIds ? page.items.filter((item) => onlyIds.has(item.id)) : page.items;
       if (!audioSlug || page.items.length === 0) {
-        log("  No audio manifest on this page — is audioEnabled on, and was the site published/staged since?");
+        log("  No audio manifest on this page — is audioEnabled on, and was the site published since?");
         summary.noAudioIds.push(chapter.label);
         progress.report({ increment: chapterShare });
         continue;

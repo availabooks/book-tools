@@ -623,10 +623,8 @@ async function treeWithFiles(bookDir, commit, files) {
  * Pushes one fresh commit to `to`, with origin/<from> as its parent: the same
  * files, plus any in `files` (repo path -> text), such as the publish
  * workflow when a book isn't set up yet. Pushing a commit is what starts the
- * shared publish workflow (availabooks/book-ci), so this starts exactly one
- * run even when nothing new was merged, and the returned sha is how the
- * author tools recognise that run's result. With `force`, `to` is
- * overwritten (stage-* branches are scratch).
+ * book's publish workflow, so this asks availabooks.org to rebuild exactly
+ * once even when nothing new was merged. With `force`, `to` is overwritten.
  * @param {string} bookDir
  * @param {{ from: string, to: string, email: string, message: string, force?: boolean, files?: Record<string, string> }} options
  * @param {(text: string) => void} [log]

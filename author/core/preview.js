@@ -1,6 +1,4 @@
 const { buildStaticSite } = require("./staticSite");
-const { stagePreview } = require("./staticDeploy");
-const { rememberStagedPreview } = require("./stagedPreviews");
 const { manuscriptOutDirFor, draftOutDirForBranch } = require("./book");
 const {
   MANUSCRIPT_BRANCH,
@@ -56,20 +54,4 @@ async function buildBranch(bookDir, config, target, authorName, log, buildOption
   }
 }
 
-/**
- * Stages `target` online as an unlisted preview (see staticDeploy.stagePreview:
- * GitHub Actions builds it; availabooks.org/<slug> is left alone) and
- * remembers the URL (see stagedPreviews.js), so audio can narrate it.
- * @param {string} bookDir
- * @param {object} config
- * @param {string} target - MANUSCRIPT_BRANCH or a "draft-*" branch name.
- * @param {(text: string) => void} log
- * @returns {Promise<{ url: string, branch: string }>}
- */
-async function stage(bookDir, config, target, log) {
-  const url = await stagePreview(bookDir, config, target, log);
-  rememberStagedPreview(bookDir, target, url);
-  return { url, branch: target };
-}
-
-module.exports = { buildBranch, stage };
+module.exports = { buildBranch };

@@ -525,18 +525,6 @@ async function refreshProfileQuietly() {
 }
 
 /**
- * The latest run of the shared publish workflow that GitHub Actions reported
- * for `branch` of `slug` (see app's /api/books/:slug/runs/:branch), or null.
- * Resolves to { slug, run: { branch, sha, status, url, runUrl, at } | null }.
- * @param {string} slug
- * @param {string} branch
- * @param {(text: string) => void} [log]
- */
-async function getBookRun(slug, branch, log) {
-  return apiRequest(`/api/books/${slug}/runs/${encodeURIComponent(branch)}`, {}, log);
-}
-
-/**
  * Asks for a short-lived grant to publish `slug`'s interview pages to EPIC
  * (see epicInterviews.js), gated by publish access to the book.
  * Resolves to { book, exp, sig }.
@@ -548,45 +536,6 @@ async function requestEpicGrant(slug, log) {
     log(`Requesting an EPIC publishing grant for '${slug}'...`);
   }
   return apiRequest(`/api/books/${slug}/epic-grant`, { method: "POST" }, log);
-}
-
-/**
- * Lists a just-published book on availabooks.org — the router's allowlist
- * and landing-page catalog (see app/src/routes/api/books.ts's
- * updateCatalog). Resolves to { slug, status }, where status is "added",
- * "updated", or "unlisted" (the book isn't listed yet and only a superuser
- * can add it).
- * @param {string} slug
- * @param {{ title: string, authors?: string[], subject?: string, description?: string, chapters?: number, host?: string }} entry
- * @param {(text: string) => void} [log]
- * @returns {Promise<{ slug: string, status: "added" | "updated" | "unlisted" }>}
- */
-async function updateBookCatalog(slug, entry, log) {
-  if (log) {
-    log(`Updating the availabooks.org listing for '${slug}'...`);
-  }
-  return apiRequest(`/api/books/${slug}/catalog`, { method: "POST", body: entry }, log);
-}
-
-/**
- * The GitHub repository whose Actions runs publish `slug` through the shared
- * workflow (availabooks/book-ci), or null. Resolves to { slug, repository }.
- * @param {string} slug
- * @param {(text: string) => void} [log]
- */
-async function getBookRepository(slug, log) {
-  return apiRequest(`/api/books/${slug}/repository`, {}, log);
-}
-
-/**
- * Links (or, with null, unlinks) the repository that publishes `slug`.
- * Only a book owner can. Resolves to { slug, repository }.
- * @param {string} slug
- * @param {string | null} repository - "owner/name".
- * @param {(text: string) => void} [log]
- */
-async function setBookRepository(slug, repository, log) {
-  return apiRequest(`/api/books/${slug}/repository`, { method: "PUT", body: { repository } }, log);
 }
 
 /**
@@ -708,12 +657,8 @@ module.exports = {
   isSuperuser,
   getProfile,
   refreshProfileQuietly,
-  getBookRun,
   requestEpicGrant,
-  updateBookCatalog,
   getBookAccess,
-  getBookRepository,
-  setBookRepository,
   addBookOwner,
   createBook,
   removeBookOwner,

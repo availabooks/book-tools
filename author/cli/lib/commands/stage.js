@@ -1,34 +1,25 @@
-const { stage } = require("availabooks-author-core/preview");
-const { initAuth, resolveBook, resolveTarget, translateAuthError } = require("../context");
+const { usageError } = require("../output");
 
+// Online staging (an unlisted *.pages.dev copy of a branch) was retired with
+// the move to availabooks.org: it needed the app to hand out deploy tokens.
+// Kept as a command so scripts and habits get a pointer instead of "unknown command".
 module.exports = {
   name: "stage",
-  summary: "Put a branch online as an unlisted preview URL (the usual way to review changes).",
-  usage: `availabooks stage [--branch mine|manuscript|draft-<name>] [--book <path>]
+  summary: "Retired: preview locally with `build` and `serve` instead.",
+  usage: `availabooks stage
 
-Saves your draft (when staging it), and has the book's GitHub repository
-build and deploy the branch as a preview at stage-<name>.book-<slug>.pages.dev
-(github.com/availabooks/book-ci). Waits for it (usually 2-4 minutes) and
-prints the URL. The published site at availabooks.org/<slug> is not changed.
-Needs \`availabooks login\` and publish access to the book. A branch whose
-workflow can't stage yet gets it in the preview commit only.
+Online staging was retired. Preview a branch on this computer instead:
 
-  --branch  mine (default), manuscript, or draft-<name> — see \`build --help\`.
+  availabooks build [--branch mine|manuscript|draft-<name>]
+  availabooks serve
 
-The URL is remembered, so \`availabooks audio\` can narrate a staged site.`,
+To show readers, publish the manuscript (\`availabooks publish\`).`,
   options: {
     branch: { type: "string" },
   },
-  async run({ flags, out }) {
-    const { bookDir, config } = resolveBook(flags.book);
-    initAuth(out);
-    const { target } = await resolveTarget(bookDir, flags.branch, out);
-    let staged;
-    try {
-      staged = await stage(bookDir, config, target, out.log);
-    } catch (error) {
-      throw translateAuthError(error);
-    }
-    out.result({ bookDir, branch: staged.branch, url: staged.url }, `Staged ${staged.branch}: ${staged.url}`);
+  async run() {
+    throw usageError(
+      "Online staging was retired. Preview on this computer with `availabooks build` then `availabooks serve`, or publish with `availabooks publish`.",
+    );
   },
 };

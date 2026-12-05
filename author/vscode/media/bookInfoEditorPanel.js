@@ -182,7 +182,7 @@ function AudioSection() {
     ),
     p(
       { class: "field-hint" },
-      "Gives every narratable paragraph a stable audio id and adds the audio player to chapter pages. It takes effect the next time you stage or publish the book, and clips can be recorded only for a site staged or published with it on.",
+      "Gives every narratable paragraph a stable audio id and adds the audio player to chapter pages. It takes effect the next time you publish the book, and clips can be recorded only for a site published with it on.",
     ),
     div(
       { hidden: () => !audioEnabled.val },
@@ -254,7 +254,7 @@ function ReaderToolsSection() {
     ),
     p(
       { class: "field-hint" },
-      "Adds a button at the end of every chapter that copies a prompt, including the chapter's text, for students to paste into their own AI assistant so it quizzes them on the chapter. It takes effect the next time you stage or publish the book. Click Save to keep the change.",
+      "Adds a button at the end of every chapter that copies a prompt, including the chapter's text, for students to paste into their own AI assistant so it quizzes them on the chapter. It takes effect the next time you publish the book. Click Save to keep the change.",
     ),
   );
 }

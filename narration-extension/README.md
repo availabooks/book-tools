@@ -27,16 +27,10 @@ or a `CORS_ORIGINS` change.
 - **Modes:** "Only paragraphs without audio" (the default) or "Regenerate
   every paragraph". To re-voice clips that already exist after changing
   voices, use "Regenerate every paragraph".
-- **Published or staged:** once a branch has been through **Stage Preview
-  Online**, the command offers its `*.pages.dev` preview as well as the
-  published site.
-  - Clip ids are content hashes in one per-book folder, so clips made from
-    the staged manuscript are used as-is when it's published. Paragraphs
-    edited in between just need a "missing only" run.
-  - The preview's player loads clips from the same place the published
-    site does, so it works too.
-  - Don't prune until you've published: prune only keeps clips that
-    *published* chapters use.
+- **Published site:** the command narrates the book as published on
+  availabooks.org. Clip ids are content hashes in one per-book folder, so a
+  paragraph edited since just needs a "missing only" run after the next
+  publish.
 - Source: `tools/author/core/narration.js`. Its text rules are a port of
   `content/extract.js`, so keep the two in sync.
 

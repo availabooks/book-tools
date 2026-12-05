@@ -27,7 +27,7 @@ const TASKS = [
   {
     id: "preview",
     label: "Preview",
-    hint: "Build a preview of the manuscript or a draft, open it locally, or stage it online",
+    hint: "Build a preview of the manuscript or a draft and open it locally",
   },
   {
     id: "publish",
@@ -875,9 +875,8 @@ function PreviewVersionPicker() {
 
 /**
  * The "Preview" task's body: a branch picker + "Build Preview", an optional
- * version picker + "Open Preview Locally", and "Stage Preview Online", which
- * builds the picked branch and uploads it to a *.pages.dev preview URL
- * without changing availabooks.org.
+ * version picker + "Open Preview Locally". Previews stay on this computer;
+ * readers see the book once the manuscript is published.
  */
 function PreviewBody() {
   return div(
@@ -906,18 +905,9 @@ function PreviewBody() {
       Icon("list"),
       "Open Preview Locally",
     ),
-    button(
-      {
-        type: "button",
-        disabled: () => running.val,
-        onclick: () => vscode.postMessage({ type: "stagePreviewOnline", target: previewTarget.val }),
-      },
-      Icon("send"),
-      "Stage Preview Online",
-    ),
     p(
       { class: "choice-hint" },
-      "Staging uploads a fresh build to a *.pages.dev link you can share. It doesn't change availabooks.org.",
+      "Previews stay on this computer. Readers see your changes once the manuscript is published.",
     ),
   );
 }

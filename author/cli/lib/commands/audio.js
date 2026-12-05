@@ -6,7 +6,6 @@ const narration = require("availabooks-author-core/narration");
 const audioHost = require("availabooks-author-core/audioHost");
 const { deployPreview } = require("availabooks-author-core/staticDeploy");
 const { versionNames, readConfig } = require("availabooks-author-core/book");
-const { stagedPreviewsFor } = require("availabooks-author-core/stagedPreviews");
 const { initAuth, resolveBook, prepareEdit, translateAuthError, authorNameFor } = require("../context");
 const { runSubcommand } = require("../subcommand");
 const { CliError, usageError } = require("../output");
@@ -19,15 +18,14 @@ function requireAudioEnabled(config) {
   if (!config.audioEnabled) {
     throw new CliError("This book doesn't have audio enabled.", {
       code: "audio_disabled",
-      hint: "Run `availabooks audio enable`, then `availabooks stage` (or publish) so its pages get audio ids.",
+      hint: "Run `availabooks audio enable`, then publish (or build and `availabooks serve` it) so its pages get audio ids.",
     });
   }
 }
 
 /**
  * The deployed site to work on, from --site: "published" (default) is
- * availabooks.org/<slug>; "staged" is the newest remembered `availabooks
- * stage` of --branch (any, if not given); or a full URL. A book with several
+ * availabooks.org/<slug>; or a full URL, such as a local `availabooks serve`. A book with several
  * versions needs --version, since each deploys under its own folder.
  */
 function resolveSite(bookDir, config, flags) {
@@ -41,20 +39,12 @@ function resolveSite(bookDir, config, flags) {
   if (site === "published") {
     baseUrl = `${narration.PUBLIC_SITE_ORIGIN}/${config.appSlug}`;
     isPublished = true;
-  } else if (site === "staged") {
-    const staged = stagedPreviewsFor(bookDir).filter((p) => !flags.branch || p.branch === flags.branch);
-    if (!staged.length) {
-      throw new CliError(`This book has no staged preview${flags.branch ? ` of ${flags.branch}` : ""} on record.`, {
-        hint: "Run `availabooks stage` first, or use --site published, or --site <url>.",
-      });
-    }
-    baseUrl = staged[0].url;
   } else if (/^https?:\/\//.test(site)) {
     baseUrl = site;
     explicitUrl = true;
     isPublished = site.startsWith(narration.PUBLIC_SITE_ORIGIN);
   } else {
-    throw usageError("--site must be published, staged, or a URL.");
+    throw usageError("--site must be published or a URL (such as the one `availabooks serve` prints).");
   }
   const names = versionNames(config);
   if (names.length > 1 && !explicitUrl) {
@@ -70,7 +60,7 @@ async function siteChapters(baseUrl, isPublished) {
   try {
     return await narration.fetchSiteChapters(baseUrl);
   } catch (error) {
-    throw new CliError(`${error.message} ${isPublished ? "Has this book been published?" : "Stage the preview again (`availabooks stage`)."}`);
+    throw new CliError(`${error.message} ${isPublished ? "Has this book been published?" : "Is that site still running?"}`);
   }
 }
 
@@ -123,8 +113,8 @@ async function runNarration(bookDir, config, flags, out, chapters, baseUrl, isPu
   const everyPageLacksIds = !summary.cancelled && summary.noAudioIds.length === chapters.length;
   if (everyPageLacksIds) {
     throw new CliError(
-      `${isPublished ? "The published site" : "This staged preview"} was built before audio was enabled, so its chapters have no audio ids.`,
-      { code: "no_audio_ids", hint: `Run \`availabooks ${isPublished ? "publish" : "stage"}\` again, then re-run this.` },
+      `${isPublished ? "The published site" : "This site"} was built before audio was enabled, so its chapters have no audio ids.`,
+      { code: "no_audio_ids", hint: isPublished ? "Run `availabooks publish` again, then re-run this." : "Build it again, then re-run this." },
     );
   }
   const text = `${summary.cancelled ? "Cancelled: " : ""}${summary.generated} clip(s) generated, ${summary.skipped} skipped${summary.failed.length ? `, ${summary.failed.length} failed (${summary.failed.join(", ")})` : ""}${summary.noAudioIds.length ? `; no audio ids on: ${summary.noAudioIds.join(", ")}` : ""}.`;
@@ -139,7 +129,7 @@ async function enable({ flags, out }) {
   const config = readConfig(bookDir);
   config.audioEnabled = true;
   writeConfig(bookDir, config);
-  out.result({ audioEnabled: true }, 'Set "audioEnabled": true in config.json. Stage or publish again so its pages get audio ids, then run `availabooks audio generate`.');
+  out.result({ audioEnabled: true }, 'Set "audioEnabled": true in config.json. Publish again (or build and serve it) so its pages get audio ids, then run `availabooks audio generate`.');
 }
 
 async function voices({ args, flags, out }) {
@@ -201,7 +191,7 @@ async function clips({ args, flags, out }) {
   const chapter = pickChapter(await siteChapters(baseUrl, isPublished), args[0]);
   const { audioSlug, items } = await narration.listChapterClips(baseUrl, chapter.href);
   if (!audioSlug) {
-    throw new CliError(`${chapter.label} has no audio ids yet.`, { hint: "Stage or publish again after enabling audio." });
+    throw new CliError(`${chapter.label} has no audio ids yet.`, { hint: "Publish (or build) again after enabling audio." });
   }
   const rows = items.map((item) => ({ id: item.id, role: item.role, exists: item.exists, text: item.text, url: item.exists ? narration.clipUrl(audioSlug, item.id) : null }));
   out.result(
@@ -319,12 +309,12 @@ module.exports = {
   summary: "Narrate chapters with edge-tts: enable, voices, generate, list, delete; choose where clips are served from.",
   usage: `availabooks audio <action> [options]
 
-Narration clips are made for a deployed site (published, or a staged preview),
-from the paragraph ids in its pages. Needs edge-tts (\`pip install edge-tts\`)
+Narration clips are made for a site (published, or a local build that
+\`availabooks serve\` is serving), from the paragraph ids in its pages. Needs edge-tts (\`pip install edge-tts\`)
 and \`availabooks login\`.
 
-  enable                    Turn on audioEnabled in config.json (then stage or
-                            publish again so pages get audio ids).
+  enable                    Turn on audioEnabled in config.json (then publish
+                            or build again so pages get audio ids).
   voices [--all]            List the edge-tts voices (English by default) and
                             the book's current ones.
   voices set --heading <voice> --body <voice> [--rate +10%]
@@ -350,9 +340,8 @@ Where readers load clips from (narration is always edited in R2):
                             to narrate again or serve from R2.
 
 Which site (generate, list, delete, regenerate):
-  --site published|staged|<url>   Default published (availabooks.org/<slug>).
-                                  staged uses your newest \`availabooks stage\`
-                                  (--branch picks which one).
+  --site published|<url>          Default published (availabooks.org/<slug>), or
+                                  a URL such as the one \`availabooks serve\` prints.
   --version <v>                   Required when the book has several versions.
 
 A <chapter> is a published filename (3 or 3.html), its label (Chapter 3), or its title.`,

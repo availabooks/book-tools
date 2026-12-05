@@ -21,8 +21,8 @@ links `../core`, so edits there take effect immediately.)
 
 `doctor` checks for everything else the commands shell out to: pandoc,
 pandoc-crossref (which must be built for your exact pandoc version), git, and
-— for `audio` — edge-tts. `stage` and `publish` need nothing more here: the
-book's GitHub repository builds and deploys (see `ci` below).
+— for `audio` — edge-tts. `publish` needs nothing more here: it pushes the
+manuscript, and availabooks.org rebuilds on GitHub (see `ci` below).
 
 ## Install without npm (single file)
 
@@ -54,11 +54,10 @@ editors (edit the markdown and JSON files directly instead).
 | `guide [topic]` | The chapter-writing conventions from `tools/system-files/authoring-chapters.md`, by topic. | — |
 | `check [chapter...]` | Lints for mistakes that build "fine" but leave a broken page: unknown `.book-link`/`.figure-link` targets, dangling `[@fig:...]` refs, malformed `{#fig:...}` ids, unpaired footnotes, missing images, stray `# H1`s, config.json ids that match no file, invalid assessment JSON. | — |
 | `render <chapter>` | One chapter as built, as plain text (or `--html`). No sign-in, no branch switching. | — |
-| `stage [--branch ...]` | **The usual way to look at changes.** Pushes the branch to `stage-<name>`, which GitHub builds and deploys as an unlisted `*.pages.dev` preview; waits and prints the URL. | Stage Preview Online |
-| `build [--branch ...]` | The whole site, into `<repo>/local/`, for a local preview when you can't stage. | Build Preview |
+| `build [--branch ...]` | **The way to look at changes.** The whole site, into `<repo>/local/`, for a local preview. | Build Preview |
 | `serve [--branch ...]` | Serves a built preview at `http://127.0.0.1:<port>`. | Open Preview Locally |
 | `publish [--skip-draft] [--no-wait]` | Merges your draft into the manuscript (unless `--skip-draft`), then publishes the manuscript to availabooks.org/`<slug>`: pushes a fresh commit to `manuscript`, which GitHub builds and deploys, and waits for it. | Publish Manuscript to Web |
-| `ci show\|link\|unlink\|setup` | Publish from GitHub Actions instead of this computer: link the book's repository to it, and add the workflow that calls [availabooks/book-ci](https://github.com/availabooks/book-ci). | — |
+| `ci show\|setup` | Check or add the book's workflow that asks [availabooks.org](https://github.com/availabooks/site) to rebuild when the manuscript changes. | — |
 | `ci-build --out <dir>` | What that workflow runs: `check`, then builds the book as checked out (no git, no sign-in). | — |
 | `publish-interviews` | Publishes `interviews/` to EPIC. | Publish Interviews to EPIC |
 | `draft list\|save\|merge\|discard` | The draft/manuscript workflow. `merge` takes `--on-conflict draft\|manuscript\|abort`. | Save / Merge / Discard Draft |

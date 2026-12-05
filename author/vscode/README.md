@@ -3,9 +3,9 @@
 Native build/preview/publish commands for Availabooks authors — no Python
 environment and no access to `tools/system-files/` required. Builds a book's
 chapters (and assessments, if any) into a static site for local preview.
-Staging and publishing happen on GitHub: the book's repository runs
-AvailaBooks' shared workflow ([availabooks/book-ci](https://github.com/availabooks/book-ci)),
-so nothing is uploaded from your computer and no Cloudflare credential ever
+Publishing happens on GitHub: pushing the manuscript asks availabooks.org
+([availabooks/site](https://github.com/availabooks/site)) to rebuild, so
+nothing is uploaded from your computer and no Cloudflare credential ever
 reaches it. Does not shell out to Python or touch anything under `tools/`.
 
 The build, git, deploy, and sign-in logic lives in [`../core`](../core)
@@ -30,11 +30,10 @@ just this monorepo.
   must be installed and on your PATH, matching your installed pandoc version.
   It's run as a pandoc filter on every chapter build to number formal figures
   and resolve figure references — see "Formal figures" below.
-- **Publish access to the book** (as an owner with the `publish-book`
-  permission), for "Stage Preview Online" and "Publish Manuscript to Web".
-  The book's GitHub repository does the work; a book that isn't set up for
-  that yet is set up by its first publish, which adds
-  `.github/workflows/publish.yml` and links the repository to the book.
+- **Push access to the book's GitHub repository**, for "Publish Manuscript
+  to Web". A book that isn't set up for that yet is set up by its first
+  publish, which adds `.github/workflows/publish.yml`. It shows on
+  availabooks.org once it's listed in the site's `catalog.json`.
 - **Git** must be installed and on your PATH for a book that has its own git
   repo (the normal case) — used for the draft/manuscript workflow (see
   "Version Control" below).
@@ -111,7 +110,7 @@ Prompt" button** checkbox (config.json's `comprehensionPromptEnabled`). When it'
 on, every chapter ends with a **Comprehension Prompt** button. It copies a prompt
 with the chapter's text that students paste into their own AI assistant, which
 then quizzes them on the chapter one question at a time. Like audio, it takes
-effect the next time you stage or publish.
+effect the next time you publish (or build a preview).
 
 ### Audio narration
 
@@ -120,26 +119,25 @@ Audio is off until you turn it on for a book. In **Edit Book Info**, the
 `audioEnabled`), the two edge-tts voices (one for headings, callouts and
 learning objectives, one for body text), and the speaking rate. Click **Save**.
 
-Turning audio on takes effect the next time you stage or publish, because that's
+Turning audio on takes effect the next time you publish, because that's
 when each paragraph gets its audio id.
 
 A paragraph longer than 120 words is narrated in parts of whole sentences, each
 its own clip, so a listener can skip within it and the highlight follows along.
 To change the limit, set `audioChunkWords` in config.json (`0` keeps every
 paragraph as one clip). Changing it gives the long paragraphs new clip ids, so
-they need recording again. So stage or publish once more, then record them with
+they need recording again. So publish once more, then record them with
 **Manage Chapter Audio**. If you open it on a book without audio, the error has
-an **Enable Audio** button that turns it on and offers to restage.
+an **Enable Audio** button that turns it on.
 
 To record or fix clips, use **Manage Chapter Audio** (under Manage Audio, or
 **Availabooks: Manage Chapter Audio…** in the Command Palette). It works only
-while the audio is unfrozen (see below). Pick the site
-and chapter, and a panel lists every narrated paragraph with whether it has
+while the audio is unfrozen (see below). Pick the
+chapter, and a panel lists every narrated paragraph with whether it has
 audio and a player for the ones that do. Check the rows you want (**Select ▸
 Missing** picks every paragraph without a clip), then click
 **Regenerate selected** to re-record them with the book's voices, or **Delete
-selected** to remove the clips. Clips are shared by id between the staged and
-published sites, so deleting one removes it from both.
+selected** to remove the clips.
 
 #### Freezing audio
 
@@ -208,17 +206,12 @@ never edit the shared manuscript directly. Task reference:
   - **Build Preview** always builds the whole book.
   - **Open Preview Locally** opens that branch's `index.html` with the "Live
     Server" extension. Pick a version too, for a book with more than one.
-  - **Stage Preview Online** saves your draft (when staging it) and pushes
-    the branch to a `stage-*` branch, which GitHub builds and deploys as a
-    preview, for example `https://stage-manuscript.book-<slug>.pages.dev` or
-    `https://stage-<your-name>.book-<slug>.pages.dev`. It waits for the run
-    (usually 2-4 minutes). Anyone with the link can view it, so it's a way to
-    share a preview with co-authors or reviewers. It never changes
-    `availabooks.org/<slug>`.
+  Previews stay on your computer. Co-authors see your work once you merge
+    your draft into the manuscript, and readers once it's published.
 - **Publish** → **Publish Manuscript to Web** saves your draft and merges it
   into the shared `manuscript` branch (asking what to keep if it conflicts),
-  then pushes a fresh commit to `manuscript`, which GitHub builds and makes
-  live at `availabooks.org/<slug>`, and waits for the run.
+  then pushes a fresh commit to `manuscript`, which asks availabooks.org to
+  rebuild; `availabooks.org/<slug>` updates a few minutes later.
 - **Manage Access** → add or remove who can publish this book.
 - **AI Prompts** → click a ready-made prompt to copy it to your clipboard, for
   pasting into an AI coding session about this book.

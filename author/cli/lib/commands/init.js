@@ -47,7 +47,7 @@ folder's name. Needs \`availabooks login\`.
   --dir    The repo folder (default: the current directory).
 
 Afterwards: edit book info (\`availabooks info\`) to add co-authors, then
-\`availabooks stage\` and \`availabooks publish\` when ready.`,
+preview with \`availabooks build\` and \`availabooks serve\`, and \`availabooks publish\` when ready.`,
   options: {
     title: { type: "string" },
     dir: { type: "string" },

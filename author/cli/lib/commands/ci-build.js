@@ -13,7 +13,7 @@ module.exports = {
   summary: "Build the checked-out book for the publish workflow (no git, no sign-in).",
   usage: `availabooks ci-build --out <dir> [--catalog <file>] [--book <path>]
 
-For AvailaBooks' shared GitHub Actions workflow (availabooks/book-ci). Builds
+For github.com/availabooks/site, which builds availabooks.org. Builds
 the book exactly as checked out, without switching branches or signing in,
 into --out. Runs \`check\` first and stops on errors, so a broken book never
 publishes.

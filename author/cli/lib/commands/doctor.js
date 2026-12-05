@@ -77,7 +77,7 @@ Exits with code 3 if anything required is missing.`,
     initAuth(out);
     let name = null;
     if (!authClient.signedInEmail()) {
-      add("sign-in", "warn", "not signed in — needed for draft branches, staging, and publishing", "availabooks login");
+      add("sign-in", "warn", "not signed in — needed for draft branches and publishing", "availabooks login");
     } else {
       const verified = await authClient.refreshProfileQuietly();
       name = authClient.signedInName();
@@ -98,7 +98,7 @@ Exits with code 3 if anything required is missing.`,
       const { bookDir, config } = book;
       add("book", "ok", `${config.title || "(untitled)"} at ${bookDir}`);
       if (!config.appSlug) {
-        add("appSlug", "warn", "config.json has no appSlug — staging and publishing need it", "Ask an admin for the book's slug and add \"appSlug\" to config.json.");
+        add("appSlug", "warn", "config.json has no appSlug — publishing needs it", "Ask an admin for the book's slug and add \"appSlug\" to config.json.");
       }
       if (isGitRepo(bookDir)) {
         const branch = await currentBranch(bookDir).catch(() => null);
@@ -109,16 +109,17 @@ Exits with code 3 if anything required is missing.`,
           onOwn || !own ? undefined
             : branch === MANUSCRIPT_BRANCH ? "Edit on your draft branch, not the shared manuscript: `availabooks build` switches you to it."
               : undefined);
-        // What's checked out; publish and stage check origin's copy too.
+        // What's checked out; publish checks origin's copy too.
         const workflow = path.join(bookDir, ...WORKFLOW_PATH.split("/"));
         const text = fs.existsSync(workflow) ? fs.readFileSync(workflow, "utf8") : "";
-        if (!text) {
-          add("publishing", "info", "not set up on GitHub yet — the first `publish` sets it up (and `stage` works meanwhile)");
-        } else if ("error" in planWorkflow(text, false)) {
-          add("publishing", "warn", `${WORKFLOW_PATH} is another workflow, so \`stage\` and \`publish\` won't replace it`,
+        const plan = text ? planWorkflow(text) : null;
+        if (!plan) {
+          add("publishing", "info", "not set up on GitHub yet — the first `publish` sets it up");
+        } else if ("error" in plan) {
+          add("publishing", "warn", `${WORKFLOW_PATH} is another workflow, so \`publish\` won't replace it`,
             "availabooks ci setup --force, or rename your workflow");
-        } else if (Object.keys(planWorkflow(text, false).files).length || Object.keys(planWorkflow(text, true).files).length) {
-          add("publishing", "info", "an older publish workflow — the next `publish` updates it (`stage` works meanwhile)");
+        } else if (Object.keys(plan.files).length) {
+          add("publishing", "info", "an older publish workflow — the next `publish` updates it");
         } else {
           add("publishing", "ok", "publishes to availabooks.org from GitHub Actions");
         }

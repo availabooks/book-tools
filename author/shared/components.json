@@ -243,7 +243,7 @@
       },
       "requires": [
         "A tool that supports lessons: monaco or muse-simulator.",
-        "Narration is made when the book is staged or published."
+        "Narration is made when the book is published."
       ],
       "guide": "Tutor lessons",
       "source": "books/js/chapters/first-code.md"
