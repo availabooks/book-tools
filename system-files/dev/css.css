@@ -1991,3 +1991,122 @@ font-size: 0.85rem;
 .ab-ui[hidden] {
 display: none !important;
 }
+/* Save status (save-status.js): next to the account button while a signed-in
+   reader's changes are on their way to their account. Positioned so it never
+   moves the title. */
+.save-status{
+position:absolute;
+right:3.4rem;
+top:50%;
+transform:translateY(-50%);
+display:inline-flex;
+align-items:center;
+gap:.35rem;
+padding:.2rem .55rem;
+border:0;
+border-radius:999px;
+background:var(--surface);
+color:var(--text-muted);
+font:inherit;
+font-size:.8rem;
+white-space:nowrap;
+cursor:default;
+}
+.save-status[hidden]{
+display:none;
+}
+.save-status .material-symbols-outlined{
+font-size:1.05rem;
+}
+.save-status-saved{
+color:#2e7d32;
+}
+.save-status-failed{
+color:var(--danger);
+background:color-mix(in srgb, var(--danger) 8%, var(--surface));
+cursor:pointer;
+}
+/* Small screens: the icon alone, with the words still read aloud. */
+@media (max-width:520px){
+.save-status .save-status-text{
+position:absolute;
+width:1px;
+height:1px;
+overflow:hidden;
+clip:rect(0,0,0,0);
+}
+}
+.save-spinner{
+display:inline-block;
+width:.9rem;
+height:.9rem;
+border:2px solid color-mix(in srgb, currentColor 25%, transparent);
+border-top-color:currentColor;
+border-radius:999px;
+animation:save-spin .8s linear infinite;
+}
+.save-spinner[hidden]{
+display:none;
+}
+@keyframes save-spin{
+to{ transform:rotate(360deg); }
+}
+@media (prefers-reduced-motion:reduce){
+.save-spinner{ animation-duration:2.4s; }
+}
+/* "Saving your changes" dialog, when a link is clicked before they arrive. */
+.save-dialog{
+max-width:min(26rem, 90vw);
+padding:1.25rem 1.35rem 1rem;
+border:1px solid var(--border);
+border-radius:var(--radius-md);
+background:var(--surface);
+color:var(--text);
+box-shadow:var(--shadow-lg);
+}
+.save-dialog::backdrop{
+background:rgb(0 0 0 / .35);
+}
+.save-dialog-title{
+margin:0 0 .75rem;
+font-size:1.15rem;
+}
+.save-dialog > .save-spinner{
+width:1.6rem;
+height:1.6rem;
+border-width:3px;
+color:var(--accent);
+margin-bottom:.5rem;
+}
+.save-dialog-message{
+margin:0 0 1rem;
+line-height:1.45;
+}
+.save-dialog-buttons{
+display:flex;
+flex-wrap:wrap;
+justify-content:flex-end;
+gap:.5rem;
+}
+.save-dialog-buttons button{
+font:inherit;
+font-size:.9rem;
+padding:.45rem .9rem;
+border-radius:999px;
+border:1px solid var(--border);
+background:var(--surface);
+color:var(--text);
+cursor:pointer;
+}
+.save-dialog-buttons button[hidden]{
+display:none;
+}
+.save-dialog-stay{
+background:var(--accent) !important;
+border-color:var(--accent) !important;
+color:#fff !important;
+}
+.save-dialog :focus-visible{
+outline:3px solid var(--accent);
+outline-offset:2px;
+}

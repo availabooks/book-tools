@@ -33,6 +33,10 @@
 //     readerStore.ai                            { chat(messages, {maxTokens}) → reply text } for useMyCloud
 //                                               readers who allowed AI; null otherwise
 //
+//     readerStore.writes                        account writes (state.setMany, files.put/remove) still out
+//     readerStore.onWrites(fn)                  fn(writes) when one starts or ends
+//     readerStore.whenWritten()                 resolves once no write is out
+//
 // State keys look like "feature" or "feature:scope" (see synced-storage.js).
 // Paths are up to five "/"-separated names of letters, digits, ".", "_" and "-".
 // Errors carry a `code`: "conflict", "signed_out", "not_found", or the provider's own.
@@ -55,6 +59,9 @@
     const adapters = {}                               // provider -> adapter promise, once loading
     let active = null                                 // the signed-in provider's adapter
     let user = null
+    let writes = 0                                    // account writes still out
+    const writeListeners = new Set()
+    let writesIdle = []                               // whenWritten() resolvers
 
     // ---- small helpers ----
 
@@ -564,6 +571,35 @@
         return user
     })()
 
+    // ---- writes still out (save-status.js shows them) ----
+
+    function emitWrites() {
+        for (const listener of writeListeners) {
+            try {
+                listener(writes)
+            } catch (error) {
+                console.error("reader-store: writes listener failed", error)
+            }
+        }
+        if (writes === 0) {
+            const resolvers = writesIdle
+            writesIdle = []
+            resolvers.forEach((resolve) => resolve())
+        }
+    }
+
+    /** Counts one account write while it's out. */
+    async function tracked(write) {
+        writes++
+        emitWrites()
+        try {
+            return await write()
+        } finally {
+            writes--
+            emitWrites()
+        }
+    }
+
     window.readerStore = Object.freeze({
         get provider() {
             return active ? active.name : null
@@ -591,7 +627,7 @@
         signOut,
         state: Object.freeze({
             getMany: async (keys, options) => requireActive().state.getMany(keys, options || {}),
-            setMany: async (items) => requireActive().state.setMany(items),
+            setMany: (items) => tracked(async () => requireActive().state.setMany(items)),
             onChange(fn) {
                 changeListeners.add(fn)
                 return () => changeListeners.delete(fn)
@@ -599,9 +635,17 @@
         }),
         files: Object.freeze({
             get: async (path) => requireActive().files.get(path),
-            put: async (path, data, options) => requireActive().files.put(path, data, options || {}),
+            put: (path, data, options) => tracked(async () => requireActive().files.put(path, data, options || {})),
             list: async (dir) => requireActive().files.list(dir || ""),
-            remove: async (path) => requireActive().files.remove(path),
+            remove: (path) => tracked(async () => requireActive().files.remove(path)),
         }),
+        get writes() {
+            return writes
+        },
+        onWrites(fn) {
+            writeListeners.add(fn)
+            return () => writeListeners.delete(fn)
+        },
+        whenWritten: () => (writes === 0 ? Promise.resolve() : new Promise((resolve) => writesIdle.push(resolve))),
     })
 })()

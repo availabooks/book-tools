@@ -505,9 +505,9 @@ function showSection(section, recordHash = true) {
         const components = window.location.pathname.split('/')
         priorChapter = parseInt(components[components.length - 1].split('.')[0]) - 1
         if (priorChapter < 1) {
-            window.location.href = 'index.html'
+            goTo('index.html')
         } else {
-            window.location.href = priorChapter + '.html'
+            goTo(priorChapter + '.html')
             return
         }
 
@@ -525,7 +525,7 @@ function showSection(section, recordHash = true) {
         } else {
             const components = window.location.pathname.split('/')
             nextChapter = parseInt(components[components.length - 1].split('.')[0]) + 1
-            window.location.href = nextChapter + '.html'
+            goTo(nextChapter + '.html')
         }
         return
     }
@@ -548,6 +548,19 @@ function showSection(section, recordHash = true) {
 
 }
 
+/**
+ * Goes to another page, waiting first for the reader's changes to reach their
+ * account (save-status.js shows a dialog when that takes a moment).
+ * @param {string} url - Where to go, relative to this page.
+ */
+function goTo(url) {
+    if (window.saveStatus) {
+        void window.saveStatus.navigate(new URL(url, location.href).href)
+    } else {
+        window.location.href = url
+    }
+}
+
 function navigate(direction) {
     // Driven entirely by globals.bookInfo.chapterNav (built in buildMenu()
     // from book.json's ordered chapter list) rather than parsing chapter
@@ -557,10 +570,10 @@ function navigate(direction) {
     if (!nav) { return }
 
     if (direction === "prior") {
-        window.location.href = nav.prior ? nav.prior.href : "index.html"
+        goTo(nav.prior ? nav.prior.href : "index.html")
     } else {
         if (nav.next) {
-            window.location.href = nav.next.href
+            goTo(nav.next.href)
         } else {
             message({
                 text: "You have reached the end of this book.  Thank you for using Availabooks.",

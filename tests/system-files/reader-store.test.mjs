@@ -516,3 +516,30 @@ describe("reader store: what differs between providers", () => {
     assert.equal(storage.get("reader-store:provider"), "usemycloud");
   });
 });
+
+describe("reader store: writes still out", () => {
+  it("counts account writes while they're out, and says when none is left", async () => {
+    const page = openPage({ provider: "teather", server: teatherServer() });
+    await page.store.signIn("teather");
+    const seen = [];
+    page.store.onWrites((writes) => seen.push(writes));
+
+    const put = page.store.files.put("notes/a.json", { a: 1 }, { ifMatch: null });
+    const save = page.store.state.setMany([{ key: "zoom", value: 2, updatedAt: "2026-12-05T10:00:00.000Z", ifMatch: null }]);
+    assert.equal(page.store.writes, 2);
+    let idle = false;
+    const whenWritten = page.store.whenWritten().then(() => { idle = true; });
+    await Promise.all([put, save, whenWritten]);
+    assert.equal(page.store.writes, 0);
+    assert.equal(idle, true);
+    assert.deepEqual(seen, [1, 2, 1, 0]);
+  });
+
+  it("stops counting a write that fails", async () => {
+    const page = openPage({ provider: "teather", server: teatherServer() });
+    await page.store.signIn("teather");
+    await page.store.files.put("notes/a.json", { a: 1 }, { ifMatch: null });
+    await assert.rejects(page.store.files.put("notes/a.json", { a: 2 }, { ifMatch: null }));
+    assert.equal(page.store.writes, 0);
+  });
+});

@@ -296,6 +296,13 @@
       "summary": "Saves reader settings and results, in this browser, or in the reader's own account once they sign in."
     },
     {
+      "id": "save-status",
+      "status": "automatic",
+      "title": "Save status",
+      "file": "dev/save-status.js",
+      "summary": "Shows signed-in readers when their changes are on the way to their account, and waits for them before following a link."
+    },
+    {
       "id": "page-volume",
       "status": "automatic",
       "title": "Page volume",

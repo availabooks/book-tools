@@ -209,3 +209,91 @@ describe("syncedStorage with the reader store", () => {
     assert.ok(![...storage.keys()].some((key) => key.startsWith("u:")));
   });
 });
+
+describe("syncedStorage saving status", () => {
+  it("counts keys not yet in the account, and tells listeners as that changes", async () => {
+    const readerStore = fakeReaderStore({ user: ada });
+    const { page, store } = load(readerStore);
+    await store.ready;
+    await settle();
+    const seen = [];
+    page.window.syncedStorage.onPending((status) => seen.push(plain(status)));
+
+    store.set({ attempts: [ATTEMPT], pending: null });
+    assert.equal(page.window.syncedStorage.pending(), 1);
+    await settle();
+    await settle();
+    assert.equal(page.window.syncedStorage.pending(), 0);
+    assert.deepEqual(seen, [{ pending: 1, failed: false }, { pending: 0, failed: false }]);
+  });
+
+  it("counts nothing signed out: nothing leaves the browser", async () => {
+    const readerStore = fakeReaderStore();
+    const { page, store } = load(readerStore);
+    await store.ready;
+    store.set({ attempts: [ATTEMPT], pending: null });
+    assert.equal(page.window.syncedStorage.pending(), 0);
+  });
+
+  it("whenSaved() sends at once and resolves true when the account has it", async () => {
+    const readerStore = fakeReaderStore({ user: ada });
+    const { page, store } = load(readerStore);
+    await store.ready;
+    await settle();
+    page.window.syncedStorage.define("zoom", { initial: 1 }).set(2);   // default 2 s wait before sending
+    assert.equal(page.window.syncedStorage.pending(), 1);
+    assert.equal(await page.window.syncedStorage.whenSaved(), true);
+    assert.equal(readerStore.account.get("zoom").value, 2);
+  });
+
+  it("whenSaved() resolves false offline, keeps the change, and reports the failure", async () => {
+    const readerStore = fakeReaderStore({ user: ada });
+    const { page, store } = load(readerStore);
+    await store.ready;
+    await settle();
+    const seen = [];
+    page.window.syncedStorage.onPending((status) => seen.push(plain(status)));
+    readerStore.offline = true;
+    store.set({ attempts: [ATTEMPT], pending: null });
+    assert.equal(await page.window.syncedStorage.whenSaved(), false);
+    await settle();
+    assert.equal(page.window.syncedStorage.pending(), 1);
+    assert.deepEqual(seen.at(-1), { pending: 1, failed: true });
+
+    readerStore.offline = false;
+    assert.equal(await page.window.syncedStorage.whenSaved(), true);
+    await settle();
+    assert.deepEqual(seen.at(-1), { pending: 0, failed: false });
+  });
+
+  it("sends one write at a time, so a forced save never repeats one already out", async () => {
+    const readerStore = fakeReaderStore({ user: ada });
+    const { page, store } = load(readerStore);
+    await store.ready;
+    await settle();
+    store.set({ attempts: [ATTEMPT], pending: null });
+    const first = page.window.syncedStorage.flush();
+    const second = page.window.syncedStorage.whenSaved();
+    await Promise.all([first, second]);
+    const writes = readerStore.calls.filter((call) => call.op === "setMany");
+    assert.equal(writes.length, 1, "the second found nothing left to send");
+  });
+
+  it("doesn't count a key waiting on a conflict only another book's page can merge", async () => {
+    const readerStore = fakeReaderStore({ user: ada });
+    const { page, store } = load(readerStore);
+    await store.ready;
+    await settle();
+    // a change made on another book's page, never sent
+    page.window.localStorage.setItem(`u:${ada.id}:recap:other:ch1:r`, JSON.stringify({ attempts: [] }));
+    const metaName = `u:${ada.id}:synced-storage:meta`;
+    const meta = JSON.parse(page.window.localStorage.getItem(metaName) || "{}");
+    meta["recap:other:ch1:r"] = { updatedAt: "2026-12-05T10:00:00.000Z", dirty: true, etag: "old" };
+    page.window.localStorage.setItem(metaName, JSON.stringify(meta));
+    readerStore.conflictOnce.set("recap:other:ch1:r", { value: { attempts: [LATER] }, updatedAt: "2026-12-05T11:00:00.000Z", etag: "e5" });
+    assert.equal(page.window.syncedStorage.pending(), 1);
+
+    assert.equal(await page.window.syncedStorage.whenSaved(), true);
+    assert.equal(page.window.syncedStorage.pending(), 0);
+  });
+});

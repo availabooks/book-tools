@@ -15,6 +15,11 @@
 //     await store.refresh()    // pulls the account copy now (another device may have changed it);
 //                              // resolves { value, fromAccount }, rejects when the account can't be reached
 //
+// Saving status, for save-status.js (every store on the page together):
+//     syncedStorage.pending()      // how many keys haven't reached the account yet (0 signed out)
+//     syncedStorage.onPending(fn)  // fn({ pending, failed }) when that changes or a save fails
+//     await syncedStorage.whenSaved()  // sends them now; true once none is left, false when the account can't be reached
+//
 // Keys look like "feature" or "feature:scope" (lowercase feature name, then
 // letters, digits, "_" or "-").
 //
@@ -41,6 +46,10 @@
     let userId = null                           // whose copy is active, or null for anonymous
     let confirmed = false                       // true once the reader store has said who this is
     let pushTimer = null
+    let pushing = null                          // the account write in progress; the next one waits for it
+    let lastPushFailed = false                  // the account couldn't be reached on the last try
+    const pendingListeners = new Set()
+    let pendingScheduled = false
     const pullKeys = new Set()
     let pullScheduled = false
 
@@ -95,7 +104,52 @@
         const meta = readMeta(id)
         meta[key] = { ...meta[key], ...fields }
         writeJson(area("local"), metaName(id), meta)
+        if ("dirty" in fields) emitPending()
         return meta[key]
+    }
+
+    // ---- saving status ----
+
+    /**
+     * Keys of the signed-in copy that haven't reached the account yet. A key
+     * waiting on a conflict only another book's page can merge isn't counted:
+     * this page can't send it, and it stays safe in this browser until then.
+     */
+    function pendingCount() {
+        if (!userId) return 0
+        return Object.values(readMeta()).filter(sendable).length
+    }
+
+    function sendable(entry) {
+        return Boolean(entry && entry.dirty && !entry.waiting)
+    }
+
+    /** Tells onPending() listeners, once per tick however many keys changed. */
+    function emitPending() {
+        if (pendingScheduled || pendingListeners.size === 0) return
+        pendingScheduled = true
+        queueMicrotask(() => {
+            pendingScheduled = false
+            const status = { pending: pendingCount(), failed: lastPushFailed }
+            for (const listener of pendingListeners) {
+                try {
+                    listener(status)
+                } catch (error) {
+                    console.error("synced-storage: pending listener failed", error)
+                }
+            }
+        })
+    }
+
+    /** Sends whatever is waiting now. Resolves true once nothing is, false when the account can't be reached. */
+    async function whenSaved() {
+        clearTimeout(pushTimer)
+        pushTimer = null
+        // a merge after a conflict needs one more round
+        for (let round = 0; round < 3 && pendingCount() > 0; round++) {
+            if (!(await push(false))) return false
+        }
+        return pendingCount() === 0
     }
 
     // ---- merging ----
@@ -246,7 +300,7 @@
         const updatedAt = new Date().toISOString()
         if (mirrored(record)) {
             // dirty even before the reader store confirms the user; push() waits for that
-            persist(record, value, { updatedAt, dirty: true })
+            persist(record, value, { updatedAt, dirty: true, waiting: false })
             schedulePush(record.debounceMs)
         } else {
             persist(record, value, { updatedAt })
@@ -338,6 +392,7 @@
             etag: account ? account.etag : null,
             dirty,
             adoptedAt,
+            waiting: false,
         })
         notify(record, value)
         return dirty
@@ -357,12 +412,33 @@
      * Sends every dirty key of the signed-in copy, including keys whose store
      * isn't on this page (a change made in another book). A conflict on one of
      * those waits for a page that defines it, since only that page can merge.
+     * One write at a time: a push asked for while another is out runs after
+     * it, so the same etag is never sent twice. The keepalive push as the
+     * page goes away doesn't wait. Resolves false when the account couldn't
+     * be reached.
      */
-    async function push(keepalive, retry = true) {
-        if (!confirmed || !userId) return
+    function push(keepalive, retry = true) {
+        if (keepalive) return send(true, retry)
+        const run = (pushing || Promise.resolve()).then(() => send(false, retry))
+        const settled = run.finally(() => {
+            if (pushing === settled) pushing = null
+        })
+        pushing = settled
+        return settled
+    }
+
+    async function send(keepalive, retry) {
+        if (!confirmed || !userId) return true
         const forUser = userId
+        const meta = readMeta(forUser)
+        for (const [key, entry] of Object.entries(meta)) {
+            // nothing kept here to send (storage cleared under it): nothing to wait for
+            if (sendable(entry) && readJson(area("local"), localName(key, "local", forUser)) === undefined) {
+                updateMeta(key, { dirty: false }, forUser)
+            }
+        }
         const items = Object.entries(readMeta(forUser))
-            .filter(([, entry]) => entry && entry.dirty)
+            .filter(([, entry]) => sendable(entry))
             .map(([key, entry]) => ({
                 key,
                 value: readJson(area("local"), localName(key, "local", forUser)),
@@ -378,16 +454,25 @@
             try {
                 results = await postBatch(chunk)
             } catch (error) {
-                if (!keepalive) console.warn("synced-storage: couldn't save to the account; will retry", error)
-                return
+                if (!keepalive) {
+                    console.warn("synced-storage: couldn't save to the account; will retry", error)
+                    lastPushFailed = true
+                    emitPending()
+                }
+                return false
             }
-            if (userId !== forUser) return
+            if (userId !== forUser) return true
             for (const result of results) {
                 const sent = chunk.find((item) => item.key === result.key)
                 if (sent) retryNeeded = handleResult(result, sent) || retryNeeded
             }
         }
+        if (lastPushFailed && !keepalive) {
+            lastPushFailed = false
+            emitPending()
+        }
         if (retryNeeded && retry && !keepalive) push(false, false)
+        return true
     }
 
     /** Applies one batch result. Returns true when a merged value needs resending. */
@@ -400,7 +485,10 @@
         }
         if (result.conflict) {
             const record = stores.get(result.key)
-            if (!record) return false
+            if (!record) {
+                updateMeta(result.key, { waiting: true })
+                return false
+            }
             const current = result.current
             const value = merge(record, { value: sent.value, updatedAt: sent.updatedAt }, current)
             const dirty = !sameValue(value, current ? current.value : undefined)
@@ -468,6 +556,10 @@
             if (mirrored(record) && (previous !== next || firstAnswer)) queuePull(record.key)
             else settle(record)
         }
+        lastPushFailed = false
+        emitPending()
+        // edits from an earlier page that never reached the account go now
+        if (next && pendingCount() > 0) schedulePush(0)
     }
 
     /** No reader store on this page: keep this browser's copy. */
@@ -512,5 +604,14 @@
         settleAll()
     }
 
-    window.syncedStorage = Object.freeze({ define, flush: () => push(false) })
+    window.syncedStorage = Object.freeze({
+        define,
+        flush: () => push(false),
+        pending: pendingCount,
+        whenSaved,
+        onPending(fn) {
+            pendingListeners.add(fn)
+            return () => pendingListeners.delete(fn)
+        },
+    })
 })()
