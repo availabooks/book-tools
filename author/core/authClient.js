@@ -317,6 +317,67 @@ async function signIn(log) {
 }
 
 /**
+ * Signs in without a browser on this computer (a cloud agent, a server, SSH):
+ * asks `app` for a short code (POST /api/auth/cli/device), shows it with
+ * where to enter it, and polls until the author approves it in any browser.
+ * `app` then hands back a session of this CLI's own. See app's
+ * src/auth/cli-device.tsx.
+ * @param {(text: string) => void} [log]
+ * @param {{ onCode?: (code: { userCode: string, url: string, completeUrl: string, expiresIn: number }) => void }} [options]
+ */
+async function signInWithDeviceCode(log, options = {}) {
+  requireHost();
+  const started = await requestJson("/api/auth/cli/device", { method: "POST" });
+  const device = started.json || {};
+  if (started.status !== 200 || !device.device_code || !device.user_code) {
+    throw new Error(`Couldn't start sign-in: ${device.error || `HTTP ${started.status}`}`);
+  }
+  const code = {
+    userCode: device.user_code,
+    url: device.verification_uri,
+    completeUrl: device.verification_uri_complete,
+    expiresIn: device.expires_in,
+  };
+  if (options.onCode) {
+    options.onCode(code);
+  } else if (log) {
+    log(`Open ${code.url} in any browser, sign in, and enter this code:\n\n    ${code.userCode}\n\n(or open ${code.completeUrl}). Waiting for approval...`);
+  }
+
+  let interval = (Number(device.interval) > 0 ? Number(device.interval) : 5) * 1000;
+  const deadline = Date.now() + (Number(device.expires_in) || 600) * 1000;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, interval));
+    const polled = await requestJson("/api/auth/cli/device/token", { method: "POST", body: { device_code: device.device_code } });
+    const body = polled.json || {};
+    if (polled.status === 200 && body.cookie && body.cookie.name && body.cookie.value) {
+      await storeSession({ name: body.cookie.name, value: body.cookie.value });
+      await getProfile(log);
+      const email = signedInEmail() || "your account";
+      if (log) {
+        log(`Signed in as ${email}.`);
+      }
+      return email;
+    }
+    if (body.error === "authorization_pending") {
+      continue;
+    }
+    if (body.error === "slow_down") {
+      interval += 5000;
+      continue;
+    }
+    if (body.error === "access_denied") {
+      throw new Error("Sign-in was denied in the browser.");
+    }
+    if (body.error === "expired_token") {
+      break;
+    }
+    throw new Error(`Sign-in failed: ${body.error || `HTTP ${polled.status}`}`);
+  }
+  throw new Error("The code expired before it was approved. Run the sign-in again for a new one.");
+}
+
+/**
  * Clears the stored session. Does not end it server-side; it expires after
  * 60 days without use and is no longer sent by these tools.
  */
@@ -464,21 +525,20 @@ async function refreshProfileQuietly() {
 }
 
 /**
- * Mints a short-lived Cloudflare Pages-deploy token for `slug`, gated by the
- * signed-in user's book-publish authorization (see app/src/book-access.ts).
- * @param {string} slug - The book's app-catalog slug (config.json's appSlug).
+ * The latest run of the shared publish workflow that GitHub Actions reported
+ * for `branch` of `slug` (see app's /api/books/:slug/runs/:branch), or null.
+ * Resolves to { slug, run: { branch, sha, status, url, runUrl, at } | null }.
+ * @param {string} slug
+ * @param {string} branch
  * @param {(text: string) => void} [log]
  */
-async function requestPublishToken(slug, log) {
-  if (log) {
-    log(`Requesting a publish token for '${slug}'...`);
-  }
-  return apiRequest(`/api/books/${slug}/publish-token`, { method: "POST" }, log);
+async function getBookRun(slug, branch, log) {
+  return apiRequest(`/api/books/${slug}/runs/${encodeURIComponent(branch)}`, {}, log);
 }
 
 /**
  * Asks for a short-lived grant to publish `slug`'s interview pages to EPIC
- * (see epicInterviews.js), gated the same way as requestPublishToken.
+ * (see epicInterviews.js), gated by publish access to the book.
  * Resolves to { book, exp, sig }.
  * @param {string} slug - The book's app-catalog slug (config.json's appSlug).
  * @param {(text: string) => void} [log]
@@ -641,13 +701,14 @@ module.exports = {
   removeAllAudioClips,
   NotSignedInError,
   signIn,
+  signInWithDeviceCode,
   signOut,
   signedInEmail,
   signedInName,
   isSuperuser,
   getProfile,
   refreshProfileQuietly,
-  requestPublishToken,
+  getBookRun,
   requestEpicGrant,
   updateBookCatalog,
   getBookAccess,

@@ -19,16 +19,18 @@ function announce(message, button, url) {
   });
 }
 
-/** core.deployPreview, plus an "Open Site" toast. */
+/** core.deployPreview, plus the URL in the log and an "Open Site" toast. */
 async function deployPreview(bookDir, config, log) {
   const liveUrl = await core.deployPreview(bookDir, config, log);
+  log(`\nPublishing: ${liveUrl}`);
   announce(`'${config.title || config.appSlug}' goes live on availabooks.org in a few minutes.`, "Open Site", liveUrl);
   return liveUrl;
 }
 
-/** core.stagePreview, plus an "Open Staged Preview" toast. */
-async function stagePreview(bookDir, config, outDir, branch, log) {
-  const stagedUrl = await core.stagePreview(bookDir, config, outDir, branch, log);
+/** core.stagePreview, plus the URL in the log and an "Open Staged Preview" toast. */
+async function stagePreview(bookDir, config, branch, log) {
+  const stagedUrl = await core.stagePreview(bookDir, config, branch, log);
+  log(`\nStaged: ${stagedUrl} (the published site is unchanged)`);
   announce(`Staged a preview of '${branch}' online.`, "Open Staged Preview", stagedUrl);
   return stagedUrl;
 }

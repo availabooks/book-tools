@@ -4,14 +4,15 @@
 // every command it names exists.
 module.exports = `# Working on a book with the availabooks CLI
 
-For how to write chapters (callouts, figures, links), run \`availabooks guide\`.
+For how to write chapters (callouts, figures, links), run \`availabooks guide\`. For the interactive
+components a chapter can use (quizzes, code editors, simulators), run \`availabooks components\`.
 This document is about the workflow.
 
 ## Set up once
 
-1. \`availabooks doctor\` checks node, pandoc, pandoc-crossref, git, wrangler,
-   edge-tts, sign-in, and the book, with a fix for each problem. wrangler is
-   needed for \`stage\` and \`publish\`; edge-tts only for \`audio\`.
+1. \`availabooks doctor\` checks node, pandoc, pandoc-crossref, git, edge-tts,
+   sign-in, and the book (including whether GitHub can publish it), with a fix
+   for each problem. edge-tts is only for \`audio\`.
 2. Sign in (below).
 3. Read the book's own instructions with \`availabooks instructions --print\`.
    Where they disagree with \`availabooks guide\`, the book's win.
@@ -23,6 +24,12 @@ URL in a browser on the same machine and sign in with an AvailaBooks account
 (email and password; Google sign-in is not accepted), then run
 \`availabooks whoami\`: it succeeds once you're signed in and fails until then
 (sign-in finishes in the background within 5 minutes). The session is saved.
+
+If the browser isn't on this machine (a cloud agent, a server, SSH), run
+\`availabooks login --device --no-wait\` instead. It prints a short code and an
+address (app.availabooks.org/cli/activate) and returns at once: show both to
+the user, who opens the address on any device, signs in and approves the code.
+Then \`availabooks whoami\` succeeds (the code lasts 10 minutes).
 
 In a git-backed book each author edits on their own draft branch
 (draft-<first>-<last>), so most commands need to know who you are.
@@ -52,19 +59,27 @@ Commands that change the book switch you to your own draft branch first:
 Staging is how the user will want to see your work. After meaningful changes,
 stage and give them the URL.
 
-\`availabooks stage --json\` builds a branch and uploads it to Cloudflare Pages,
-then prints a \`*.pages.dev\` URL that anyone with the link can open. It isn't
-password-protected, and availabooks.org/<slug> is not changed. Stage again
-after more edits. The URL stays the same for a branch, so the user just reloads.
+\`availabooks stage --json\` saves your draft and has the book's GitHub
+repository build and deploy it as a preview, waits for that (usually 2-4
+minutes), then prints a \`*.pages.dev\` URL that anyone with the link can open.
+It isn't password-protected, and availabooks.org/<slug> is not changed. Stage
+again after more edits. The URL stays the same for a branch, so the user just
+reloads.
 
 - It stages your own draft by default. \`--branch manuscript\` stages the shared
   manuscript (what \`publish\` would ship); \`--branch draft-<name>\` a co-author's.
-- It needs sign-in and wrangler. The URL is remembered for \`audio --site staged\`.
+- It needs sign-in and publish access to the book. A book that isn't set up on
+  GitHub yet gets set up as it goes: \`stage\` adds the workflow to its preview,
+  and the first \`publish\` adds it to the manuscript and links the repository.
+  The URL is remembered for \`audio --site staged\`.
+- If it fails, it prints a link to the GitHub Actions run. Usually \`check\`
+  found an error there: run \`availabooks check\` here, fix it, and stage again.
 
 ## Local preview (when you can't stage)
 
-Use this only when staging isn't possible (no sign-in, no wrangler, or no
-network), or for a quick look of your own between stages.
+Use this only when staging isn't possible (no sign-in, the book not set up
+on GitHub, or no network), or for a quick look of your own between stages.
+It builds on this machine, so it needs pandoc and pandoc-crossref.
 
 1. \`availabooks build\` builds the whole site (every chapter, the table of
    contents, assessments, the search index) into <repo>/local/.
@@ -92,23 +107,24 @@ Your edits stay on your draft branch until you share them:
 
 ## Publish: production (availabooks.org/<slug>)
 
-\`availabooks publish\` builds the shared manuscript branch and deploys it to
-production, then prints the live URL. It never publishes your draft. Chapter
-interviews go out with it.
+\`availabooks publish\` saves your draft and merges it into the shared
+manuscript (\`draft merge\`), then has GitHub build the manuscript and deploy it
+to production, waits for it, and prints the live URL. Chapter interviews go out
+with it. \`--no-wait\` returns as soon as the run starts. On a merge conflict it
+stops and publishes nothing; add \`--on-conflict draft|manuscript\`.
 
 The usual path:
 1. \`availabooks check\` is clean.
 2. The user has seen it on a staged URL (\`stage --branch manuscript\` shows
    exactly what will ship).
-3. \`availabooks publish --share\` saves your draft, merges it into the
-   manuscript, then publishes. It is \`draft merge\` followed by \`publish\`. On a
-   conflict it stops; add \`--on-conflict draft|manuscript\`.
+3. \`availabooks publish\`.
 
-If your changes are already merged, \`availabooks publish\` alone is enough.
+\`publish --skip-draft\` publishes the manuscript as it is, without your draft,
+and lists the draft changes it left out.
 \`availabooks publish-interviews\` publishes just the interviews/ files.
 
-A book with no git repo has one branch: \`stage\` and \`publish\` use the working
-folder.
+\`stage\` and \`publish\` need the book in its GitHub repository; a book with
+no git repo can only \`build\` and \`serve\` locally.
 
 ## Audio (optional)
 
@@ -131,6 +147,6 @@ A book with several versions needs \`--version <v>\` on these.
 - Exit code 4: you're not signed in. Sign in, then retry.
 - Exit code 2: the command was used wrong; run \`availabooks <command> --help\`.
 - Exit code 3 from \`check\`: fix the listed lines. From \`draft merge\` or
-  \`publish --share\`: choose \`--on-conflict\`.
+  \`publish\`: choose \`--on-conflict\`.
 - pandoc-crossref errors: run \`availabooks doctor\`; it must match pandoc's version.
 `;

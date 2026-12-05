@@ -1,8 +1,11 @@
 const { spawnSync } = require("child_process");
+const fs = require("fs");
+const path = require("path");
 
 const authClient = require("availabooks-author-core/authClient");
 const { resolveEdgeTts } = require("availabooks-author-core/narration");
 const { isGitRepo, currentBranch, draftBranchNameFor, MANUSCRIPT_BRANCH } = require("availabooks-author-core/git");
+const { WORKFLOW_PATH, planWorkflow } = require("availabooks-author-core/ciWorkflow");
 const { initAuth, resolveBook } = require("../context");
 const { EXIT } = require("../output");
 
@@ -31,8 +34,8 @@ module.exports = {
   usage: `availabooks doctor [--book <path>]
 
 Checks the tools the CLI shells out to (pandoc, pandoc-crossref, git,
-wrangler, edge-tts), whether you're signed in, and — when run in or pointed
-at a book — the book's setup. Each problem comes with how to fix it.
+edge-tts), whether you're signed in, and — when run in or pointed at a
+book — the book's setup, including whether GitHub can publish it. Each problem comes with how to fix it.
 Exits with code 3 if anything required is missing.`,
   options: {},
   async run({ flags, out }) {
@@ -61,10 +64,6 @@ Exits with code 3 if anything required is missing.`,
 
     const git = probe("git", ["--version"]);
     add("git", git ? "ok" : "error", git || "not found on PATH", git ? undefined : "Install git: https://git-scm.com/downloads");
-
-    const wrangler = probe("wrangler", ["--version"], { shell: true });
-    add("wrangler", wrangler ? "ok" : "warn", wrangler ? `wrangler ${wrangler.split("\n").pop()}` : "not found on PATH — needed for `stage` and `publish`",
-      wrangler ? undefined : "npm install -g wrangler (no `wrangler login` needed; the CLI gets a token from your Availabooks account)");
 
     let edge = null;
     try {
@@ -110,8 +109,22 @@ Exits with code 3 if anything required is missing.`,
           onOwn || !own ? undefined
             : branch === MANUSCRIPT_BRANCH ? "Edit on your draft branch, not the shared manuscript: `availabooks build` switches you to it."
               : undefined);
+        // What's checked out; publish and stage check origin's copy too.
+        const workflow = path.join(bookDir, ...WORKFLOW_PATH.split("/"));
+        const text = fs.existsSync(workflow) ? fs.readFileSync(workflow, "utf8") : "";
+        if (!text) {
+          add("publishing", "info", "not set up on GitHub yet — the first `publish` sets it up (and `stage` works meanwhile)");
+        } else if ("error" in planWorkflow(text, false)) {
+          add("publishing", "warn", `${WORKFLOW_PATH} is another workflow, so \`stage\` and \`publish\` won't replace it`,
+            "availabooks ci setup --force, or rename your workflow");
+        } else if (Object.keys(planWorkflow(text, false).files).length || Object.keys(planWorkflow(text, true).files).length) {
+          add("publishing", "info", "an older publish workflow — the next `publish` updates it (`stage` works meanwhile)");
+        } else {
+          add("publishing", "ok", "publishes to availabooks.org from GitHub Actions");
+        }
       } else {
         add("branch", "info", "not a git repo — no draft/manuscript workflow");
+        add("publishing", "warn", "not a git repo — books publish from GitHub", "Ask an AvailaBooks superuser to set up its repository.");
       }
     }
 

@@ -8,7 +8,7 @@ const { ensurePagefindBinary } = require("./pagefindBinary");
  * is the static/client-side replacement for Blogger's feed-API search
  * (MIGRATION_NOTES.md's "Add static search (Pagefind)" step) — the built
  * pagefind/ folder ships as part of the same Cloudflare Pages deploy as the
- * rest of versionOutDir (see wrangler.js's deployToPages, a whole-directory
+ * rest of versionOutDir (the publish workflow uploads it as a whole directory,
  * snapshot upload), and tools/system-files/dev/system.js's searchBook() loads
  * it client-side via a relative `./pagefind/pagefind.js` import.
  *

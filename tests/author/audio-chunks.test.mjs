@@ -5,7 +5,8 @@ import { createRequire } from "node:module";
 import { describe, it } from "node:test";
 
 const require = createRequire(import.meta.url);
-const cheerio = require("cheerio");
+// cheerio is a dependency of author/core, installed in its node_modules only.
+const cheerio = createRequire(new URL("../../author/core/package.json", import.meta.url))("cheerio");
 const { splitSentences, chunkSentences, injectChapterAudio } = require("../../author/core/html.js");
 
 const texts = (text) => splitSentences(text).map((sentence) => sentence.text.trim());

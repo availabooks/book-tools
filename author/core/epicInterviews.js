@@ -106,6 +106,47 @@ function unpublishableLinks(bookDir) {
 }
 
 /**
+ * Each interviews/<id>.md as the body EPIC's PUT /api/interviews/<book>/<id>
+ * takes ({ title, book_title, chapter_url, system, html }). An interview that
+ * can't be rendered is reported in `failures` instead.
+ * @param {string} bookDir
+ * @param {object} config - Parsed config.json.
+ * @param {(text: string) => void} log
+ * @returns {Promise<{ interviews: { id: string, body: object }[], failures: { id: string, message: string }[] }>}
+ */
+async function renderInterviews(bookDir, config, log) {
+  const interviews = [];
+  const failures = [];
+  for (const { id, file } of listInterviewFiles(bookDir)) {
+    try {
+      if (!INTERVIEW_ID.test(id)) {
+        throw new Error("the file name must be the interview's id: letters, digits, - and _.");
+      }
+      const markdown = fs.readFileSync(file, "utf8");
+      const html = interviewDivHtml(await convertMarkdownToHtml(markdown, 0), id);
+      const chapterUrl = chapterUrlFor(bookDir, config, id);
+      if (!chapterUrl) {
+        log(`  Warning: no chapter has a ::: {.interview #${id}} block, so the EPIC page won't link back to one.`);
+      }
+      interviews.push({
+        id,
+        body: {
+          title: interviewTitle(markdown) || "Interview practice",
+          book_title: config.title || "",
+          chapter_url: chapterUrl,
+          // the same rule as staticSite.js's systemVersionFor
+          system: config.system === "stable" ? "stable" : "dev",
+          html,
+        },
+      });
+    } catch (error) {
+      failures.push({ id, message: error.message || String(error) });
+    }
+  }
+  return { interviews, failures };
+}
+
+/**
  * Publishes every interviews/<id>.md to EPIC. Resolves to the pages'
  * URLs; rejects when any interview couldn't be published.
  * @param {string} bookDir
@@ -129,30 +170,19 @@ async function publishInterviews(bookDir, config, log) {
   // loaded here so Node tests can use the rest of this file without VS Code
   const authClient = require("./authClient");
   const grant = await authClient.requestEpicGrant(book, log);
-  const urls = [];
+  const { interviews, failures: renderFailures } = await renderInterviews(bookDir, config, log);
   const failures = [];
-  for (const { id, file } of files) {
+  for (const { id, message } of renderFailures) {
+    failures.push(id);
+    log(`  ${id}: not published. ${message}`);
+  }
+  const urls = [];
+  for (const { id, body } of interviews) {
     try {
-      if (!INTERVIEW_ID.test(id)) {
-        throw new Error("the file name must be the interview's id: letters, digits, - and _.");
-      }
-      const markdown = fs.readFileSync(file, "utf8");
-      const html = interviewDivHtml(await convertMarkdownToHtml(markdown, 0), id);
-      const chapterUrl = chapterUrlFor(bookDir, config, id);
-      if (!chapterUrl) {
-        log(`  Warning: no chapter has a ::: {.interview #${id}} block, so the EPIC page won't link back to one.`);
-      }
       const response = await fetch(`${EPIC_ORIGIN}/api/interviews/${book}/${id}`, {
         method: "PUT",
         headers: { Authorization: `Bearer ${grant.exp}.${grant.sig}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: interviewTitle(markdown) || "Interview practice",
-          book_title: config.title || "",
-          chapter_url: chapterUrl,
-          // the same rule as staticSite.js's systemVersionFor
-          system: config.system === "stable" ? "stable" : "dev",
-          html,
-        }),
+        body: JSON.stringify(body),
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -179,5 +209,6 @@ module.exports = {
   chapterUrlFor,
   interviewDivHtml,
   unpublishableLinks,
+  renderInterviews,
   publishInterviews,
 };

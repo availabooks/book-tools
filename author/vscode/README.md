@@ -1,10 +1,12 @@
 # Availabooks Author Tools (VS Code / Cursor)
 
-Native build/preview/deploy commands for Availabooks authors — no Python
-environment and no access to `tools/system-files/` required. Builds a book's chapters
-(and assessments, if any) into a static site and deploys it to the book's own
-Cloudflare Pages project. Does not shell out to Python or touch anything
-under `tools/`.
+Native build/preview/publish commands for Availabooks authors — no Python
+environment and no access to `tools/system-files/` required. Builds a book's
+chapters (and assessments, if any) into a static site for local preview.
+Staging and publishing happen on GitHub: the book's repository runs
+AvailaBooks' shared workflow ([availabooks/book-ci](https://github.com/availabooks/book-ci)),
+so nothing is uploaded from your computer and no Cloudflare credential ever
+reaches it. Does not shell out to Python or touch anything under `tools/`.
 
 The build, git, deploy, and sign-in logic lives in [`../core`](../core)
 (`availabooks-author-core`), which the `availabooks` CLI in [`../cli`](../cli)
@@ -28,11 +30,11 @@ just this monorepo.
   must be installed and on your PATH, matching your installed pandoc version.
   It's run as a pandoc filter on every chapter build to number formal figures
   and resolve figure references — see "Formal figures" below.
-- **[Wrangler](https://developers.cloudflare.com/workers/wrangler/)** must be
-  installed and on your PATH (`npm install -g wrangler`) to use "Stage
-  Preview Online" and "Publish Manuscript to Web". You don't need to run
-  `wrangler login`: the extension gets a short-lived Cloudflare token from
-  your Availabooks account, so you need publish access to the book.
+- **Publish access to the book** (as an owner with the `publish-book`
+  permission), for "Stage Preview Online" and "Publish Manuscript to Web".
+  The book's GitHub repository does the work; a book that isn't set up for
+  that yet is set up by its first publish, which adds
+  `.github/workflows/publish.yml` and links the repository to the book.
 - **Git** must be installed and on your PATH for a book that has its own git
   repo (the normal case) — used for the draft/manuscript workflow (see
   "Version Control" below).
@@ -206,18 +208,17 @@ never edit the shared manuscript directly. Task reference:
   - **Build Preview** always builds the whole book.
   - **Open Preview Locally** opens that branch's `index.html` with the "Live
     Server" extension. Pick a version too, for a book with more than one.
-  - **Stage Preview Online** builds the branch fresh and uploads it to
-    Cloudflare Pages as a preview deployment named after the branch, for
-    example `https://manuscript.book-<slug>.pages.dev` or
-    `https://draft-<your-name>.book-<slug>.pages.dev`. Anyone with the link
-    can view it, so it's a way to share a preview with co-authors or
-    reviewers. It never changes `availabooks.org/<slug>`. Staging uses the
-    same publish token as publishing, so it needs publish access to the book.
-- **Publish** → **Publish Manuscript to Web** builds the latest shared
-  `manuscript` branch and makes it live at `availabooks.org/<slug>`. Only
-  the manuscript can be published, so a draft has to be merged first.
-  Cloudflare can't promote a staged preview to the live site, so publishing
-  always rebuilds the manuscript on your machine.
+  - **Stage Preview Online** saves your draft (when staging it) and pushes
+    the branch to a `stage-*` branch, which GitHub builds and deploys as a
+    preview, for example `https://stage-manuscript.book-<slug>.pages.dev` or
+    `https://stage-<your-name>.book-<slug>.pages.dev`. It waits for the run
+    (usually 2-4 minutes). Anyone with the link can view it, so it's a way to
+    share a preview with co-authors or reviewers. It never changes
+    `availabooks.org/<slug>`.
+- **Publish** → **Publish Manuscript to Web** saves your draft and merges it
+  into the shared `manuscript` branch (asking what to keep if it conflicts),
+  then pushes a fresh commit to `manuscript`, which GitHub builds and makes
+  live at `availabooks.org/<slug>`, and waits for the run.
 - **Manage Access** → add or remove who can publish this book.
 - **AI Prompts** → click a ready-made prompt to copy it to your clipboard, for
   pasting into an AI coding session about this book.

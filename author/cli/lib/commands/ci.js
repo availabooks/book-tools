@@ -1,45 +1,15 @@
 const fs = require("fs");
 const path = require("path");
 
+const authClient = require("availabooks-author-core/authClient");
 const { githubRepoFor } = require("availabooks-author-core/github");
-const { resolveBook } = require("../context");
+const { CALLER_WORKFLOW, WORKFLOW_PATH, SITE_REPOSITORY } = require("availabooks-author-core/ciWorkflow");
+const { initAuth, resolveBook, translateAuthError } = require("../context");
 const { runSubcommand } = require("../subcommand");
 const { CliError, usageError } = require("../output");
 
-const WORKFLOW_FILE = path.join(".github", "workflows", "publish.yml");
-const SITE_REPOSITORY = "availabooks/site";
+const WORKFLOW_FILE = path.join(...WORKFLOW_PATH.split("/"));
 const SITE_CATALOG_URL = `https://github.com/${SITE_REPOSITORY}/blob/main/catalog.json`;
-
-// The book repo's side of github.com/availabooks/site: a push to manuscript asks the site to
-// rebuild, and the site builds every listed book from its manuscript branch. Nothing is built
-// or uploaded here, so the book repo needs no Cloudflare access, only SITE_DISPATCH_TOKEN.
-const CALLER_WORKFLOW = `# Asks availabooks.org to rebuild when the manuscript changes.
-# The site (github.com/${SITE_REPOSITORY}) builds this book from its manuscript branch
-# and serves it at availabooks.org/<appSlug>/ once it's listed in the site's catalog.json.
-# Needs the SITE_DISPATCH_TOKEN repository secret: a token that can trigger github.com/availabooks/site.
-name: Publish
-
-on:
-  push:
-    branches: [manuscript]
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Ask availabooks.org to rebuild
-        env:
-          GH_TOKEN: \${{ secrets.SITE_DISPATCH_TOKEN }}
-        run: |
-          gh api repos/${SITE_REPOSITORY}/dispatches \\
-            -f event_type=book-published \\
-            -F "client_payload[repository]=\${{ github.repository }}" \\
-            -F "client_payload[sha]=\${{ github.sha }}"
-`;
 
 function slugFor(config) {
   if (!config.appSlug) {
@@ -51,18 +21,44 @@ function slugFor(config) {
 }
 
 async function show({ flags, out }) {
-  const { bookDir, config } = resolveBook(flags.book);
+  const { config } = resolveBook(flags.book);
+  initAuth(out);
   const slug = slugFor(config);
-  const repository = githubRepoFor(bookDir);
-  const hasWorkflow = fs.existsSync(path.join(bookDir, WORKFLOW_FILE));
-  const lines = [
-    repository ? `This book's repository is github.com/${repository}.` : "This book's git origin isn't on GitHub.",
-    hasWorkflow
-      ? `${WORKFLOW_FILE} is set up: pushes to manuscript rebuild availabooks.org/${slug}/.`
-      : `No ${WORKFLOW_FILE} yet. Run \`availabooks ci setup\` to add it.`,
-    `The book appears on availabooks.org once ${SITE_CATALOG_URL} lists { "slug": "${slug}", "repository": "${repository || "owner/repo"}" }.`,
-  ];
-  out.result({ slug, repository, workflow: hasWorkflow }, lines.join("\n"));
+  const { repository } = await authClient.getBookRepository(slug, out.log);
+  out.result(
+    { slug, repository },
+    repository
+      ? `'${slug}' stages previews from github.com/${repository}. Pushes to its manuscript branch go live on availabooks.org once ${SITE_CATALOG_URL} lists it.`
+      : `No repository is linked to '${slug}' for staging previews yet. Link one with \`availabooks ci link\`.`,
+  );
+}
+
+async function link({ args, flags, out }) {
+  if (args.length > 1) {
+    throw usageError("availabooks ci link [owner/repo]");
+  }
+  const { bookDir, config } = resolveBook(flags.book);
+  const repository = args[0] || githubRepoFor(bookDir);
+  if (!repository) {
+    throw usageError(
+      "This book's git origin isn't on GitHub, so say which repository publishes it: availabooks ci link <owner/repo>.",
+    );
+  }
+  initAuth(out);
+  const slug = slugFor(config);
+  const result = await authClient.setBookRepository(slug, repository, out.log);
+  out.result(
+    result,
+    `Linked github.com/${result.repository} to '${slug}'. Its Actions runs of availabooks/book-ci can now stage previews of this book.`,
+  );
+}
+
+async function unlink({ flags, out }) {
+  const { config } = resolveBook(flags.book);
+  initAuth(out);
+  const slug = slugFor(config);
+  const result = await authClient.setBookRepository(slug, null, out.log);
+  out.result(result, `No repository stages previews of '${slug}' now.`);
 }
 
 async function setup({ flags, out }) {
@@ -75,32 +71,40 @@ async function setup({ flags, out }) {
   fs.writeFileSync(file, CALLER_WORKFLOW, "utf8");
   out.result(
     { file },
-    `Wrote ${file}.\nCommit it to manuscript. The repository needs the SITE_DISPATCH_TOKEN secret (Settings → Secrets ` +
-      `and variables → Actions), and the book must be listed in ${SITE_CATALOG_URL}.`,
-  );
-}
-
-function retired() {
-  throw usageError(
-    `Books aren't linked through the app any more: ${SITE_CATALOG_URL} lists which repository publishes each book.`,
+    `Wrote ${file}.\nCommit it to manuscript. The repository needs the SITE_DISPATCH_TOKEN secret (Settings → Secrets and ` +
+      `variables → Actions), and the book must be listed in ${SITE_CATALOG_URL}. Staging previews also needs \`availabooks ci link\`.`,
   );
 }
 
 module.exports = {
   name: "ci",
   summary: "Publish from GitHub: pushes to manuscript update availabooks.org.",
-  usage: `availabooks ci <show|setup> [options]
+  usage: `availabooks ci <show|link|unlink|setup> [options]
 
 availabooks.org is built on GitHub (github.com/${SITE_REPOSITORY}) from each
-listed book's manuscript branch. A book repo only needs a small workflow that
-asks the site to rebuild when manuscript changes.
+listed book's manuscript branch. A book repo has a small workflow that asks
+the site to rebuild when manuscript changes, and builds stage-* branches as
+unlisted previews with AvailaBooks' shared workflow
+(github.com/availabooks/book-ci). Nothing needs installing here.
 
-  show                Where this book publishes from and what's still missing.
-  setup [--force]     Add .github/workflows/publish.yml to the book.`,
+\`publish\` adds the workflow by itself the first time, so these are for doing
+it by hand or changing it.
+
+  show                The repository linked to this book for previews, if any.
+  link [owner/repo]   Let that repository's runs stage previews of this book
+                      (default: this book's GitHub origin). Only a book owner can.
+  unlink              Stop any repository staging previews of it.
+  setup [--force]     Add .github/workflows/publish.yml to the book.
+
+show, link and unlink need \`availabooks login\`.`,
   options: {
     force: { type: "boolean" },
   },
   async run(ctx) {
-    await runSubcommand("ci", ctx, { show, setup, link: retired, unlink: retired });
+    try {
+      await runSubcommand("ci", ctx, { show, link, unlink, setup });
+    } catch (error) {
+      throw translateAuthError(error);
+    }
   },
 };

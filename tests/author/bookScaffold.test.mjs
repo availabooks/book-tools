@@ -70,3 +70,25 @@ describe("book scaffolding", () => {
     assert.equal(read("CLAUDE.md"), "Me too.\n");
   });
 });
+
+describe("author/shared/new-book.json (the template the app's connector reads)", () => {
+  const { newBookTemplate, newBookStubFiles } = require("../../author/core/bookScaffold.js");
+  const published = JSON.parse(fs.readFileSync(new URL("../../author/shared/new-book.json", import.meta.url), "utf8"));
+
+  it("is up to date (node author/core/scripts/write-new-book-template.js)", () => {
+    assert.deepEqual(published, newBookTemplate());
+  });
+
+  it("filled in as its $comment says, gives exactly the stub's files", () => {
+    const values = { title: 'The "Big" Book\\of Things', slug: "big-book", author: "Ada Lovelace" };
+    const filled = Object.fromEntries(
+      Object.entries(published.files).map(([file, text]) => [
+        file,
+        text.replace(/\{\{(title|slug|author)\}\}/g, (_, key) =>
+          file.endsWith(".json") ? JSON.stringify(values[key]).slice(1, -1) : values[key],
+        ),
+      ]),
+    );
+    assert.deepEqual(filled, newBookStubFiles({ title: values.title, slug: values.slug, authors: [values.author] }));
+  });
+});

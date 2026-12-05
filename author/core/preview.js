@@ -57,23 +57,19 @@ async function buildBranch(bookDir, config, target, authorName, log, buildOption
 }
 
 /**
- * Builds `target` fresh (see buildBranch) and stages it online as a Cloudflare
- * Pages preview deployment on the same-named branch (see stagePreview);
- * availabooks.org/<slug> is left alone. A book without a git repo only has
- * the manuscript, so it stages there. Remembers the URL (see stagedPreviews.js).
+ * Stages `target` online as an unlisted preview (see staticDeploy.stagePreview:
+ * GitHub Actions builds it; availabooks.org/<slug> is left alone) and
+ * remembers the URL (see stagedPreviews.js), so audio can narrate it.
  * @param {string} bookDir
  * @param {object} config
- * @param {string} target
- * @param {{firstName: string, lastName: string} | undefined} authorName
+ * @param {string} target - MANUSCRIPT_BRANCH or a "draft-*" branch name.
  * @param {(text: string) => void} log
- * @returns {Promise<{ url: string, branch: string, outDir: string, chapterCount: number, assessmentCount: number }>}
+ * @returns {Promise<{ url: string, branch: string }>}
  */
-async function buildAndStage(bookDir, config, target, authorName, log) {
-  const built = await buildBranch(bookDir, config, target, authorName, log, { standalone: true });
-  const branch = isGitRepo(bookDir) ? target : MANUSCRIPT_BRANCH;
-  const url = await stagePreview(bookDir, config, built.outDir, branch, log);
-  rememberStagedPreview(bookDir, branch, url);
-  return { ...built, url, branch };
+async function stage(bookDir, config, target, log) {
+  const url = await stagePreview(bookDir, config, target, log);
+  rememberStagedPreview(bookDir, target, url);
+  return { url, branch: target };
 }
 
-module.exports = { buildBranch, buildAndStage };
+module.exports = { buildBranch, stage };

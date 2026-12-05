@@ -10,6 +10,7 @@ const { openBookInfoEditor } = require("./bookInfoEditor");
 const { openAudioManager, closeAudioManagers } = require("./audioManager");
 const audioHost = require("availabooks-author-core/audioHost");
 const { deployPreview, deployInterviews, stagePreview } = require("./staticDeploy");
+const { shareBeforePublish } = require("./publishFlow");
 const {
   PUBLIC_SITE_ORIGIN: NARRATION_SITE_ORIGIN,
   fetchSiteChapters,
@@ -315,10 +316,9 @@ async function buildPreviewFor(bookDir, config, target, authorName, runLog, buil
 }
 
 /**
- * Builds a fresh preview of `target` (see buildPreviewFor), then stages it
- * online as a Cloudflare Pages preview deployment on the same-named branch
- * (see staticDeploy.stagePreview) — availabooks.org/<slug> is left alone.
- * A book without a git repo only has the manuscript, so it stages there.
+ * Stages `target` online as an unlisted preview: the book's GitHub
+ * repository builds and deploys it from a stage-* branch (see
+ * staticDeploy.stagePreview) — availabooks.org/<slug> is left alone.
  * @param {string} bookDir
  * @param {object} config
  * @param {string} target - MANUSCRIPT_BRANCH or a "draft-*" branch name.
@@ -326,9 +326,8 @@ async function buildPreviewFor(bookDir, config, target, authorName, runLog, buil
  * @param {(text: string) => void} runLog
  */
 async function buildAndStagePreview(bookDir, config, target, authorName, runLog) {
-  const outDir = await buildPreviewFor(bookDir, config, target, authorName, runLog, { standalone: true });
   const branch = isGitRepo(bookDir) ? target : MANUSCRIPT_BRANCH;
-  const stagedUrl = await stagePreview(bookDir, config, outDir, branch, runLog);
+  const stagedUrl = await stagePreview(bookDir, config, branch, runLog);
   rememberStagedPreview(bookDir, branch, stagedUrl);
   return stagedUrl;
 }
@@ -342,7 +341,7 @@ const STAGED_PREVIEWS_KEY_PREFIX = "authorTools.stagedPreviews:";
  * Audio" can narrate the staged site before it's published.
  * @param {string} bookDir
  * @param {string} branch
- * @param {string} url - The *.pages.dev alias URL wrangler printed.
+ * @param {string} url - The preview's *.pages.dev URL.
  */
 function rememberStagedPreview(bookDir, branch, url) {
   const key = `${STAGED_PREVIEWS_KEY_PREFIX}${bookDir}`;
@@ -1674,7 +1673,8 @@ class AuthorToolsController {
   }
 
   /**
-   * Publishes the manuscript to production.
+   * Merges the author's draft into the manuscript (asking how to settle any
+   * conflict), then publishes the manuscript to production.
    */
   handlePublishManuscript() {
     const ctx = this.requireBookAndConfig();
@@ -1687,6 +1687,7 @@ class AuthorToolsController {
       if (authorName === null) {
         return;
       }
+      await shareBeforePublish(ctx.bookDir, ctx.config, runLog);
       await deployPreview(ctx.bookDir, ctx.config, runLog);
     });
   }
@@ -2680,6 +2681,7 @@ function activate(context) {
       withBookAndConfig((bookDir, config) =>
         runWithProgress("Publishing the manuscript to production…", async () => {
           log(`$ publish manuscript to production (in ${bookDir})\n`);
+          await shareBeforePublish(bookDir, config, log);
           await deployPreview(bookDir, config, log);
           log("\nDone.");
         }),

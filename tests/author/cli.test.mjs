@@ -214,10 +214,15 @@ describe("draft workflow (local git remote)", () => {
       assert.equal(git(book, "show", "origin/manuscript:chapters/01-one.md"), "MANUSCRIPT SIDE");
     });
 
-    test("publish --share stops the same way before deploying anything", () => {
-      const { code, json } = cli(["publish", "--share"], { cwd: book, signedIn: true });
+    test("publish merges the draft by default, so it stops the same way before deploying anything", () => {
+      const { code, json } = cli(["publish"], { cwd: book, signedIn: true });
       assert.equal(code, 3);
       assert.equal(json.error.code, "merge_conflict");
+      assert.equal(git(book, "show", "origin/manuscript:chapters/01-one.md"), "MANUSCRIPT SIDE");
+    });
+
+    test("publish still accepts --share", () => {
+      assert.equal(cli(["publish", "--share"], { cwd: book, signedIn: true }).code, 3);
     });
 
     test("--on-conflict rejects unknown strategies", () => {
@@ -257,7 +262,7 @@ describe("agent-guide", () => {
   const { content } = cli(["agent-guide"]).json;
 
   test("covers local preview, staging, and publishing", () => {
-    for (const phrase of ["availabooks build", "availabooks serve", "availabooks stage", "availabooks publish", "publish --share", "--on-conflict", "login --no-wait"]) {
+    for (const phrase of ["availabooks build", "availabooks serve", "availabooks stage", "availabooks publish", "publish --skip-draft", "--on-conflict", "login --no-wait"]) {
       assert.ok(content.includes(phrase), `missing: ${phrase}`);
     }
   });
@@ -308,26 +313,77 @@ describe("publishing from GitHub Actions", () => {
     assert.ok(!fs.existsSync(path.join(out, "index.html")));
   });
 
-  test("ci setup writes the workflow that asks the site to rebuild, once", () => {
+  test("ci setup writes the caller workflow once", () => {
     const { code, json } = cli(["ci", "setup"], { cwd: book });
     assert.equal(code, 0);
     const text = fs.readFileSync(json.file, "utf8");
-    assert.match(text, /branches: \[manuscript\]/);
-    assert.match(text, /gh api repos\/availabooks\/site\/dispatches/);
-    assert.match(text, /event_type=book-published/);
-    assert.match(text, /secrets\.SITE_DISPATCH_TOKEN/);
+    assert.match(text, /uses: availabooks\/book-ci\/\.github\/workflows\/publish\.yml@v1/);
+    assert.match(text, /id-token: write/);
+    assert.match(text, /group: publish-\$\{\{ github\.ref \}\}/);
+    assert.match(text, /branches: \[manuscript, "stage-\*"\]/);
     assert.equal(cli(["ci", "setup"], { cwd: book }).code, 1);
     assert.equal(cli(["ci", "setup", "--force"], { cwd: book }).code, 0);
   });
 
-  test("ci show works without an account and reports the workflow", () => {
-    const { code, json } = cli(["ci", "show"], { cwd: book });
-    assert.equal(code, 0);
-    assert.equal(json.slug, "t");
-    assert.equal(json.workflow, true);
+  test("ci show needs an account", () => {
+    assert.equal(cli(["ci", "show"], { cwd: book }).code, 4);
+  });
+});
+
+describe("publish and stage set up the GitHub workflow (local git remote)", () => {
+  const origin = path.join(root, "gh", "origin.git");
+  const book = path.join(root, "gh", "books", "t");
+
+  function remoteBranches() {
+    return git(origin, "for-each-ref", "--format=%(refname:short)", "refs/heads").split("\n").sort();
+  }
+
+  before(() => {
+    fs.mkdirSync(path.dirname(origin), { recursive: true });
+    git(root, "init", "-q", "--bare", "-b", "manuscript", origin);
+    git(path.dirname(origin), "clone", "-q", origin, book);
+    git(book, "checkout", "-q", "-b", "manuscript");
+    writeBook(book);
+    git(book, "add", "-A");
+    git(book, "commit", "-qm", "init");
+    git(book, "push", "-q", "-u", "origin", "manuscript");
   });
 
-  test("ci link is retired in favour of the site's catalog.json", () => {
-    assert.notEqual(cli(["ci", "link", "a/b"], { cwd: book }).code, 0);
+  test("doctor says the first publish sets the book up", () => {
+    const { json } = cli(["doctor"], { cwd: book, signedIn: true });
+    const check = json.checks.find((c) => c.name === "publishing");
+    assert.equal(check.status, "info");
+    assert.match(check.detail, /first `publish` sets it up/);
+    assert.ok(!json.checks.some((c) => c.name === "wrangler"));
+  });
+
+  describe("with someone else's publish.yml", () => {
+    before(() => {
+      fs.mkdirSync(path.join(book, ".github", "workflows"), { recursive: true });
+      fs.writeFileSync(path.join(book, ".github", "workflows", "publish.yml"), "name: Lint\non: push\njobs: {}\n");
+      git(book, "add", "-A");
+      git(book, "commit", "-qm", "their workflow");
+      git(book, "push", "-q", "origin", "manuscript");
+    });
+
+    test("publish won't replace it, and pushes nothing", () => {
+      const before = git(origin, "rev-parse", "manuscript");
+      const { code, json } = cli(["publish"], { cwd: book, signedIn: true });
+      assert.equal(code, 1);
+      assert.match(json.error.message, /wasn't replaced/);
+      assert.equal(git(origin, "rev-parse", "manuscript"), before);
+    });
+
+    test("stage won't either, and creates no branch", () => {
+      const { code, json } = cli(["stage", "--branch", "manuscript"], { cwd: book, signedIn: true });
+      assert.equal(code, 1);
+      assert.match(json.error.message, /ci setup --force/);
+      assert.deepEqual(remoteBranches().filter((name) => name.startsWith("stage-")), []);
+    });
+
+    test("doctor warns about it", () => {
+      const check = cli(["doctor"], { cwd: book, signedIn: true }).json.checks.find((c) => c.name === "publishing");
+      assert.equal(check.status, "warn");
+    });
   });
 });

@@ -1,21 +1,39 @@
+const fs = require("fs");
 const path = require("path");
 
-const { buildStaticSite } = require("./staticSite");
-const { manuscriptOutDirFor } = require("./book");
-const { isGitRepo, checkoutForBuild, returnToOwnDraft, MANUSCRIPT_BRANCH } = require("./git");
-const { ensurePagesProject, deployToPages } = require("./wrangler");
+const {
+  isGitRepo,
+  checkoutForBuild,
+  returnToOwnDraft,
+  draftBranchNameFor,
+  ensureOnOwnDraftBranch,
+  saveDraftToCloud,
+  pushFreshCommit,
+  remoteFileText,
+  runGit,
+  unsharedDraftPaths,
+  labelConflictingPaths,
+  GitError,
+  MANUSCRIPT_BRANCH,
+} = require("./git");
+const { githubRepoFor } = require("./github");
+const { WORKFLOW_PATH, SITE_REPOSITORY, planWorkflow } = require("./ciWorkflow");
 const authClient = require("./authClient");
 const { publishInterviews } = require("./epicInterviews");
 
 // Cloudflare Pages project names: lowercase letters, digits, hyphens; can't
-// start/end with a hyphen. Validating here also keeps this value safe to
-// pass through wrangler.js's shell:true invocation.
+// start/end with a hyphen.
 const PROJECT_NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 // Reader-facing origin: github.com/availabooks/site serves each listed book
-// at availabooks.org/<slug>/, built from its manuscript branch. The per-book
-// Pages projects below are only for staged previews.
+// at availabooks.org/<slug>/, built from its manuscript branch.
 const PUBLIC_SITE_ORIGIN = "https://availabooks.org";
+const SITE_ACTIONS_URL = `https://github.com/${SITE_REPOSITORY}/actions`;
+const SITE_CATALOG_URL = `https://github.com/${SITE_REPOSITORY}/blob/main/catalog.json`;
+
+// How long stage waits for GitHub Actions, and how often it asks. for GitHub Actions, and how often they ask.
+const RUN_TIMEOUT_MS = 20 * 60 * 1000;
+const RUN_POLL_MS = 10 * 1000;
 
 /**
  * Resolves the Cloudflare Pages project name for a book: config.json's
@@ -73,79 +91,224 @@ function catalogEntryFor(config) {
   return entry;
 }
 
+const NOT_A_REPO =
+  "This book isn't a git repository. Books publish from GitHub, so it needs one: ask an AvailaBooks superuser to set it up (`availabooks admin repo`).";
+
 /**
- * Publishes a book to production. availabooks.org is built from each listed
- * book's shared "manuscript" branch on GitHub (github.com/availabooks/site):
- * a push to manuscript makes the book repo's workflow ask the site to
- * redeploy. So publishing here means checking out manuscript (synced to
- * origin/manuscript; shareBeforePublish has already merged and pushed the
- * author's draft) and building it locally the same way the site will, so a
- * chapter that doesn't build shows up now rather than in the site's run.
- * Nothing is uploaded from this machine.
+ * What to add to the commit pushed from origin/<branch> so GitHub can build
+ * it: nothing when its workflow is set up, or the publish workflow when it
+ * isn't (see ciWorkflow.planWorkflow). Logs when it sets the book up. Needs
+ * a fetch first.
+ * @param {string} bookDir
+ * @param {string} branch
+ * @param {boolean} staging
+ * @param {(text: string) => void} log
+ */
+async function workflowFilesFor(bookDir, branch, staging, log) {
+  const plan = planWorkflow(await remoteFileText(bookDir, branch, WORKFLOW_PATH), staging);
+  if ("error" in plan) {
+    throw new Error(plan.error);
+  }
+  if (Object.keys(plan.files).length) {
+    log(
+      staging
+        ? `  '${branch}' can't stage from GitHub yet, so this stage adds ${WORKFLOW_PATH} (only to the scratch stage branch).`
+        : `  Setting this book up to publish from GitHub: this publish adds ${WORKFLOW_PATH} to '${branch}'.`,
+    );
+  }
+  return plan.files;
+}
+
+/**
+ * Makes sure the book's GitHub repository is the one linked to it in the app
+ * (see ci.js's `ci link`), linking it as the signed-in author if it isn't
+ * linked yet. Linking again also records the signed-in author as who
+ * vouches for the repository, which links made before that was recorded
+ * need. Refuses, instead of relinking, when the book is linked to another
+ * repository.
+ * @param {string} bookDir
+ * @param {string} slug
+ * @param {(text: string) => void} log
+ */
+async function ensureRepositoryLinked(bookDir, slug, log) {
+  const repository = githubRepoFor(bookDir);
+  if (!repository) {
+    throw new Error("This book's git origin isn't on GitHub, so GitHub can't publish it.");
+  }
+  const { repository: linked } = await authClient.getBookRepository(slug);
+  if (linked && linked.toLowerCase() !== repository.toLowerCase()) {
+    throw new Error(
+      `'${slug}' publishes from github.com/${linked}, not this book's github.com/${repository}. If that's wrong, a book owner can run \`availabooks ci link\` here.`,
+    );
+  }
+  if (!linked) {
+    log(`  Linking github.com/${repository} to '${slug}', so its runs can publish it.`);
+  }
+  await authClient.setBookRepository(slug, repository);
+}
+
+/**
+ * pushFreshCommit, explaining GitHub's refusal to take a workflow file from
+ * a git login without the "workflow" permission.
+ * @param {string} bookDir
+ * @param {Parameters<typeof pushFreshCommit>[1]} options
+ * @param {(text: string) => void} log
+ */
+async function pushCommit(bookDir, options, log) {
+  try {
+    return await pushFreshCommit(bookDir, options, log);
+  } catch (error) {
+    if (options.files && Object.keys(options.files).length && /workflow/i.test(error instanceof GitError ? error.stderr : String(error))) {
+      throw new Error(
+        `GitHub won't take ${WORKFLOW_PATH} from this computer's git login, which lacks the "workflow" permission. Run \`gh auth refresh -s workflow\` (or sign git in to GitHub again), then try again, or ask a book owner to publish once.`,
+      );
+    }
+    throw error;
+  }
+}
+
+/**
+ * The signed-in author's email and name, which a git-backed book needs to
+ * commit as them.
+ */
+function signedInAuthor() {
+  const email = authClient.signedInEmail();
+  const name = authClient.signedInName();
+  if (!email || !name || !name.firstName || !name.lastName) {
+    throw new Error("Sign in to Availabooks before publishing.");
+  }
+  return { email, name };
+}
+
+/** The book's Actions page on GitHub, for "see the run there" messages. */
+function actionsUrlFor(bookDir) {
+  const repo = githubRepoFor(bookDir);
+  return repo ? `https://github.com/${repo}/actions` : "the repository's Actions tab on GitHub";
+}
+
+/**
+ * Waits until the app has a result for the run of `sha` on `branch` (the
+ * shared workflow's report job sends it), returning the run when it
+ * deployed and throwing when it failed or took too long.
+ * @param {string} bookDir
+ * @param {string} slug
+ * @param {string} branch
+ * @param {string} sha
+ * @param {(text: string) => void} log
+ * @param {{ timeoutMs?: number, pollMs?: number }} [options]
+ */
+async function waitForRun(bookDir, slug, branch, sha, log, { timeoutMs = RUN_TIMEOUT_MS, pollMs = RUN_POLL_MS } = {}) {
+  const started = Date.now();
+  let noted = started;
+  log(`Building on GitHub Actions (${actionsUrlFor(bookDir)}). This usually takes 2-4 minutes...`);
+  for (;;) {
+    const { run } = await authClient.getBookRun(slug, branch);
+    if (run && run.sha === sha) {
+      if (run.status === "deployed") {
+        return run;
+      }
+      throw new Error(`The GitHub Actions run failed, so nothing changed. See why: ${run.runUrl}`);
+    }
+    const elapsed = Date.now() - started;
+    if (elapsed > timeoutMs) {
+      throw new Error(
+        `GitHub Actions hasn't finished after ${Math.round(elapsed / 60000)} minutes. It goes live when the run finishes: ${actionsUrlFor(bookDir)}`,
+      );
+    }
+    if (Date.now() - noted >= 60 * 1000) {
+      log(`  Still building (${Math.round(elapsed / 60000)} min)...`);
+      noted = Date.now();
+    }
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+}
+
+/**
+ * The note a publish ends with when the author's own draft has work the
+ * manuscript doesn't (publish ships only the manuscript), or null. Never
+ * fails the publish: if git can't tell, it says nothing.
+ * @param {string} bookDir
+ * @param {object} config - Parsed config.json, for chapter titles.
+ * @param {string} draftBranch - The signed-in author's draft branch.
+ * @returns {Promise<string | null>}
+ */
+async function unsharedDraftNotice(bookDir, config, draftBranch) {
+  let paths;
+  try {
+    paths = await unsharedDraftPaths(bookDir, draftBranch);
+  } catch {
+    return null;
+  }
+  if (!paths.length) return null;
+  const labels = [...new Set(labelConflictingPaths(paths, config).map((file) => file.label))];
+  const shown = labels.slice(0, 8).map((label) => `  - ${label}`);
+  if (labels.length > shown.length) shown.push(`  - and ${labels.length - shown.length} more`);
+  return [
+    `\nNote: your draft (${draftBranch}) has changes the manuscript doesn't, so they were not published:`,
+    ...shown,
+    "To include them, merge your draft into the manuscript and publish again",
+    "(`availabooks publish` does both unless given --skip-draft).",
+  ].join("\n");
+}
+
+/**
+ * Publishes the shared "manuscript" branch — never a draft — to
+ * availabooks.org/<slug>. availabooks.org is built by github.com/availabooks/site
+ * from every listed book's manuscript branch: this pushes one fresh commit to
+ * manuscript, whose workflow asks the site to redeploy, then publishes the
+ * chapter interviews to EPIC, which link from the chapters. The site doesn't
+ * report back, so this doesn't wait for the deploy; it takes a few minutes.
  *
- * "manuscript" is only ever checked out for the duration of this function —
- * everything after the checkout runs inside a try/finally, so a thrown error
- * partway through (a build failure, a Cloudflare API error, ...) can never
- * strand the repo on "manuscript": returnToOwnDraft always runs before this
- * function returns or throws, returning the author to her own draft branch.
+ * To publish your own work, merge it into manuscript first
+ * (publishFlow.shareBeforePublish). Nothing builds or deploys on this
+ * computer, and no Cloudflare credential ever reaches it.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {object} config - Parsed config.json.
  * @param {(text: string) => void} log - Output sink for progress lines.
+ * @param {{ wait?: boolean }} [options] - wait: false skips publishing the interviews.
+ * @returns {Promise<string>} Where the book goes live.
  */
-async function deployPreview(bookDir, config, log) {
-  const outDir = manuscriptOutDirFor(bookDir);
+async function deployPreview(bookDir, config, log, { wait = true } = {}) {
   const slug = appSlugFor(config);
-
-  const gitBacked = isGitRepo(bookDir);
-  if (!gitBacked) {
-    throw new Error(
-      "availabooks.org publishes books from GitHub, so this book needs to be a git repository under github.com/availabooks first.",
-    );
+  if (!isGitRepo(bookDir)) {
+    throw new Error(NOT_A_REPO);
   }
-  let authorName = null;
-  let stashInfo;
-  if (gitBacked) {
-    authorName = authClient.signedInName();
-    if (!authorName || !authorName.firstName || !authorName.lastName) {
-      throw new Error("Sign in to Availabooks before publishing.");
-    }
-    log(`\nSwitching to the shared '${MANUSCRIPT_BRANCH}' branch...`);
-    try {
-      stashInfo = await checkoutForBuild(bookDir, MANUSCRIPT_BRANCH, log);
-    } catch (error) {
-      throw new Error(
-        `Could not check out the shared '${MANUSCRIPT_BRANCH}' branch — has a draft ever been merged into it? (${error.message || error})`,
-      );
-    }
+  const { email, name } = signedInAuthor();
+
+  log(`\nStarting a publish of '${MANUSCRIPT_BRANCH}' on GitHub...`);
+  await runGit(bookDir, ["fetch", "origin", "--prune"], log);
+  const leftOut = await unsharedDraftNotice(bookDir, config, draftBranchNameFor(name.firstName, name.lastName));
+  const files = await workflowFilesFor(bookDir, MANUSCRIPT_BRANCH, false, log);
+  if (!githubRepoFor(bookDir)) {
+    throw new Error("This book's git origin isn't on GitHub, so availabooks.org can't publish it.");
   }
+  await pushCommit(
+    bookDir,
+    {
+      from: MANUSCRIPT_BRANCH,
+      to: MANUSCRIPT_BRANCH,
+      email,
+      message: `Publish (${name.firstName} ${name.lastName})${Object.keys(files).length ? " and set up publishing from GitHub" : ""}`,
+      files,
+    },
+    log,
+  );
+  const liveUrl = `${PUBLIC_SITE_ORIGIN}/${slug}/`;
+  log(
+    `Pushed. ${liveUrl} updates in a few minutes, once ${SITE_ACTIONS_URL} has rebuilt the site. ` +
+      `A new book shows there only after it's added to ${SITE_CATALOG_URL}.`,
+  );
 
-  try {
-    log(`\nBuilding the manuscript into ${outDir}...`);
-    // Strict: a publish must know where the book's clips are served from.
-    const { chapterCount } = await buildStaticSite(bookDir, config, outDir, log, undefined, { strictAudioHost: true });
-    log(`Built ${chapterCount} chapter page(s).`);
-
-    const liveUrl = `${PUBLIC_SITE_ORIGIN}/${slug}/`;
-    log(
-      `\nThe '${MANUSCRIPT_BRANCH}' branch on GitHub is what availabooks.org shows. Once it has your changes, ` +
-        `${liveUrl} updates within a few minutes (watch the "Deploy availabooks.org" run in github.com/availabooks/site/actions). ` +
-        `A new book appears there only after it's added to the site's catalog.json.`,
-    );
-
-    // The chapters link to these pages, so they go out with the manuscript.
+  if (wait && fs.existsSync(path.join(bookDir, "interviews"))) {
     // A failure here leaves the book published and says how to retry.
     try {
-      await publishInterviews(bookDir, config, log);
+      await deployInterviews(bookDir, config, log);
     } catch (error) {
       log(`\nWarning: ${error.message || error} Publish the interviews again to retry.`);
     }
-
-    return liveUrl;
-  } finally {
-    if (gitBacked) {
-      await returnToOwnDraft(bookDir, authorName.firstName, authorName.lastName, log, stashInfo);
-    }
   }
+  if (leftOut) log(leftOut);
+  return liveUrl;
 }
 
 /**
@@ -180,41 +343,50 @@ async function deployInterviews(bookDir, config, log) {
   }
 }
 
-// Pages branch names for staging: git branch names like "manuscript" or
-// "draft-first-last". Validating here keeps the value safe to pass through
-// wrangler.js's shell:true invocation.
-const STAGING_BRANCH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+/**
+ * The scratch branch a branch is staged from: stage-manuscript, or
+ * stage-<first>-<last> for draft-<first>-<last>. GitHub builds stage-*
+ * branches as previews at stage-<name>.<project>.pages.dev.
+ * @param {string} branch - MANUSCRIPT_BRANCH or a "draft-*" branch.
+ */
+function stageBranchFor(branch) {
+  return `stage-${branch === MANUSCRIPT_BRANCH ? MANUSCRIPT_BRANCH : branch.replace(/^draft-/, "")}`;
+}
 
 /**
- * Stages an already-built preview online: uploads outDir to the book's
- * Cloudflare Pages project as a preview deployment on `branch`, reachable at
- * <branch-alias>.<project>.pages.dev. Unlike deployPreview, this never
- * deploys to "main" and never touches the availabooks.org listing, so
- * availabooks.org/<slug> keeps serving the last published manuscript.
+ * Stages `branch` online as an unlisted preview, without changing
+ * availabooks.org/<slug>: saves the signed-in author's own draft first (when
+ * that's the branch), pushes a fresh commit of it to its stage-* branch, and
+ * waits for GitHub Actions to build and deploy it.
  * @param {string} bookDir - Absolute path to the book folder.
  * @param {object} config - Parsed config.json.
- * @param {string} outDir - Absolute path to the built static site to upload.
  * @param {string} branch - MANUSCRIPT_BRANCH or a "draft-*" branch name.
  * @param {(text: string) => void} log - Output sink for progress lines.
+ * @returns {Promise<string>} The preview's URL.
  */
-async function stagePreview(bookDir, config, outDir, branch, log) {
-  if (branch === "main" || !STAGING_BRANCH_PATTERN.test(branch)) {
-    throw new Error(`Can't stage a preview on the branch '${branch}'.`);
-  }
-  const projectName = pagesProjectNameFor(bookDir, config);
-  const accountId = config.cloudflareAccountId;
+async function stagePreview(bookDir, config, branch, log) {
   const slug = appSlugFor(config);
+  if (!isGitRepo(bookDir)) {
+    throw new Error(NOT_A_REPO);
+  }
+  const { email, name } = signedInAuthor();
+  if (branch === draftBranchNameFor(name.firstName, name.lastName)) {
+    await ensureOnOwnDraftBranch(bookDir, name.firstName, name.lastName, log);
+    await saveDraftToCloud(bookDir, email, branch, log);
+  }
 
-  const { token } = await authClient.requestPublishToken(slug, log);
-
-  log(`\nEnsuring Cloudflare Pages project '${projectName}'...`);
-  await ensurePagesProject(projectName, log, accountId, token, outDir);
-
-  log(`\nStaging '${branch}' online...`);
-  const stagedUrl = await deployToPages(outDir, projectName, log, accountId, token, branch);
-  log(`\nStaged: ${stagedUrl} (${PUBLIC_SITE_ORIGIN}/${slug}/ is unchanged)`);
-
-  return stagedUrl;
+  const stageBranch = stageBranchFor(branch);
+  log(`\nStaging '${branch}' on GitHub (branch ${stageBranch})...`);
+  await runGit(bookDir, ["fetch", "origin", "--prune"], log);
+  const files = await workflowFilesFor(bookDir, branch, true, log);
+  await ensureRepositoryLinked(bookDir, slug, log);
+  const sha = await pushCommit(
+    bookDir,
+    { from: branch, to: stageBranch, email, message: `Stage ${branch}`, force: true, files },
+    log,
+  );
+  const run = await waitForRun(bookDir, slug, stageBranch, sha, log);
+  return run.url;
 }
 
 module.exports = {
@@ -224,4 +396,6 @@ module.exports = {
   deployPreview,
   deployInterviews,
   stagePreview,
+  stageBranchFor,
+  waitForRun,
 };
