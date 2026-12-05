@@ -179,7 +179,7 @@ jobs:
 
       - name: Build
         run: |
-          node tools/author/cli/bin/availabooks.js ci-build --book "books/$SLUG" --out dist --audio pages
+          node tools/author/cli/bin/availabooks.js ci-build --book "books/$SLUG" --out dist --audio pages --beta
           rm -f dist/_redirects
           touch dist/.nojekyll
           size=$(du -sm dist | cut -f1)

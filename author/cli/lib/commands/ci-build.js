@@ -5,13 +5,14 @@ const { buildStaticSite } = require("availabooks-author-core/staticSite");
 const { checkBook } = require("availabooks-author-core/check");
 const { catalogEntryFor } = require("availabooks-author-core/staticDeploy");
 const { renderInterviews, unpublishableLinks } = require("availabooks-author-core/epicInterviews");
+const { addBetaNotes, liveUrlFor } = require("availabooks-author-core/betaNote");
 const { resolveBook } = require("../context");
 const { CliError, EXIT } = require("../output");
 
 module.exports = {
   name: "ci-build",
   summary: "Build the checked-out book for the publish workflow (no git, no sign-in).",
-  usage: `availabooks ci-build --out <dir> [--catalog <file>] [--audio pages|r2] [--book <path>]
+  usage: `availabooks ci-build --out <dir> [--catalog <file>] [--audio pages|r2] [--beta] [--book <path>]
 
 For github.com/availabooks/site, which builds availabooks.org. Builds
 the book exactly as checked out, without switching branches or signing in,
@@ -27,6 +28,9 @@ books/<appSlug>), because narration clips are looked up by folder name.
                     (local/audio-cache/<appSlug>, which the beta workflow fills
                     from the book's audio branch); "r2" leaves them out.
                     Without it, the book's hosting setting is asked of the app.
+  --beta            Mark every page as the book's beta: a note at the top of
+                    the content, linking to the published edition when
+                    availabooks.org/catalog.json lists the book.
   --catalog <file>  Also write the availabooks.org listing details (title,
                     authors, subject, description, chapters) as JSON.
   --interviews <file>
@@ -41,6 +45,7 @@ books/<appSlug>), because narration clips are looked up by folder name.
   options: {
     out: { type: "string" },
     audio: { type: "string" },
+    beta: { type: "boolean" },
     catalog: { type: "string" },
     interviews: { type: "string" },
     report: { type: "string" },
@@ -112,6 +117,13 @@ async function build({ flags, out, problems }) {
     audioHost: flags.audio || undefined,
   });
 
+  let betaPages = 0;
+  if (flags.beta) {
+    const liveUrl = await liveUrlFor(config.appSlug);
+    betaPages = addBetaNotes(outDir, liveUrl);
+    out.log(`Marked ${betaPages} page(s) as the beta${liveUrl ? `, linking to ${liveUrl}` : " (availabooks.org doesn't list this book)"}.`);
+  }
+
   let catalogFile = null;
   if (flags.catalog) {
     catalogFile = path.resolve(flags.catalog);
@@ -138,6 +150,7 @@ async function build({ flags, out, problems }) {
   const data = {
     slug: config.appSlug,
     interviewCount,
+    betaPages,
     outDir,
     catalogFile,
     chapterCount: result.chapterCount,

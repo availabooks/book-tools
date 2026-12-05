@@ -127,6 +127,16 @@ describe("ci-build --audio", () => {
     assert.match(fs.readFileSync(path.join(site, "1.html"), "utf8"), /<meta name="availabooks-clip-base" content="audio\/">/);
   });
 
+  it("with --beta, marks every page as the beta", () => {
+    const bookDir = narratedBook("beta");
+    const dir = path.dirname(path.dirname(bookDir));
+    const result = build(bookDir, "beta-site", "--audio", "r2", "--beta");
+    assert.equal(result.status, 0, result.stderr);
+    for (const name of ["index.html", "1.html"]) {
+      assert.match(fs.readFileSync(path.join(dir, "beta-site", name), "utf8"), /class="beta-note"/, name);
+    }
+  });
+
   it("refuses any other host", () => {
     const result = build(narratedBook("bad"), "site", "--audio", "s3");
     assert.notEqual(result.status, 0);
