@@ -127,9 +127,9 @@
     return Math.floor(total / 60) + ":" + (s < 10 ? "0" : "") + s
   }
 
-  // Narration clips live only on the app. Preview (local.availabooks.org)
-  // does not proxy /audio, so every page loads them from production.
-  var CLIP_ORIGIN = "https://app.availabooks.org"
+  // Narration clips live in R2 at audio.availabooks.org, a copy of each book
+  // repo's `audio` branch, so every page loads them from there.
+  var CLIP_ORIGIN = "https://audio.availabooks.org"
 
   /**
    * Where a book served from its own Pages site keeps its clips, from
@@ -143,7 +143,7 @@
   }
 
   /**
-   * Resolves a lesson clip path to the app that stores narration.
+   * Resolves a lesson clip path to audio.availabooks.org.
    * @param {string} src - Root-relative clip path, or an already-absolute URL.
    */
   function r2ClipUrl(src) {
@@ -153,7 +153,7 @@
 
   /**
    * Where a lesson clip plays from: the book's own site when it serves its
-   * clips, otherwise the app.
+   * clips, otherwise audio.availabooks.org.
    * @param {string} src - Root-relative clip path, or an already-absolute URL.
    */
   function clipUrl(src) {

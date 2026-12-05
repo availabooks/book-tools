@@ -31,7 +31,7 @@ async function until(test, label) {
   assert.fail(`timed out waiting for ${label}`)
 }
 
-const PRODUCTION = "https://app.availabooks.org"
+const PRODUCTION = "https://audio.availabooks.org"
 let dom
 
 afterEach(() => dom && dom.window.close())
@@ -46,7 +46,7 @@ afterEach(() => dom && dom.window.close())
  * @param {(ids: string[]) => string} [options.body] - The chapter's markup; one <p> per clip by default.
  * @param {string} [options.clipBase] - A <meta name="availabooks-clip-base"> value (a book served from its Pages site).
  */
-async function load({ count = 3, exists = () => true, url = "https://app.availabooks.org/blaw/6.html", volume = false, body, clipBase } = {}) {
+async function load({ count = 3, exists = () => true, url = "https://availabooks.org/blaw/6.html", volume = false, body, clipBase } = {}) {
   const ids = Array.from({ length: count }, (_, i) => String.fromCharCode(97 + i))
   const manifest = JSON.stringify(ids.map((id) => ({ id, src: `/audio/blaw/${id}.mp3` })))
   dom = new JSDOM(
@@ -68,7 +68,7 @@ async function load({ count = 3, exists = () => true, url = "https://app.availab
     }
     get src() { return this._src }
     set src(value) {
-      this._src = value ? new URL(value, "https://app.availabooks.org").href : ""
+      this._src = value ? new URL(value, "https://availabooks.org").href : ""
       this.readyState = 0
       this.ended = false
       this.error = null

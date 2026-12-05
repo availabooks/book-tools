@@ -82,8 +82,8 @@ describe("timeline helpers", () => {
   });
 
   it("loads every clip from the app, where narration is stored", () => {
-    assert.equal(clipUrl("/audio/js/0vrhwc.mp3"), "https://app.availabooks.org/audio/js/0vrhwc.mp3");
-    assert.equal(clipUrl("https://app.availabooks.org/audio/js/0vrhwc.mp3"), "https://app.availabooks.org/audio/js/0vrhwc.mp3");
+    assert.equal(clipUrl("/audio/js/0vrhwc.mp3"), "https://audio.availabooks.org/audio/js/0vrhwc.mp3");
+    assert.equal(clipUrl("https://audio.availabooks.org/audio/js/0vrhwc.mp3"), "https://audio.availabooks.org/audio/js/0vrhwc.mp3");
   });
 
   it("loads clips from the book's own site when its page says they are served there", () => {
