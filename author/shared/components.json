@@ -11,16 +11,10 @@
       "usage": "A fenced code block with the info string a-quiz. One question per '1. ...' line; choices 'a) ...', with '*' before the correct one; an optional '> ...' line is the explanation shown after answering.",
       "example": "```a-quiz {randomize=\"true\"}\n1. What score do you need to pass?\na) 60%\n*b) 75%\n> You need 75% to pass.\n```",
       "attributes": {
-        "randomize": "Optional. Present: questions come in random order.",
-        "submit": "Optional. Present (any value, even \"false\"): graded mode, with a Submit button that sends the score to the course gradebook. Needs assessment-id and origin.",
-        "assessment-id": "Required with submit.",
-        "origin": "Required with submit: the app origin, https://app.availabooks.org. It defaults to a local development address."
+        "randomize": "Optional. Present: questions come in random order."
       },
-      "requires": [
-        "Graded mode: a signed-in reader enrolled in a course."
-      ],
       "notes": [
-        "Use practice mode (no submit) unless the author asks for a graded quiz."
+        "Practice only: answers are checked as the reader goes, and nothing is graded or saved. The old submit, assessment-id and origin attributes are ignored."
       ],
       "source": "books/andylabs/chapters/01-becoming-an-electrician.md"
     },
@@ -319,9 +313,9 @@
     {
       "id": "assessment",
       "status": "internal",
-      "title": "Assignment host",
+      "title": "Practice exercise host",
       "file": "dev/assessment.js",
-      "summary": "Runs assignment pages (the toolbar and loading the engine named by assessmentType). The older in-chapter ::: {.assessment-sql} listing it supports is superseded by assignments in the app.",
+      "summary": "Runs practice exercise pages from a book's assessments/*.json (the Upload, Download and Check my work toolbar, and loading the engine named by assessmentType). Nothing is graded: the reader's drafts and checks are kept in their own storage (on the device, and in their Google Drive or useMyCloud when signed in). The in-chapter ::: {.assessment-sql} block links to an exercise and lists the reader's past checks.",
       "notes": [
         "Create assignments with new_assessment (connector) or availabooks assessment new."
       ]
@@ -329,9 +323,9 @@
     {
       "id": "sql",
       "status": "internal",
-      "title": "SQL assignment engine",
+      "title": "SQL practice engine",
       "file": "dev/sql.js",
-      "summary": "Runs assignments with assessmentType \"sql\": one query box per task, graded against answer keys."
+      "summary": "Runs exercises with assessmentType \"sql\": one query box per task, checked in the browser against answer keys, with feedback per task. Drafts and the last 10 checks are kept for the reader."
     },
     {
       "id": "sql-grader",

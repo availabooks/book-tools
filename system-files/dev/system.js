@@ -1,32 +1,8 @@
-const PUBLISHED_APP_URL = "https://app.availabooks.org"
-const LOCAL_APP_URL = "https://local.availabooks.org:2732"
-/** Hosts that serve this Pro app (keep in sync with app/src/http/app-origin.ts). */
-const APP_HOSTS = new Set([
-    "local.availabooks.org",
-    "dev.availabooks.org",
-    "app.availabooks.org",
-])
-
-/**
- * Synchronous default for globals.appUrl before resolveAppUrl() settles.
- * App hosts stay on this origin so assignment pages never briefly call prod.
- */
-function defaultAppUrl() {
-    if (
-        location.hostname === "dev.availabooks.org" ||
-        location.hostname === "app.availabooks.org" ||
-        location.origin === LOCAL_APP_URL
-    ) {
-        return location.origin
-    }
-    return PUBLISHED_APP_URL
-}
-
 const globals = {
     systemUrl: "https://system.availabooks.org",
-    // Safe synchronous default until resolveAppUrl() (called from
-    // initialize()) settles this - see resolveAppUrl below.
-    appUrl: defaultAppUrl(),
+    // Only Andy's assignment mode (andy.js) still calls the app; it moves to
+    // the reader's own store with Andy's practice rework.
+    appUrl: "https://app.availabooks.org",
     bookInfo: null,
     pageData: {},
     variables: {},
@@ -59,42 +35,8 @@ let resolveUserReady
 globals.userReady = new Promise(resolve => { resolveUserReady = resolve })
 
 /**
- * Points globals.appUrl at this Pro app when the page is already on an app
- * host (local / dev tunnel / production). Book hostnames (sql., etc.) use the
- * published app. On local.availabooks.org, probes :2732 when this origin is
- * not already the local Pro app.
- */
-async function resolveAppUrl() {
-    if (!APP_HOSTS.has(location.hostname)) {
-        // Book sites and other previews → published Pro.
-        globals.appUrl = PUBLISHED_APP_URL
-        console.log("appUrl:", globals.appUrl)
-        return
-    }
-    if (
-        location.hostname === "dev.availabooks.org" ||
-        location.hostname === "app.availabooks.org" ||
-        location.origin === LOCAL_APP_URL
-    ) {
-        globals.appUrl = location.origin
-        console.log("appUrl:", globals.appUrl)
-        return
-    }
-    try {
-        // no-cors: /api/health doesn't send CORS headers for this origin, so a
-        // normal fetch() would reject on the missing header even when the
-        // local Pro app is up. We only need to know something answered.
-        await fetch(LOCAL_APP_URL + "/api/health", { mode: "no-cors" })
-        globals.appUrl = LOCAL_APP_URL
-    } catch (err) {
-        globals.appUrl = PUBLISHED_APP_URL
-    }
-    console.log("appUrl:", globals.appUrl)
-}
-
-/**
- * fetch() with the reader's app cookies, for the parts of a book that still
- * call the app (submissions). They go when practice runs in the browser.
+ * fetch() with the reader's app cookies, for Andy's assignment mode
+ * (andy.js), the last part of a book that still calls the app.
  * @param {string} url - Request URL.
  * @param {RequestInit} [init] - Fetch options.
  */
@@ -321,7 +263,6 @@ async function initialize(bookInfo) {
     globals.systemVersion=window.SYSTEM_VERSION
     globals.bookInfo = bookInfo
     console.log("globals.bookInfo", globals.bookInfo)
-    await resolveAppUrl()
     watchReader()
     setVariables()
     buildMenu()

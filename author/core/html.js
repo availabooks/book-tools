@@ -103,15 +103,30 @@ function insertChapterModuleScripts(html, moduleNames, systemVersion, systemFile
 const RETIRED_BLOCK_SELECTOR = "pre.abby, pre.auth, div.abby-assignment";
 
 /**
- * Removes RETIRED_BLOCK_SELECTOR blocks (and a sourceCode wrapper left empty).
+ * A-quiz attributes for its retired graded mode, which sent scores to the
+ * app's gradebook. Without them every quiz is practice, checked as the reader
+ * goes. Pandoc writes attributes it doesn't know with a data- prefix, so both
+ * spellings go.
+ */
+const RETIRED_QUIZ_ATTRIBUTES = ["submit", "assessment-id", "origin"].flatMap((name) => [name, `data-${name}`]);
+
+/**
+ * Removes RETIRED_BLOCK_SELECTOR blocks (and a sourceCode wrapper left empty),
+ * and turns graded quizzes into practice ones (RETIRED_QUIZ_ATTRIBUTES).
  * @param {string} html - Chapter body HTML fragment.
  */
 function removeRetiredBlocks(html) {
   const $ = loadFragment(html);
   const blocks = $(RETIRED_BLOCK_SELECTOR);
-  if (blocks.length === 0) {
+  const quizzes = $("pre.a-quiz").filter((_, el) => RETIRED_QUIZ_ATTRIBUTES.some((name) => $(el).attr(name) !== undefined));
+  if (blocks.length === 0 && quizzes.length === 0) {
     return html;
   }
+  quizzes.each((_, el) => {
+    for (const name of RETIRED_QUIZ_ATTRIBUTES) {
+      $(el).removeAttr(name);
+    }
+  });
   blocks.each((_, el) => {
     const $el = $(el);
     const $wrapper = $el.parent("div.sourceCode");

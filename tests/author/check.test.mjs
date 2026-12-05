@@ -78,6 +78,16 @@ before(() => {
     "::: {.abby-assignment ref=\"a/b\"}",
     ":::",
     "",
+    "```a-quiz {submit assessment-id=\"q1\"}",
+    "1. Pick one",
+    "a) *yes",
+    "```",
+    "",
+    "```a-quiz",
+    "1. Practice only",
+    "a) *fine",
+    "```",
+    "",
   ].join("\n"));
   write("chapters/03-extra.md", "Not listed in config.\n");
   write("assessments/a1.json", "{ \"title\": \"ok\" }");
@@ -134,7 +144,7 @@ describe("checkBook (markdown-only)", () => {
 
   it("warns about retired modules: the import and each block", () => {
     const retired = result.problems.filter((p) => p.rule === "retired-module");
-    assert.deepEqual(retired.map((p) => `${p.file}:${p.line}`).sort(), ["chapters/01-intro.md:2", "chapters/02-figures.md:12", "chapters/02-figures.md:9"]);
+    assert.deepEqual(retired.map((p) => `${p.file}:${p.line}`).sort(), ["chapters/01-intro.md:2", "chapters/02-figures.md:12", "chapters/02-figures.md:15", "chapters/02-figures.md:9"]);
     assert.ok(retired.every((p) => p.severity === "warning"));
   });
 

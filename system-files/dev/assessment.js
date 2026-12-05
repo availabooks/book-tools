@@ -35,8 +35,7 @@ async function initializeAssignments() {
     el.classList.remove("hidden")
   }
 
-  // get the assessment submission data for the current user
-  console.log("about to get assessment submission for user")
+  // the reader's past checks under each link
   loadUserSubmissions()
 }
 
@@ -61,165 +60,147 @@ function waitForGlobals(timeoutMs = 3000){
   })
 }
 
-// globals.user is still its startup {} placeholder for a beat after page
-// scripts start running - system.js's getUserRecord() only fills it in once
-// its /api/auth/me fetch resolves. globals.userReady (see system.js) resolves
-// right after that first call settles, so await it here instead of checking
-// globals.user synchronously - otherwise this always sees the logged-out
-// placeholder no matter how fast the network actually responds.
+// ##############################################################################
+// ##### The reader's practice work. Nothing is graded or sent anywhere:     #####
+// ##### each exercise keeps one item in synced storage (synced-storage.js), #####
+// ##### so it stays on this device for everyone and follows a signed-in     #####
+// ##### reader to their other devices (Google Drive or useMyCloud):         #####
+// #####   practice:<book>:<assessmentId> -> {                                #####
+// #####     draft: {at, answers: [{index, studentSql}]} | null,              #####
+// #####     checks: [{at, correct, total, answers: [...]}]  newest first     #####
+// #####   }                                                                  #####
+// ##### A check's answers are the engine's own (sql.js's                     #####
+// ##### sqlSubmissionState). Engines open the item with openPracticeStore.   #####
+// ##############################################################################
+
+const PRACTICE_MAX_CHECKS = 10
+
+/** A storage-key segment: letters, digits, "_" and "-" only. */
+function practiceKeySegment(text){
+  return String(text || "").replace(/[^_a-zA-Z0-9-]/g, "-").replace(/^-+/, "") || "x"
+}
+
+/** This book's slug, for storage keys: book.json's appSlug, else the first path segment. */
+function practiceBookSlug(){
+  const info = typeof globals !== "undefined" && globals.bookInfo
+  return practiceKeySegment((info && info.appSlug) || location.pathname.split("/")[1] || "book")
+}
+
+function emptyPractice(){
+  return {draft: null, checks: []}
+}
+
+function validPractice(value){
+  return Boolean(value) && typeof value === "object" && Array.isArray(value.checks)
+}
+
+/**
+ * Combines this device's copy with the account's: the newer draft wins, and
+ * checks from both are kept (each once, by time), newest first, at most
+ * PRACTICE_MAX_CHECKS.
+ */
+function mergePractice(local, account){
+  const drafts = [local && local.draft, account && account.draft].filter(Boolean)
+  const draft = drafts.sort((a, b) => String(b.at).localeCompare(String(a.at)))[0] || null
+  const byTime = new Map()
+  for(const check of [...((account && account.checks) || []), ...((local && local.checks) || [])]){
+    if(check && check.at){ byTime.set(String(check.at), check) }
+  }
+  const checks = [...byTime.values()]
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+    .slice(0, PRACTICE_MAX_CHECKS)
+  return {draft, checks}
+}
+
+const practiceStores = new Map()
+
+/**
+ * The saved work for one exercise: {get, set, subscribe} from syncedStorage,
+ * or an in-memory stand-in when synced storage isn't on the page.
+ * @param {string} assessmentId
+ */
+function openPracticeStore(assessmentId){
+  const key = `practice:${practiceBookSlug()}:${practiceKeySegment(assessmentId)}`
+  if(practiceStores.has(key)){ return practiceStores.get(key) }
+  let store
+  if(typeof window !== "undefined" && window.syncedStorage){
+    store = window.syncedStorage.define(key, {initial: emptyPractice, merge: mergePractice, validate: validPractice})
+  }else{
+    let value = emptyPractice()
+    store = {get: () => value, set: (next) => { value = next }, subscribe: () => () => {}}
+  }
+  practiceStores.set(key, store)
+  return store
+}
+
+/** Adds a check to the front of an exercise's saved checks and clears its draft. */
+function savePracticeCheck(store, check){
+  const value = store.get() || emptyPractice()
+  store.set({draft: null, checks: [check, ...(value.checks || [])].slice(0, PRACTICE_MAX_CHECKS)})
+}
+
+// The chapter's "Begin" links show the reader's past checks under each one,
+// and keep them current when another device adds one.
 async function loadUserSubmissions(){
   if(!(await waitForGlobals())){ return }
-  if(globals.userReady){ await globals.userReady }
-  if(!globals.user || !globals.user.id){ return }
-
-  console.log("getting assessment submission for user")
-  // Use system.js's courseFetch (not a raw sessionStorage.getItem read) so a
-  // tab with no course selected omits X-Course-Id entirely instead of
-  // sending the literal string "null" - that string passes the server's
-  // course-id format check and gets looked up as a real (nonexistent)
-  // course, which the enrollment check then rejects as a 403.
-  const options={
-    method: "GET",
-    headers: {
-      Accept: "application/json",
-    },
+  for(const pane of document.querySelectorAll("div.assignment-pane")){
+    const assessmentId = pane.getAttribute("data-assessment-id")
+    const store = openPracticeStore(assessmentId)
+    const show = () => renderPastChecks(pane, store.get())
+    show()
+    store.subscribe(show)
   }
-  courseFetch(`${globals.appUrl}/api/submissions`, options)
-    .then(response => {
-      if (!response.ok) {
-        throw new Error(`HTTP error! Status: ${response.status}`);
-      }
-      return response.json();
-    })
-    .then(data => {
-      console.log('Success:', data);
-      renderUserSubmissions(data);
-    })
-    .catch(error => {
-      console.error('Error fetching data:', error);
-    });
 }
 
-// GET /api/submissions returns {courseId, assessmentId, drafts: [...], completed: [...]},
-// each completed record shaped {assessmentId, submittedAt, key, attempt, score} - score
-// as a 0-1 fraction, same as the {assessmentId, score, state} body sql.js's
-// submitGradeReport posts to /api/submissions/complete. This function only
-// reads `completed`, to list past attempts and decide "Begin Assessment" vs
-// "Try Again" - the render engine checks for existing work itself (see
-// sql.js's restoreCurrentSubmission) via GET /api/submissions/current, so
-// drafts aren't needed here.
-function renderUserSubmissions(data){
-  const submissions = Array.isArray(data?.completed) ? data.completed : []
-  if(!submissions.length){ return }
-
-  const byAssessment = new Map()
-  for(const sub of submissions){
-    if(!sub.assessmentId){ continue }
-    if(!byAssessment.has(sub.assessmentId)){ byAssessment.set(sub.assessmentId, []) }
-    byAssessment.get(sub.assessmentId).push(sub)
-  }
-
+function renderPastChecks(pane, value){
+  const body = pane.querySelector("div.assignment-body")
+  if(!body){ return }
+  const old = body.querySelector("div.assignment-submissions")
+  if(old){ old.remove() }
+  const checks = (value && value.checks) || []
+  const beginButton = body.querySelector("a.assignment-begin")
+  if(beginButton){ beginButton.textContent = checks.length ? "Try Again" : "Begin Assessment" }
+  if(!checks.length){ return }
   const {div} = van.tags
-  for(const [assessmentId, subs] of byAssessment){
-    const pane = document.querySelector('div.assignment-pane[data-assessment-id="' + assessmentId + '"]')
-    const body = pane && pane.querySelector('div.assignment-body')
-    if(!body){ continue }
-
-    // Most recent attempt first.
-    subs.sort((a, b) => (parseSubmittedAt(b.submittedAt) ?? 0) - (parseSubmittedAt(a.submittedAt) ?? 0))
-
-    const beginButton = body.querySelector('a.assignment-begin')
-    if(beginButton && subs.length){
-      beginButton.textContent = "Try Again"
-    }
-
-    body.appendChild(div({class:"assignment-submissions"}, ...subs.map(submissionRow)))
-  }
+  body.appendChild(div({class:"assignment-submissions"}, ...checks.map(checkRow)))
 }
 
-// submittedAt looks like "2026-08-12T225153Z" - a date, then HHMMSS with no
-// colons, before the Z. new Date() won't parse that directly, so split it
-// apart and rebuild a normal ISO string. Returns null (not NaN) on anything
-// unrecognized, so callers can `??` a fallback.
-function parseSubmittedAt(value){
-  const match = typeof value === "string" && value.match(/^(\d{4}-\d{2}-\d{2})T(\d{2})(\d{2})(\d{2})Z$/)
-  if(!match){ return null }
-  const [, datePart, hh, mm, ss] = match
-  const date = new Date(`${datePart}T${hh}:${mm}:${ss}Z`)
-  return isNaN(date) ? null : date
-}
-
-// One submission as its own summary/details row - date and score in the
-// summary (always visible), detail fetched lazily. `loaded` makes sure that
-// fetch only happens the first time this particular row is opened, not on
-// every toggle.
-function submissionRow(sub){
+/** One past check: date and score, with each answer when opened. */
+function checkRow(check){
   const {details, summary, div} = van.tags
-  const when = parseSubmittedAt(sub.submittedAt)
-  const dateLabel = when ? when.toLocaleString() : "Unknown date"
-  const scoreLabel = typeof sub.score === "number" ? `${Math.round(sub.score * 100)}%` : "Score unavailable"
-
+  const when = new Date(check.at)
+  const dateLabel = isNaN(when) ? "Unknown date" : when.toLocaleString()
+  const scoreLabel = typeof check.correct === "number" && check.total
+    ? `${Math.round((check.correct / check.total) * 100)}%`
+    : "No score"
   const body = div({class:"submission-body"})
-  const row = details({class:"submission-details", "data-key": sub.key},
+  const row = details({class:"submission-details"},
     summary({class:"submission-header"}, `${dateLabel} — ${scoreLabel}`),
     body
   )
-
-  let loaded = false
+  let shown = false
   row.addEventListener("toggle", () => {
-    if(!row.open || loaded){ return }
-    loaded = true
-    body.textContent = "getting submission detail"
-
-    const options={
-      headers: {
-        Accept: "application/json",
-      },
-    }
-    courseFetch(`${globals.appUrl}/api/submissions/item?key=${encodeURIComponent(sub.key)}`, options)
-      .then(response => {
-        if (!response.ok) {
-          throw new Error(`HTTP error! Status: ${response.status}`);
-        }
-        return response.json();
-      })
-      .then(data => {
-        renderSubmissionDetail(body, data)
-      })
-      .catch(error => {
-        console.error('Error fetching submission detail:', error);
-        body.textContent = "Error loading submission detail"
-      });
+    if(!row.open || shown){ return }
+    shown = true
+    renderCheckDetail(body, check)
   })
-
   return row
 }
 
-// Renders the /api/submissions/item payload for one attempt. `state` is
-// whatever shape the render engine that graded this attempt saved
-// (sql.js's sqlSubmissionState() or a-quiz.js's buildState()-equivalent) -
-// switch on state.type and fall back to raw JSON for anything else so a
-// new/unrecognized assessment type never shows a blank pane.
-function renderSubmissionDetail(body, data){
+/** Every answer of one check, drawn by its engine's type (raw JSON for any other). */
+function renderCheckDetail(body, check){
   const {div} = van.tags
   body.replaceChildren()
-
-  // /api/submissions/item nests the render engine's saved state under
-  // `submission.state` ({kind, assessmentId, submittedAt, key, submission:
-  // {score, state}}), not at the top level.
-  const state = data && data.submission && data.submission.state
-  const answers = Array.isArray(state?.answers) ? state.answers : null
+  const answers = Array.isArray(check && check.answers) ? check.answers : null
   if(!answers){
-    body.appendChild(div({class:"submission-answer"}, JSON.stringify(data, null, 2)))
+    body.appendChild(div({class:"submission-answer"}, JSON.stringify(check, null, 2)))
     return
   }
-
-  const renderAnswer = state.type === "sql" ? renderSqlAnswer
-    : state.type === "a-quiz" ? renderQuizAnswer
+  const renderAnswer = check.type === "a-quiz" ? renderQuizAnswer
+    : check.type === "sql" || !check.type ? renderSqlAnswer
     : renderUnknownAnswer
-
-  if(typeof state.correct === "number" && typeof state.total === "number"){
-    body.appendChild(div({class:"submission-detail-summary"}, `${state.correct} / ${state.total} correct`))
+  if(typeof check.correct === "number" && typeof check.total === "number"){
+    body.appendChild(div({class:"submission-detail-summary"}, `${check.correct} / ${check.total} points`))
   }
   body.appendChild(div({class:"submission-answers"}, ...answers.map(renderAnswer)))
 }
@@ -410,8 +391,8 @@ function addCss(){
 
 // Builds the href for a "Begin Assessment"/"Try Again" link: just the current
 // page's URL with its "id" query param set to this assignment's id. No other
-// state is passed along - the render engine (e.g. sql.js) always checks for
-// existing work itself via GET /api/submissions/current once it loads, so
+// state is passed along - the render engine (e.g. sql.js) restores the
+// reader's saved work itself (openPracticeStore) once it loads, so
 // "Begin Assessment" and "Try Again" only ever need to differ in label, not
 // in href. A plain link (rather than a JS-driven navigation) means the
 // browser handles the actual page load, and initializeAssignments'
@@ -479,25 +460,22 @@ async function gotAssessment(x){
 
 
 // ##############################################################################
-// ##### Toolbar (Upload / Submit / Download), shown below whatever the      #####
+// ##### Toolbar (Upload / Download / Check my work), below whatever the    #####
 // ##### render engine module (e.g. sql.js) draws. It reads/writes the      #####
 // ##### current work via two globals the render engine module defines:     #####
 // #####   getDocument()          - current answers, keyed however the      #####
 // #####                            engine likes (sql.js uses studio ids)   #####
 // #####   putDocument(answers)   - same shape back into the engine's UI    #####
 // ##### A render engine may optionally also define a third global:         #####
-// #####   gradeDocument()        - grades the current answers in place AND #####
-// #####                            persists the result itself (feedback,   #####
-// #####                            scoring, and the POST to Pro's          #####
-// #####                            /api/submissions/complete are all the   #####
-// #####                            engine's own business - see sql.js's    #####
-// #####                            gradeDocument -> submitGradeReport for  #####
-// #####                            the only implementation today).         #####
+// #####   gradeDocument()        - checks the current answers in place AND #####
+// #####                            keeps the result itself (feedback and   #####
+// #####                            saving the check are the engine's own   #####
+// #####                            business - see sql.js's gradeDocument   #####
+// #####                            -> submitGradeReport).                  #####
 // ##### submitAssessment() below just calls it if present and awaits it.   #####
 // ##### a-quiz.js does NOT use this toolbar contract at all - it mounts    #####
-// ##### itself as a self-contained embed (see tools/modules-builder) with  #####
-// ##### its own Submit button and its own direct calls to                  #####
-// ##### /api/submissions/drafts and /api/submissions/complete.             #####
+// ##### itself as a self-contained embed that checks answers as the reader #####
+// ##### goes and saves nothing.                                            #####
 // ##### Render engine modules must call addAssessmentToolbar() themselves   #####
 // ##### once they're done building their DOM into post-body - calling it   #####
 // ##### any earlier means a later replaceChildren()/innerHTML in the       #####
@@ -510,17 +488,13 @@ async function gotAssessment(x){
 // #####                               addAssessmentToolbar() mounts         #####
 // #####                               nothing, and submit/upload no-op, so  #####
 // #####                               the shared chrome cannot accept work. #####
-// #####   assessmentReviewPayload() - that document, or null. Completed    #####
-// #####                               shape matches GET                     #####
-// #####                               /api/submissions/current:             #####
-// #####                               {kind, assessmentId, submittedAt,     #####
+// #####   assessmentReviewPayload() - that document, or null:              #####
+// #####                               {kind: "completed", assessmentId,     #####
 // #####                                submission: {score, state}}.         #####
 // ##### Engines keep drawing their normal UI. When assessmentViewOnly()    #####
-// ##### is true they skip autosave and local restore, and replay           #####
-// ##### assessmentReviewPayload() instead of fetching the viewer's own     #####
-// ##### submission. An engine with its own Submit control (a-quiz.js)      #####
-// ##### must check assessmentViewOnly() itself. sql.js is the              #####
-// ##### implementation today.                                              #####
+// ##### is true they skip autosave and restore, and replay                 #####
+// ##### assessmentReviewPayload() instead of the reader's saved work.      #####
+// ##### sql.js is the implementation today.                                #####
 // ##############################################################################
 
 const {assessmentReviewPayload, assessmentViewOnly} = (() => {
@@ -565,11 +539,10 @@ function addAssessmentToolbar(){
 
   const icon = (name) => span({class:"material-symbols-outlined"}, name)
 
-  const submitHint = span({class:"assessment-submit-hint", role:"status", hidden:true})
-  const submitButton = button({class:"assessment-submit"}, icon("task_alt"), "Submit")
-  const confirmSubmit = createSubmitConfirm(submitButton, submitHint)
+  // Checking runs in the browser and is never graded, so one click does it.
+  const submitButton = button({class:"assessment-submit"}, icon("task_alt"), "Check my work")
   submitButton.onclick = async () => {
-    if(submitButton.disabled || !confirmSubmit()){ return }
+    if(submitButton.disabled){ return }
     submitButton.disabled = true
     try{
       await submitAssessment()
@@ -579,7 +552,6 @@ function addAssessmentToolbar(){
   }
 
   const toolbar = div({class:"assessment-toolbar"},
-    submitHint,
     button({class:"assessment-upload", onclick: uploadAssessment}, icon("upload_file"), "Upload"),
     button({class:"assessment-download", onclick: downloadAssessment}, icon("download"), "Download"),
     submitButton,
@@ -589,65 +561,21 @@ function addAssessmentToolbar(){
 }
 
 // ##############################################################################
-// ##### Submit confirm. Submitting grades the work and uses one of the     #####
-// ##### student's limited attempts, so the toolbar's Submit button takes   #####
-// ##### two clicks: the first swaps in "Confirm submit" and a hint, the    #####
-// ##### second (within SUBMIT_CONFIRM_MS) submits. No modal dialog.        #####
-// ##### The window is long (WCAG 2.2.1): a screen reader has to read the   #####
-// ##### hint and the reader has to find the button again.                 #####
-// ##############################################################################
-
-const SUBMIT_CONFIRM_MS = 30000
-const SUBMIT_CONFIRM_HINT = "Submitting grades your answers and uses one of your attempts."
-
-/**
- * Returns a click handler that answers true only on a confirming second click.
- * @param {HTMLElement} button - The Submit button.
- * @param {HTMLElement} hint - Status line shown while the button is armed.
- */
-function createSubmitConfirm(button, hint){
-  const original = Array.from(button.childNodes)
-  let timer = 0
-
-  function disarm(){
-    clearTimeout(timer)
-    timer = 0
-    button.classList.remove("is-confirming")
-    button.replaceChildren(...original)
-    hint.hidden = true
-    hint.textContent = ""
-  }
-
-  return function confirmSubmit(){
-    if(timer){
-      disarm()
-      return true
-    }
-    button.classList.add("is-confirming")
-    button.textContent = "Confirm submit"
-    hint.textContent = SUBMIT_CONFIRM_HINT
-    hint.hidden = false
-    timer = setTimeout(disarm, SUBMIT_CONFIRM_MS)
-    return false
-  }
-}
-
-// ##############################################################################
 // ##### Leave-page warning. A render engine calls                         #####
-// ##### markAssessmentWorkSaved() whenever the server holds the student's  #####
-// ##### work: after restoring it, after a draft save, after a submit. If   #####
-// ##### getDocument() differs from that snapshot when the student leaves,  #####
-// ##### the browser asks first. Until an engine marks a snapshot (signed   #####
-// ##### out, still loading, view-only) there is nothing to warn about. An  #####
-// ##### engine may also define saveDraftBeforeLeaving() to start a draft   #####
-// ##### save as the prompt appears (sql.js does).                          #####
+// ##### markAssessmentWorkSaved() whenever the reader's work is saved:     #####
+// ##### after restoring it, after a draft save, after a check. If          #####
+// ##### getDocument() differs from that snapshot when the reader leaves,   #####
+// ##### the browser asks first. Until an engine marks a snapshot (still    #####
+// ##### loading, view-only) there is nothing to warn about. An engine may  #####
+// ##### also define saveDraftBeforeLeaving() to save as the prompt appears #####
+// ##### (sql.js does).                                                     #####
 // ##############################################################################
 
 let savedAssessmentSnapshot = null
 let unsavedWorkGuardInstalled = false
 
 /**
- * Records work the server now holds. Defaults to what is on screen.
+ * Records work that is now saved. Defaults to what is on screen.
  * @param {object} [document_] - Same shape getDocument() returns.
  */
 function markAssessmentWorkSaved(document_){
@@ -655,7 +583,7 @@ function markAssessmentWorkSaved(document_){
 }
 
 /**
- * True when the student changed their work since the server last held it.
+ * True when the reader changed their work since it was last saved.
  */
 function assessmentHasUnsavedWork(){
   if(assessmentViewOnly() || savedAssessmentSnapshot === null){ return false }
@@ -691,11 +619,10 @@ function downloadAssessment(){
     answers: submission,
   }
 
-  // globals.user defaults to {} when signed out, so check for an actual record
+  // the signed-in reader (reader-store.js), if any
   if(globals.user && globals.user.id){
     const student = {}
-    const fullName = [globals.user.firstName, globals.user.lastName].filter(Boolean).join(" ")
-    if(fullName){ student.name = fullName }
+    if(globals.user.label){ student.name = globals.user.label }
     if(globals.user.email){ student.email = globals.user.email }
     payload.student = student
   }

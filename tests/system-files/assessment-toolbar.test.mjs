@@ -30,72 +30,40 @@ function loadToolbar({ reviewPayload = null } = {}) {
   return { ...page, doc, graded, finishGrading: () => finishGrading() };
 }
 
-describe("toolbar Submit confirm", () => {
-  it("arms on the first click and submits on the second", async () => {
+describe("toolbar Check my work", () => {
+  it("checks on one click, with nothing graded or limited", async () => {
     const page = loadToolbar();
     const { submit, hint } = toolbarParts(page.body);
-    assert.equal(submit.textContent, "task_altSubmit");
-    assert.equal(hint.hidden, true);
+    assert.equal(submit.textContent, "task_altCheck my work");
+    assert.equal(hint, null, "no attempts warning");
 
-    await submit.onclick();
-    assert.equal(page.graded.length, 0, "first click must not submit");
-    assert.equal(submit.textContent, "Confirm submit");
-    assert.equal(submit.classList.contains("is-confirming"), true);
-    assert.equal(hint.hidden, false);
-    assert.equal(
-      hint.textContent,
-      "Submitting grades your answers and uses one of your attempts.",
-    );
-
-    const submitting = submit.onclick();
+    const checking = submit.onclick();
     assert.equal(page.graded.length, 1);
-    assert.equal(submit.disabled, true, "busy while grading");
-    assert.equal(submit.textContent, "task_altSubmit", "label restored");
-    assert.equal(hint.hidden, true);
+    assert.equal(submit.disabled, true, "busy while checking");
 
     page.finishGrading();
-    await submitting;
+    await checking;
     assert.equal(submit.disabled, false);
   });
 
-  it("ignores clicks while a submit is still grading", async () => {
+  it("ignores clicks while a check is still running", async () => {
     const page = loadToolbar();
     const { submit } = toolbarParts(page.body);
-    await submit.onclick();
-    const submitting = submit.onclick();
+    const checking = submit.onclick();
 
     await submit.onclick();
     await submit.onclick();
     assert.equal(page.graded.length, 1);
 
     page.finishGrading();
-    await submitting;
+    await checking;
   });
 
-  it("disarms after the confirm window so a late click only arms again", async (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
-    const page = loadToolbar();
-    const { submit, hint } = toolbarParts(page.body);
-
-    await submit.onclick();
-    t.mock.timers.tick(29999);
-    assert.equal(submit.textContent, "Confirm submit");
-    t.mock.timers.tick(1);
-    assert.equal(submit.textContent, "task_altSubmit");
-    assert.equal(submit.classList.contains("is-confirming"), false);
-    assert.equal(hint.hidden, true);
-
-    await submit.onclick();
-    assert.equal(page.graded.length, 0);
-    assert.equal(submit.textContent, "Confirm submit");
-  });
-
-  it("re-enables Submit when grading throws", async () => {
+  it("re-enables the button when checking throws", async () => {
     const page = loadToolbar();
     page.context.gradeDocument = () => Promise.reject(new Error("boom"));
     const { submit } = toolbarParts(page.body);
 
-    await submit.onclick();
     await assert.rejects(submit.onclick(), /boom/);
     assert.equal(submit.disabled, false);
   });

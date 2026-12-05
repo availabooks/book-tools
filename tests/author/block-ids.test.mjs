@@ -97,6 +97,11 @@ describe("removeRetiredBlocks", () => {
     assert.equal(removeRetiredBlocks(html), '<p>Before.</p><pre class="sql"><code>select 1</code></pre><p>After.</p>');
   });
 
+  it("turns a graded quiz into a practice one", () => {
+    const html = '<pre class="a-quiz" data-submit="" data-assessment-id="q1" data-origin="https://app.availabooks.org" data-title="Check"><code>1. Q</code></pre>';
+    assert.equal(removeRetiredBlocks(html), '<pre class="a-quiz" data-title="Check"><code>1. Q</code></pre>');
+  });
+
   it("returns a chapter without them unchanged", () => {
     assert.equal(removeRetiredBlocks(CHAPTER), CHAPTER);
   });

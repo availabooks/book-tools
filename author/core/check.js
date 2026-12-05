@@ -181,6 +181,14 @@ function checkMarkdown(bookDir, rel, markdown, report) {
     if (name) {
       report({ severity: "warning", rule: "retired-module", file: rel, line: i + 1, message: RETIRED[name] });
     }
+    // a-quiz's graded mode sent scores to the app; the build makes every quiz practice
+    const quiz = /^\s{0,3}(`{3,}|~{3,})\s*\{?\s*\.?a-quiz\b(.*)$/.exec(line);
+    if (quiz && /(^|[\s{])(submit|assessment-id|origin)\b/.test(quiz[2])) {
+      report({
+        severity: "warning", rule: "retired-module", file: rel, line: i + 1,
+        message: "Quizzes are practice only now: submit, assessment-id and origin are ignored. Remove them.",
+      });
+    }
   });
 
   // Images: local ones must exist, and live under images/ written relatively.
