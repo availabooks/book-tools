@@ -33,67 +33,14 @@
         sets: [],
         annotations: [],
         authors: {},            // user id -> { userId, displayName, avatarSrc }
-        pendingInvites: 0,
         placed: new Map(),      // annotation id -> { start, end, status }
         model: null,
         prefs: null,
         otherChapters: null,    // Promise<{ chapter, model }[]>
     }
 
-    // ---- app API ----
-
-    async function api(path, init = {}) {
-        const response = await fetch(globals.appUrl + "/api" + path, {
-            credentials: "include",
-            ...init,
-            headers: { Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}) },
-        })
-        const payload = await response.json().catch(() => ({}))
-        if (!response.ok) {
-            const error = new Error(payload.error || "request_failed")
-            error.status = response.status
-            if (payload.error === "teather_server_access_required") { askForFolder() }
-            throw error
-        }
-        return payload
-    }
-
-    function send(method, path, body) {
-        return api(path, { method, body: body === undefined ? undefined : JSON.stringify(body) })
-    }
-
-    /**
-     * Where a note is, for changes to it. A free account's private notes are kept only in the reader's Teather
-     * folder, with no row on the server to find them by id, so changes name the set, book and chapter.
-     * @param {{ setId: string, bookSlug: string, chapterId: string }} annotation - The note as loaded.
-     */
-    function where(annotation) {
-        const params = new URLSearchParams({ set: annotation.setId, book: annotation.bookSlug, chapter: annotation.chapterId })
-        return `?${params}`
-    }
-
-    /**
-     * A free account's notes go to their own Google Drive (their Teather folder), which needs their permission
-     * first. Shown once per page; the permission is given on the app's notes page, where Teather's window can open.
-     */
-    function askForFolder() {
-        if (state.folderAsked) { return }
-        state.folderAsked = true
-        const banner = element("div", { class: "ab-drive-offer", role: "alert" }, [
-            element("p", { text: "Your notes are saved in your own Google Drive. Let AvailaBooks use your Teather folder first, then save again." }),
-            element("div", { class: "ab-drive-offer-actions" }, [
-                element("a", {
-                    href: `${globals.appUrl}/notes#drive`,
-                    target: "_blank",
-                    rel: "noopener",
-                    text: "Give permission",
-                    onclick: () => { banner.remove(); state.folderAsked = false },
-                }),
-                element("button", { type: "button", text: "Close", onclick: () => banner.remove() }),
-            ]),
-        ])
-        document.body.appendChild(banner)
-    }
+    // Notes are kept in the reader's own account (notes-store.js, through reader-store.js).
+    const notes = () => window.notesStore
 
     // ---- the live chapter as a text model ----
 
@@ -346,7 +293,7 @@
 
     async function writeAnchor(annotation, model, found, status, chapterId, chapterHash) {
         const { quote, anchor } = annotationAnchor.describe(model, found.start, found.end)
-        const { annotation: updated } = await send("PATCH", `/annotations/${annotation.id}/anchor${where(annotation)}`, {
+        const updated = await notes().reanchor(annotation, {
             status,
             quote,
             chapterId,
@@ -387,7 +334,7 @@
                 return
             }
         }
-        const { annotation: updated } = await send("PATCH", `/annotations/${annotation.id}/anchor${where(annotation)}`, {
+        const updated = await notes().reanchor(annotation, {
             status: "orphaned",
             quote: annotation.quote,
             anchor: annotation.anchor,
@@ -404,21 +351,13 @@
     }
 
     async function reload() {
-        const { sets } = await api(`/notesets?book=${encodeURIComponent(state.slug)}`)
-        state.sets = sets
+        state.sets = await notes().listSets(state.slug)
         await keepChosenSet()
         const ids = visibleSetIds()
-        const loaded = ids.length === 0 ? { annotations: [], authors: {} } : await api(
-            `/annotations?book=${encodeURIComponent(state.slug)}&chapter=${encodeURIComponent(state.chapterId)}&sets=${ids.map(encodeURIComponent).join(",")}`,
-        )
-        state.annotations = loaded.annotations
-        state.authors = loaded.authors || {}
-        try {
-            // Free (Google) accounts keep their own notes and don't get invitations (AvailaBooks accounts share).
-            state.pendingInvites = canShare() ? (await api("/notesets/invites/pending")).invites.length : 0
-        } catch (error) {
-            state.pendingInvites = 0
-        }
+        state.annotations = ids.length === 0
+            ? []
+            : await notes().listAnnotations({ bookSlug: state.slug, chapterId: state.chapterId, setIds: ids })
+        state.authors = {}
         placeAll()
         paint()
         renderMenu()
@@ -430,14 +369,14 @@
     }
 
     /**
-     * A set can cover several books. The app lists a set for this book once it has a note here, so a set
+     * A set can cover several books. A set is listed for this book once it has a note here, so a set
      * picked from another book ("Use a set from another book") is fetched by id until its first note here.
      */
     async function keepChosenSet() {
         const prefs = state.prefs.get()
         if (!prefs.writeTo || state.sets.some((set) => set.id === prefs.writeTo)) { return }
         try {
-            const { set } = await api(`/notesets/${encodeURIComponent(prefs.writeTo)}`)
+            const set = await notes().getSet(prefs.writeTo)
             if (set.role !== "reader") {
                 state.sets.push(set)
                 return
@@ -452,7 +391,7 @@
     async function writeSet() {
         const chosen = activeSet()
         if (chosen) { return chosen }
-        const { set } = await send("POST", "/notesets", { bookSlug: state.slug, title: "My notes" })
+        const set = await notes().createSet({ bookSlug: state.slug, title: "My notes" })
         state.sets.push(set)
         state.prefs.set({ ...state.prefs.get(), writeTo: set.id })
         renderMenu()
@@ -487,7 +426,7 @@
     /** Every set the reader can add to, in any book; this book's sets first. */
     async function allWritableSets() {
         const here = new Set(state.sets.map((set) => set.id))
-        const { sets } = await api("/notesets")
+        const sets = await notes().listSets()
         return sets
             .filter((set) => set.role !== "reader")
             .sort((a, b) => Number(here.has(b.id)) - Number(here.has(a.id)))
@@ -507,7 +446,7 @@
     async function createSetFromReader(render = true) {
         const title = (window.prompt("Name the new note set") || "").trim()
         if (!title) { return null }
-        const { set } = await send("POST", "/notesets", { bookSlug: state.slug, title: title.slice(0, 120) })
+        const set = await notes().createSet({ bookSlug: state.slug, title: title.slice(0, 120) })
         chooseSet(set, render)
         renderMenu()
         return set
@@ -587,12 +526,8 @@
             node.selected = Boolean(selected)
             return node
         }
-        // Every note in the chosen set, on the app's page for it. A new tab, so the note being written stays.
-        const allNotes = element("a", { class: "ab-set-all", target: "_blank", rel: "noopener", text: "See all notes in this set" })
         const build = (others) => {
             const active = activeSet()
-            allNotes.hidden = !active
-            if (active) { allNotes.href = setPageUrl(active.id) }
             const select = element("select", { "aria-label": "Save to note set" }, [
                 ...writableSets().map((set) => option(set.id, set.title, active && active.id === set.id)),
                 others === undefined
@@ -622,12 +557,7 @@
             return select
         }
         const field = element("label", { class: "ab-save-to" }, [element("span", { text: "Save to" }), build(undefined)])
-        return element("div", {}, [field, allNotes])
-    }
-
-    /** The app's page listing every note in a set. */
-    function setPageUrl(setId) {
-        return `${globals.appUrl}/notes/sets/${encodeURIComponent(setId)}`
+        return element("div", {}, [field])
     }
 
     // ---- moving a note to another set ----
@@ -676,7 +606,7 @@
     }
 
     async function moveAnnotation(annotation, target) {
-        const { annotation: moved } = await send("POST", `/annotations/${annotation.id}/move${where(annotation)}`, { setId: target.id })
+        const moved = await notes().moveAnnotation(annotation, target.id)
         const from = setOf(annotation)
         if (from) { from.annotationCount = Math.max(0, from.annotationCount - 1) }
         let shown = state.sets.find((set) => set.id === target.id)
@@ -709,7 +639,7 @@
     async function createAnnotation(offsets, kind, color, body) {
         const set = await writeSet()
         const { quote, anchor } = annotationAnchor.describe(state.model, offsets.start, offsets.end)
-        const { annotation, drive } = await send("POST", "/annotations", {
+        const annotation = await notes().createAnnotation({
             setId: set.id,
             bookSlug: state.slug,
             bookVersion: state.version,
@@ -720,7 +650,6 @@
             quote,
             anchor: { ...anchor, chapterHash: state.chapterHash },
         })
-        if (drive === "off") { offerDrive() }
         if (!visibleSetIds().includes(set.id)) {
             const prefs = state.prefs.get()
             state.prefs.set({ ...prefs, hidden: prefs.hidden.filter((id) => id !== set.id) })
@@ -732,41 +661,10 @@
         return annotation
     }
 
-    /**
-     * After a note is saved, offer once per page to keep notes in the reader's own Google Drive
-     * (through Teather). Setting it up happens on the app's notes page, where Teather's permission
-     * window can open; "Not now" stops the offer (it stays available on that page).
-     */
-    function offerDrive() {
-        if (state.driveOffered) { return }
-        state.driveOffered = true
-        const banner = element("div", { class: "ab-drive-offer", role: "status" }, [
-            element("p", { text: "Keep your notes in your own Google Drive? They stay yours, even without AvailaBooks." }),
-            element("div", { class: "ab-drive-offer-actions" }, [
-                element("a", {
-                    href: `${globals.appUrl}/notes#drive`,
-                    target: "_blank",
-                    rel: "noopener",
-                    text: "Set it up",
-                    onclick: () => banner.remove(),
-                }),
-                element("button", {
-                    type: "button",
-                    text: "Not now",
-                    onclick: () => {
-                        banner.remove()
-                        send("POST", "/notes/drive/decline").catch((error) => console.warn("annotations:", error))
-                    },
-                }),
-            ]),
-        ])
-        document.body.appendChild(banner)
-    }
-
     function errorText(error) {
-        if (error && error.status === 402) { return "Notes need an Availabooks account." }
-        if (error && error.status === 429) { return "That note set is full, or you have too many note sets." }
-        if (error && error.status === 403) { return "You can't add notes to that note set." }
+        if (error && error.code === "signed_out") { return "Sign in to keep highlights and notes." }
+        if (error && error.code === "not_found") { return "That note set isn't there any more. Reload the page and try again." }
+        if (error && error.code === "conflict") { return "Your notes changed on another device. Reload the page and try again." }
         return "Could not save that. Check your connection and try again."
     }
 
@@ -816,9 +714,9 @@
     let toolbar = null
     let pendingOffsets = null
 
-    /** A profile picture URL: absolute (Google photo) and data: URLs as given, app paths on the app's origin. */
+    /** A profile picture URL: absolute (Google photo) and data: URLs only. */
     function avatarUrl(src) {
-        return /^(https?:|data:)/.test(src || "") ? src : globals.appUrl + (src || "")
+        return /^(https?:|data:)/.test(src || "") ? src : ""
     }
 
     function element(tagName, attributes = {}, children = []) {
@@ -1071,7 +969,7 @@
     }
 
     async function saveEdit(annotation, changes) {
-        const { annotation: updated } = await send("PATCH", `/annotations/${annotation.id}${where(annotation)}`, changes)
+        const updated = await notes().editAnnotation(annotation, changes)
         replaceAnnotation(updated)
         paint()
         renderPanel()
@@ -1107,7 +1005,7 @@
     }
 
     async function removeAnnotation(annotation) {
-        await send("DELETE", `/annotations/${annotation.id}${where(annotation)}`)
+        await notes().removeAnnotation(annotation)
         state.annotations = state.annotations.filter((entry) => entry.id !== annotation.id)
         state.placed.delete(annotation.id)
         paint()
@@ -1129,7 +1027,7 @@
         const fields = found
             ? annotationAnchor.describe(model, found.start, found.end)
             : { quote: annotation.quote, anchor: annotation.anchor }
-        const { annotation: updated } = await send("PATCH", `/annotations/${annotation.id}/anchor${where(annotation)}`, {
+        const updated = await notes().reanchor(annotation, {
             status,
             quote: fields.quote,
             chapterId: state.chapterId,
@@ -1344,12 +1242,6 @@
                 element("span", { class: "ab-set-title" }, [
                     element("span", { text: `${set.title} (${count})` }),
                     owner,
-                    // Every note in the set, by book and chapter, on the app's page for it.
-                    element("a", {
-                        class: "ab-set-all",
-                        href: setPageUrl(set.id),
-                        text: "See all notes",
-                    }),
                 ]),
                 target,
             ]))
@@ -1421,26 +1313,14 @@
             state.prefs.set({ ...state.prefs.get(), show: showBox.checked })
             paint()
         })
-        const invites = state.pendingInvites
         section.replaceChildren(
             element("h6", { text: "Notes and highlights" }),
             element("label", { class: "ab-row" }, [showBox, element("span", { text: " Show notes and highlights" })]),
             element("div", { class: "ab-actions" }, [
                 element("button", { type: "button", text: "Notes panel", onclick: () => { hideMenuIfOpen(); openPanel({}) } }),
-                element("button", {
-                    type: "button",
-                    text: invites > 0 ? `My notes (${invites} invitation${invites === 1 ? "" : "s"})` : "My notes",
-                    title: canShare() ? "Create, share, and manage note sets" : "Create and manage your note sets",
-                    onclick: () => { window.location.href = `${globals.appUrl}/notes` },
-                }),
             ]),
         )
         renderSearchScope(searchDiv)
-    }
-
-    /** Whether the signed-in account may share notes (`share_notes`: AvailaBooks accounts, not free Google ones). */
-    function canShare() {
-        return Boolean(state.user && (state.user.entitlements || []).includes("share_notes"))
     }
 
     function hideMenuIfOpen() {
@@ -1462,7 +1342,7 @@
 
     // ---- notes search (called by system.js searchBook) ----
 
-    /** Escapes snippet text, then turns the app's \u0002…\u0003 match markers into <mark>. */
+    /** Escapes snippet text, then turns the search's \u0002…\u0003 match markers into <mark>. */
     function snippetHtml(snippet) {
         return String(snippet)
             .replaceAll("&", "&amp;")
@@ -1476,7 +1356,7 @@
     async function searchNotes(query, container) {
         let results
         try {
-            ({ results } = await api(`/annotations/search?book=${encodeURIComponent(state.slug)}&q=${encodeURIComponent(query)}`))
+            results = await notes().search({ bookSlug: state.slug, query })
         } catch (error) {
             container.appendChild(element("div", { text: "Notes search isn't available right now." }))
             return
@@ -1549,12 +1429,26 @@
             merge: "newest",
         })
         const user = await globals.userReady
-        // Course-launch (LTI) sessions without an Availabooks account get no notes UI at all.
-        if (user && user.id && !(user.entitlements || []).includes("accounts")) { return }
         state.user = user && user.id ? user : null
         bindSelection()
+        window.searchNotes = (query, container) => (state.user ? searchNotes(query, container) : undefined)
+        // signing in or out on this page shows that reader's notes, or none
+        if (window.readerStore) {
+            window.readerStore.onAuthChange((next) => {
+                state.user = next && next.id ? next : null
+                if (state.user) {
+                    reload().catch((error) => console.warn("annotations: could not load notes", error))
+                    return
+                }
+                state.sets = []
+                state.annotations = []
+                state.placed.clear()
+                paint()
+                renderMenu()
+                renderPanelIfOpen()
+            })
+        }
         if (!state.user) { return }
-        window.searchNotes = searchNotes
         await reload()
         revealLinkedNote()
     }

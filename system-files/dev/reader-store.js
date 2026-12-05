@@ -157,7 +157,12 @@
             return error
         }
 
+        // teather.js before files.listDir (December 2026) can't list a folder or say a file's version:
+        // folders read as empty, and files are read and saved without the version check.
+        const canList = () => typeof T.files.listDir === "function"
+
         async function listDir(dir) {
+            if (!canList()) return { files: [], folders: [] }
             try {
                 return await T.files.listDir(dir)
             } catch (error) {
@@ -212,12 +217,16 @@
             },
             files: {
                 async get(path) {
-                    const { dir, name } = splitPath(path)
-                    const file = (await listDir(dir)).files.find((f) => f.name === name)
-                    if (!file) return null
+                    let version
+                    if (canList()) {
+                        const { dir, name } = splitPath(path)
+                        const file = (await listDir(dir)).files.find((f) => f.name === name)
+                        if (!file) return null
+                        version = file.version
+                    }
                     try {
                         const blob = await T.files.get(path)
-                        return { data: JSON.parse(await blob.text()), version: file.version }
+                        return { data: JSON.parse(await blob.text()), version }
                     } catch (error) {
                         if (error && error.code === "not_found") return null
                         throw fileError(error)

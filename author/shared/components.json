@@ -301,7 +301,7 @@
       "status": "automatic",
       "title": "Highlights and notes",
       "file": "dev/annotations.js",
-      "summary": "Signed-in readers highlight text and attach notes.",
+      "summary": "Signed-in readers highlight text and attach notes, kept in their own account (notes-store.js).",
       "config": "On unless config.json has annotationsEnabled: false"
     },
     {
@@ -325,6 +325,13 @@
       "title": "Reader store",
       "file": "dev/reader-store.js",
       "summary": "Where a signed-in reader's data lives: their Google Drive (through Teather) or their own useMyCloud. AvailaBooks keeps none of it."
+    },
+    {
+      "id": "notes-store",
+      "status": "automatic",
+      "title": "Notes store",
+      "file": "dev/notes-store.js",
+      "summary": "Saves highlights and notes as files in the reader's own account, through the reader store."
     },
     {
       "id": "synced-storage",

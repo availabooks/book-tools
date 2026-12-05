@@ -492,6 +492,18 @@ describe("reader store: what differs between providers", () => {
     assert.deepEqual(results, [{ key: "a", ok: true, etag: null }]);
   });
 
+  it("with a Teather that can't list folders yet, reads and saves files without versions", async () => {
+    const page = openPage({ provider: "teather", server: teatherServer() });
+    await page.store.signIn("teather");
+    delete page.teather().files.listDir;
+    assert.deepEqual(plain(await page.store.files.list("notes")), { files: [], folders: [] });
+    assert.equal(await page.store.files.get("notes/sets.json"), null);
+    await page.store.files.put("notes/sets.json", { sets: [1] }, { ifMatch: null });
+    assert.deepEqual(plain(await page.store.files.get("notes/sets.json")), { data: { sets: [1] } });
+    await page.store.files.put("notes/sets.json", { sets: [2] }, { ifMatch: undefined });
+    assert.deepEqual(plain(await page.store.files.get("notes/sets.json")).data, { sets: [2] });
+  });
+
   it("signing in to one provider signs out of the other", async () => {
     const storage = new Map();
     const page = openPage({ provider: "teather", server: teatherServer(), storage });
