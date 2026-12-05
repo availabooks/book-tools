@@ -45,12 +45,14 @@ afterEach(() => dom && dom.window.close())
  * @param {boolean} [options.volume] - Whether page-volume.js is loaded first.
  * @param {(ids: string[]) => string} [options.body] - The chapter's markup; one <p> per clip by default.
  * @param {string} [options.clipBase] - A <meta name="availabooks-clip-base"> value (a book served from its Pages site).
+ * @param {string} [options.clipFallback] - A <meta name="availabooks-clip-fallback"> value (the book's beta copy).
  */
-async function load({ count = 3, exists = () => true, url = "https://availabooks.org/blaw/6.html", volume = false, body, clipBase } = {}) {
+async function load({ count = 3, exists = () => true, url = "https://availabooks.org/blaw/6.html", volume = false, body, clipBase, clipFallback } = {}) {
   const ids = Array.from({ length: count }, (_, i) => String.fromCharCode(97 + i))
   const manifest = JSON.stringify(ids.map((id) => ({ id, src: `/audio/blaw/${id}.mp3` })))
   dom = new JSDOM(
-    `<!doctype html>${clipBase ? `<head><meta name="availabooks-clip-base" content="${clipBase}"></head>` : ""}<body><script id="audio-manifest" type="application/json">${manifest}</script>` +
+    `<!doctype html><head>${clipBase ? `<meta name="availabooks-clip-base" content="${clipBase}">` : ""}` +
+      `${clipFallback ? `<meta name="availabooks-clip-fallback" content="${clipFallback}">` : ""}</head><body><script id="audio-manifest" type="application/json">${manifest}</script>` +
       (body ? body(ids) : ids.map((id) => `<p data-audio-id="${id}">Paragraph ${id}</p>`).join("")) + "</body>",
     { url, runScripts: "outside-only", pretendToBeVisual: true },
   )
@@ -422,6 +424,40 @@ describe("a book served from its own Pages site", { skip: SKIP }, () => {
     const exists = (clipUrl) => clipUrl.startsWith(PRODUCTION)
     const page = await load({ url: `${SITE}/6.html`, clipBase: "audio/", exists })
     assert.equal(page.status.textContent, "1 of 3")
+  })
+})
+
+describe("a book on availabooks.org with a beta", { skip: SKIP }, () => {
+  const BETA = "https://availabooks.github.io/blaw/audio/"
+
+  it("plays a clip audio.availabooks.org lacks from the beta's copy", async () => {
+    const exists = (clipUrl) => clipUrl !== `${PRODUCTION}/audio/blaw/b.mp3`
+    const page = await load({ clipFallback: BETA, exists })
+    page.click(page.toggle)
+    await until(() => page.clipEvents() >= 1, "narration to start")
+    assert.equal(page.mainSrc(), `${PRODUCTION}/audio/blaw/a.mp3`)
+    page.main.finish()
+    await until(() => page.status.textContent === "2 of 3", "the second clip")
+    await until(() => page.mainSrc() === `${BETA}b.mp3`, "the beta's copy to be used")
+    await until(() => page.clipEvents() >= 2, "the beta's copy to play")
+    assert.doesNotMatch(page.status.textContent, /couldn't play|no audio/)
+  })
+
+  it("shows the bar when only the beta has the opening clips", async () => {
+    const exists = (clipUrl) => clipUrl.startsWith(BETA)
+    const page = await load({ clipFallback: BETA, exists })
+    assert.equal(page.status.textContent, "1 of 3")
+  })
+
+  it("tries the beta, then this page, in a local preview", async () => {
+    const url = "https://local.availabooks.org:5500/blaw/6.html"
+    const exists = (clipUrl) => !clipUrl.includes("/b.mp3") || clipUrl.startsWith("https://local.availabooks.org:5500/")
+    const page = await load({ url, clipFallback: BETA, exists })
+    page.click(page.toggle)
+    await until(() => page.clipEvents() >= 1, "narration to start")
+    page.main.finish()
+    await until(() => page.mainSrc() === "https://local.availabooks.org:5500/audio/blaw/b.mp3", "the local copy to be used")
+    await until(() => page.clipEvents() >= 2, "the local copy to play")
   })
 })
 

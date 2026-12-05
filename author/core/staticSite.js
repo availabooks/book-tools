@@ -1,3 +1,4 @@
+const { execFileSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
@@ -460,6 +461,9 @@ async function buildOneVersion(
     if (audio.clipBase) {
       page = page.replace("</head>", `<meta name="availabooks-clip-base" content="${audio.clipBase}">
 </head>`);
+    } else if (audio.clipFallback) {
+      page = page.replace("</head>", `<meta name="availabooks-clip-fallback" content="${audio.clipFallback}">
+</head>`);
     }
     fs.writeFileSync(path.join(versionOutDir, chapter.filename), page, "utf8");
     log(`  Wrote ${logPrefix}${chapter.filename}`);
@@ -503,6 +507,26 @@ async function buildOneVersion(
 }
 
 /**
+ * Where the book's beta (its repo's GitHub Pages site, beta.yml) keeps its
+ * clips: https://<owner>.github.io/<repo>/audio/, from the origin remote. Null
+ * for a book not on GitHub.
+ * @param {string} bookDir - Absolute path to the book folder.
+ */
+function pagesClipBaseFor(bookDir) {
+  // Only the book's own repository: a folder inside another checkout isn't one.
+  if (!fs.existsSync(path.join(bookDir, ".git"))) return null;
+  let url;
+  try {
+    url = execFileSync("git", ["remote", "get-url", "origin"], { cwd: bookDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch (error) {
+    return null;
+  }
+  const match = /github\.com[:/]([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/.exec(url);
+  if (!match) return null;
+  return `https://${match[1].toLowerCase()}.github.io/${match[2]}/audio/`;
+}
+
+/**
  * Builds a book's full static site (chapter pages, index.html, book.json,
  * assessments/*.json) into outDir, ready to deploy as-is to Cloudflare
  * Pages. Every book declares config.json's "versions" object; with exactly
@@ -539,7 +563,12 @@ async function buildStaticSite(bookDir, config, outDir, log, chapterBases, optio
   // once at the deployment root, so a versioned book's pages (one folder
   // down) reach them with "../audio/".
   const audioHost = options.audioHost || "r2";
-  const audio = { clipBase: audioHost === "pages" ? (flat ? "audio/" : "../audio/") : null, clipIds: new Set() };
+  const audio = {
+    clipBase: audioHost === "pages" ? (flat ? "audio/" : "../audio/") : null,
+    // Served from R2, a clip it lacks can still come from the beta's copy.
+    clipFallback: audioHost === "pages" || !config.audioEnabled ? null : pagesClipBaseFor(bookDir),
+    clipIds: new Set(),
+  };
 
   let chapterCount = 0;
   let assessmentCount = 0;
@@ -587,6 +616,7 @@ async function buildStaticSite(bookDir, config, outDir, log, chapterBases, optio
 }
 
 module.exports = {
+  pagesClipBaseFor,
   chapterPageHtml,
   tocPageHtml,
   buildStaticSite,

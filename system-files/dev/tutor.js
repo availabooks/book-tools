@@ -143,6 +143,28 @@
   }
 
   /**
+   * The book's Pages copy of its clips, from
+   * <meta name="availabooks-clip-fallback">, or "" when the page names none.
+   */
+  function fallbackClipBase() {
+    if (typeof document === "undefined") return ""
+    var meta = document.querySelector('meta[name="availabooks-clip-fallback"]')
+    return meta ? meta.getAttribute("content") || "" : ""
+  }
+
+  /**
+   * Where to try a lesson clip when clipUrl's copy fails: R2 for a book served
+   * from its own site, the book's Pages copy for one served from R2, or "".
+   * @param {string} src - Root-relative clip path, or an already-absolute URL.
+   */
+  function fallbackClipUrl(src) {
+    if (!src || src.charAt(0) !== "/") return ""
+    if (pagesClipBase()) return CLIP_ORIGIN + src
+    var base = fallbackClipBase()
+    return base ? base + src.split("/").pop() : ""
+  }
+
+  /**
    * Resolves a lesson clip path to audio.availabooks.org.
    * @param {string} src - Root-relative clip path, or an already-absolute URL.
    */
@@ -1137,6 +1159,7 @@
     estimateSayMs: estimateSayMs,
     formatTime: formatTime,
     clipUrl: clipUrl,
+    fallbackClipUrl: fallbackClipUrl,
     CANCELLED: CANCELLED,
     MIN_SCALE: MIN_SCALE,
     MAX_SCALE: MAX_SCALE,
@@ -1350,7 +1373,7 @@
     var swallow = function () {}
     var wantPlaying = false
     /**
-     * When a clip from the book's own site fails, tries it once from the app.
+     * When a clip fails, tries it once from fallbackClipUrl.
      * @param {HTMLAudioElement} el
      * @param {string} src - The lesson's clip path.
      */
@@ -1358,7 +1381,7 @@
       // The element is reused for the next clip, so drop the last clip's listener first.
       if (el._clipFallback) el.removeEventListener("error", el._clipFallback)
       el._clipFallback = null
-      var r2 = r2ClipUrl(src)
+      var r2 = fallbackClipUrl(src)
       if (!r2 || r2 === clipUrl(src)) return
       var onError = function () {
         el.removeEventListener("error", onError)

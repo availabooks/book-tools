@@ -35,6 +35,12 @@
     const clipBaseMeta = document.querySelector('meta[name="availabooks-clip-base"]')
     const pagesClipBase = clipBaseMeta ? new URL(clipBaseMeta.getAttribute("content") || "audio/", document.baseURI).href : ""
 
+    // A book on availabooks.org names its beta's copy of the clips (the book
+    // repo's GitHub Pages site), for a clip audio.availabooks.org lacks: one
+    // recorded after the last publish, or a copy that failed.
+    const clipFallbackMeta = document.querySelector('meta[name="availabooks-clip-fallback"]')
+    const fallbackClipBase = clipFallbackMeta ? clipFallbackMeta.getAttribute("content") || "" : ""
+
     /**
      * The same clip path on this page, when the production file is missing.
      * @param {string} src - The production clip URL.
@@ -46,28 +52,29 @@
     }
 
     /**
-     * Where a clip plays from, and where to try once if that fails: the
-     * book's own site then R2 for a book served from Pages; R2 then this
-     * page's origin otherwise.
+     * Where a clip plays from, and where to try, in order, if that fails: the
+     * book's own site then R2 for a book served from Pages; otherwise R2, then
+     * the book's Pages copy, then this page's origin.
      * @param {string} src - A manifest src.
      */
     function clipSources(src) {
-        if (!src.startsWith("/")) return { src, fallback: "" }
+        if (!src.startsWith("/")) return { src, fallbacks: [] }
         const r2 = CLIP_ORIGIN + src
-        if (pagesClipBase) return { src: pagesClipBase + src.split("/").pop(), fallback: r2 }
-        return { src: r2, fallback: previewClipSrc(r2) }
+        const file = src.split("/").pop()
+        if (pagesClipBase) return { src: pagesClipBase + file, fallbacks: [r2] }
+        const fallbacks = [fallbackClipBase ? fallbackClipBase + file : "", previewClipSrc(r2)]
+        return { src: r2, fallbacks: fallbacks.filter((url) => url && url !== r2) }
     }
     clips = clips.map((clip) => ({ ...clip, ...clipSources(clip.src) }))
 
     /**
-     * Switches a clip to its fallback source, once. Returns the new src, or
-     * "" when there is none left to try.
-     * @param {{src: string, fallback?: string} | undefined} clip
+     * Switches a clip to its next fallback source. Returns the new src, or ""
+     * when there is none left to try.
+     * @param {{src: string, fallbacks?: string[]} | undefined} clip
      */
     function useFallback(clip) {
-        if (!clip || !clip.fallback) return ""
-        clip.src = clip.fallback
-        clip.fallback = ""
+        if (!clip || !clip.fallbacks || clip.fallbacks.length === 0) return ""
+        clip.src = clip.fallbacks.shift()
         return clip.src
     }
 
@@ -101,12 +108,14 @@
     // actually exists, and start there. No hit within the bound means no
     // bar, rather than one that does nothing.
     const PROBE_LIMIT = Math.min(8, clips.length)
-    // A book served from Pages also counts a clip that only R2 has yet.
+    // A clip that only a fallback has counts too (R2 for a book served from
+    // Pages, the Pages copy for one on availabooks.org, this page in a preview).
     const found = await Promise.all(clips.slice(0, PROBE_LIMIT).map(async (clip) => {
         if (await clipLoads(clip.src)) return true
-        if (!pagesClipBase || !clip.fallback || !(await clipLoads(clip.fallback))) return false
-        useFallback(clip)
-        return true
+        while (clip.fallbacks.length) {
+            if (await clipLoads(useFallback(clip))) return true
+        }
+        return false
     }))
     const startIndex = found.indexOf(true)
     if (startIndex === -1) { return }
@@ -512,9 +521,9 @@
     })
 
     // A clip that hasn't been uploaded yet (or was removed) 404s here.
-    // Try the clip's fallback first (R2 for a book served from Pages; this
-    // page's origin otherwise, so a preview does not jump past a knowledge
-    // check whose spoken line is only local so far).
+    // Try the clip's fallbacks first (R2 for a book served from Pages; the
+    // book's Pages copy, then this page's origin otherwise, so a preview does
+    // not jump past a knowledge check whose spoken line is only local so far).
     // Then skip rather than getting stuck, but give up after a run of
     // failures instead of racing silently through the rest of the chapter.
     audio.addEventListener("error", () => {

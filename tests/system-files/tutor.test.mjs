@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 
 const require = createRequire(import.meta.url);
 const {
-  TutorEngine, makeCoordinator, locateTime, startOf, stepDuration, formatTime, clipUrl,
+  TutorEngine, makeCoordinator, locateTime, startOf, stepDuration, formatTime, clipUrl, fallbackClipUrl,
   MIN_SCALE, MAX_SCALE, splitActArgs, precedingAudioId, ChapterWalk, orbitPoints, makeActionCtx,
   heightBelowHeader,
 } = require("../../system-files/dev/tutor.js");
@@ -94,6 +94,34 @@ describe("timeline helpers", () => {
     };
     try {
       assert.equal(clipUrl("/audio/js/0vrhwc.mp3"), "https://availabooks.org/js/audio/0vrhwc.mp3");
+    } finally {
+      delete globalThis.document;
+    }
+  });
+
+  it("falls back to the beta's copy of a clip when the page names one", () => {
+    assert.equal(fallbackClipUrl("/audio/js/0vrhwc.mp3"), "");
+    const fallback = { getAttribute: () => "https://availabooks.github.io/js/audio/" };
+    globalThis.document = {
+      baseURI: "https://availabooks.org/js/3.html",
+      querySelector: (selector) => (selector === 'meta[name="availabooks-clip-fallback"]' ? fallback : null),
+    };
+    try {
+      assert.equal(clipUrl("/audio/js/0vrhwc.mp3"), "https://audio.availabooks.org/audio/js/0vrhwc.mp3");
+      assert.equal(fallbackClipUrl("/audio/js/0vrhwc.mp3"), "https://availabooks.github.io/js/audio/0vrhwc.mp3");
+    } finally {
+      delete globalThis.document;
+    }
+  });
+
+  it("falls back to R2 for a book that serves its own clips", () => {
+    const base = { getAttribute: () => "audio/" };
+    globalThis.document = {
+      baseURI: "https://availabooks.github.io/js/3.html",
+      querySelector: (selector) => (selector === 'meta[name="availabooks-clip-base"]' ? base : null),
+    };
+    try {
+      assert.equal(fallbackClipUrl("/audio/js/0vrhwc.mp3"), "https://audio.availabooks.org/audio/js/0vrhwc.mp3");
     } finally {
       delete globalThis.document;
     }
