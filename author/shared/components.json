@@ -317,14 +317,21 @@
       "status": "automatic",
       "title": "Book shell",
       "file": "dev/system.js",
-      "summary": "Menu, table of contents, search, sign-in and chapter navigation on every page."
+      "summary": "Menu, table of contents, search, the Save your progress menu and chapter navigation on every page."
+    },
+    {
+      "id": "reader-store",
+      "status": "automatic",
+      "title": "Reader store",
+      "file": "dev/reader-store.js",
+      "summary": "Where a signed-in reader's data lives: their Google Drive (through Teather) or their own useMyCloud. AvailaBooks keeps none of it."
     },
     {
       "id": "synced-storage",
       "status": "automatic",
       "title": "Synced reader state",
       "file": "dev/synced-storage.js",
-      "summary": "Saves reader settings and results, synced across devices for signed-in readers."
+      "summary": "Saves reader settings and results, in this browser, or in the reader's own account once they sign in."
     },
     {
       "id": "page-volume",

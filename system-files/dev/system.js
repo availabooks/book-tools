@@ -30,24 +30,14 @@ const globals = {
     bookInfo: null,
     pageData: {},
     variables: {},
+    /** The reader store's user (reader-store.js), or null signed out; {} until it's known. */
     user: {},
-    courses: [],
     assessment:{},
-    /** @type {{ lastByBook?: Record<string, { chapter: string; section: string; path?: string; updatedAt: string }> } | null} */
-    bookActivity: null,
-    /** When true, section changes are saved to the course book-activity API. */
-    trackBookActivity: false,
-    /** @type {ReturnType<typeof setTimeout> | null} */
-    bookActivitySaveTimer: null,
     /** Last section id applied by scroll-spy ("" = chapter intro / no hash). */
     lastScrollSectionKey: null,
     /** When true, scroll-spy will not rewrite the location hash. */
     suppressSectionScrollSpy: false,
-    /** Cross-tab auth sync client from Pro `/auth-sync.js`, when loaded. */
-    authSync: null,
-    /** Publishes queued until authSync is ready. */
-    authSyncPending: [],
-    /** @type {Promise<object>} Resolves once the first getUserRecord() call has settled globals.user - see resolveUserReady below. */
+    /** @type {Promise<object>} Resolves once globals.user is known - see resolveUserReady below. */
     userReady: null,
 }
 
@@ -59,12 +49,12 @@ const globals = {
 // explicitly makes it visible however a module got injected.
 window.globals = globals
 
-// getUserRecord()'s /api/auth/me fetch is async, so globals.user is still its
-// {} placeholder for a beat after page scripts start running. Code that needs
-// to know whether the visitor is signed in (e.g. assessment.js fetching that
-// user's submissions) should `await globals.userReady` first instead of
-// checking globals.user directly - it resolves (to globals.user) the moment
-// the first getUserRecord() call settles, success or failure alike.
+// A remembered sign-in comes back asynchronously (reader-store.js loads the
+// provider's script), so globals.user is still its {} placeholder for a beat
+// after page scripts start running. Code that needs to know whether the
+// visitor is signed in should `await globals.userReady` first instead of
+// checking globals.user directly - it resolves (to globals.user) once the
+// reader store is ready, signed in or not.
 let resolveUserReady
 globals.userReady = new Promise(resolve => { resolveUserReady = resolve })
 
@@ -103,155 +93,51 @@ async function resolveAppUrl() {
 }
 
 /**
- * Loads a script from the Pro app origin.
- * @param {string} src - Absolute script URL.
- */
-function loadProScript(src) {
-    return new Promise((resolve, reject) => {
-        const script = document.createElement("script")
-        script.type = "module"
-        script.src = src
-        script.onload = resolve
-        script.onerror = () => reject(new Error("Could not load " + src))
-        document.head.appendChild(script)
-    })
-}
-
-/**
- * fetch() to Pro APIs with credentials and this tab's `X-Course-Id`.
+ * fetch() with the reader's app cookies, for the parts of a book that still
+ * call the app (submissions). They go when practice runs in the browser.
  * @param {string} url - Request URL.
  * @param {RequestInit} [init] - Fetch options.
  */
 function courseFetch(url, init) {
-    const options = Object.assign({ credentials: "include" }, init || {})
-    const api = window.AvailabooksCourseSession
-    if (api && typeof api.courseFetch === "function") {
-        return api.courseFetch(url, options)
-    }
-    return fetch(url, options)
+    return fetch(url, Object.assign({ credentials: "include" }, init || {}))
 }
 
 /**
- * Loads the signed-in user and refreshes login + course UI in the menu.
- * @param {{ syncToBook?: boolean }} [options] - When syncToBook is false, skip auto course switch (remote tab updates).
+ * Follows the reader store's sign-in (reader-store.js): keeps globals.user
+ * and the header button current, and resolves globals.userReady once a
+ * remembered sign-in is back. globals.user is { id, provider, label, email?,
+ * picture? } or null.
  */
-function getUserRecord(options) {
-    const syncToBook = options?.syncToBook !== false
-    const courseSession = window.AvailabooksCourseSession
-    const stored =
-        typeof courseSession?.getSelectedCourseId === "function"
-            ? courseSession.getSelectedCourseId()
-            : null
-    courseFetch(globals.appUrl + "/api/auth/me").then(response => {
-        if (!response.ok) { throw new Error('Network response was not ok. Could not get user record') }
-        return response.json()
-    }).then(data => {
-        console.log("data", data)
-        const previousOrg =
-            globals.user?.organizationId ?? stored ?? null
-        globals.user = data.user
-        // reader state follows the login for entitled users (synced-storage.js)
-        window.syncedStorage?.setUser(globals.user)
-        // Prefer the org already selected this tab if /me has none yet.
-        if (globals.user && !globals.user.organizationId && previousOrg) {
-            globals.user.organizationId = previousOrg
-        }
-        if (globals.user?.organizationId) {
-            courseSession?.setSelectedCourseId(
-                globals.user.organizationId,
-            )
-        }
+function watchReader() {
+    const store = window.readerStore
+    const apply = () => {
+        globals.user = store && store.user ? { ...store.user } : null
         updateLoginButton()
-        updateMenuCourses({ syncToBook })
-    }).catch(err => {
-        console.warn("getUserRecord - could not load user record:", err)
-        window.syncedStorage?.settle()
-    }).finally(() => {
+    }
+    const settle = () => {
+        apply()
         if (resolveUserReady) {
             resolveUserReady(globals.user)
             resolveUserReady = null
         }
-    })
-
-}
-
-/**
- * Attaches Pro auth-sync after `/auth-sync.js` is available.
- * @param {{ create: (opts?: { bridgeOrigin?: string }) => { publish: Function, subscribe: Function } }} api - AvailabooksAuthSync global.
- */
-function attachAuthSync(api) {
-    if (!api || typeof api.create !== "function") {
+    }
+    if (!store) {
+        settle()
         return
     }
-    globals.authSync = api.create({ bridgeOrigin: globals.appUrl })
-    const pending = globals.authSyncPending.splice(0, globals.authSyncPending.length)
-    for (const detail of pending) {
-        globals.authSync.publish(detail)
-    }
-    globals.authSync.subscribe((payload) => {
-        if (payload?.reason === "course-select") {
-            return
-        }
-        // Remote sign-in/out must not fight back via syncActiveCourseToCurrentBook.
-        getUserRecord({ syncToBook: false })
-    })
-}
-
-/**
- * Notifies other tabs/subdomains that the session course changed.
- * @param {{ reason?: string; organizationId?: string | null }} detail - Sync event detail.
- */
-function publishAuthSync(detail) {
-    if (globals.authSync) {
-        globals.authSync.publish(detail)
-        return
-    }
-    globals.authSyncPending.push(detail)
-}
-
-/**
- * Copies `?courseId=` from a chapter launch into this tab so later
- * submission fetches send `X-Course-Id` for that course.
- */
-function seedCourseFromLaunchUrl() {
-    const courseId = new URLSearchParams(location.search).get("courseId")
-    if (!courseId) {
-        return
-    }
-    const session = window.AvailabooksCourseSession
-    if (session && typeof session.setSelectedCourseId === "function") {
-        session.setSelectedCourseId(courseId)
-    }
-}
-
-/**
- * Loads Pro `/auth-sync.js` so course changes can notify other tabs/subdomains.
- */
-async function initAuthSync() {
-    try {
-        if (!window.AvailabooksCourseSession) {
-            await loadProScript(globals.appUrl + "/course-session.js")
-        }
-        seedCourseFromLaunchUrl()
-        if (!window.AvailabooksAuthSync) {
-            await loadProScript(globals.appUrl + "/auth-sync.js")
-        }
-        attachAuthSync(window.AvailabooksAuthSync)
-    } catch (err) {
-        console.warn(err)
-    }
+    store.onAuthChange(apply)
+    store.ready.then(settle, settle)
 }
 
 function updateLoginButton() {
     const loginButton = document.querySelector(".login-button")
     if (!loginButton) { return }
-    if (globals.user) {
-        console.log("we are loged in")
-        const name = [globals.user.firstName, globals.user.lastName].filter(Boolean).join(" ")
-        loginButton.title = name || globals.user.email
-        loginButton.setAttribute("aria-label", "Account menu for " + (name || globals.user.email))
+    if (globals.user && globals.user.id) {
+        const label = globals.user.label || globals.user.email || "your account"
+        loginButton.title = label
+        loginButton.setAttribute("aria-label", "Account menu for " + label)
         loginButton.classList.add("logged-in")
-        // The reader's picture from /api/auth/me (their Google photo, or a circle with their
+        // The reader's picture (their Google photo, or a circle with their
         // initial as a data URL), in place of the person icon.
         const avatarSrc = globals.user.picture
         if (avatarSrc) {
@@ -265,8 +151,8 @@ function updateLoginButton() {
             return
         }
     } else {
-        loginButton.title = "Log in"
-        loginButton.setAttribute("aria-label", "Log in")
+        loginButton.title = "Save your progress"
+        loginButton.setAttribute("aria-label", "Save your progress")
         loginButton.classList.remove("logged-in")
     }
     loginButton.classList.remove("has-avatar")
@@ -430,35 +316,13 @@ function entryHasLabel(entry, label) {
 }
 
 
-function getAssessment(){
-  const urlParams = new URLSearchParams(window.location.search);
-  const assessmentId=urlParams.get('assessment')
-  if(assessmentId){
-    fetch(`https://assements.availabooks.org/feeds/posts/default/-/${assessmentId}?alt=json&max-results=1`)
-    .then(response => {return response.json()})
-    .then(data => {
-        console.log("=====assessment data========")
-        console.log(data)
-
-    })
-
-    return true
-  }else{
-    return false
-  }
-
-}
-
 async function initialize(bookInfo) {
     console.log("this is the book info======>", bookInfo)
     globals.systemVersion=window.SYSTEM_VERSION
     globals.bookInfo = bookInfo
     console.log("globals.bookInfo", globals.bookInfo)
     await resolveAppUrl()
-    getAssessment()
-    void initAuthSync().then(() => {
-        getUserRecord()
-    })
+    watchReader()
     setVariables()
     buildMenu()
     buildChapterNav()
@@ -489,7 +353,6 @@ async function initialize(bookInfo) {
         }
         globals.lastScrollSectionKey = (window.location.hash || "").replace(/^#/, "")
         rememberBookPlace()
-        scheduleBookActivitySave()
         setTimeout(() => {
             globals.suppressSectionScrollSpy = false
             globals.lastScrollSectionKey = null
@@ -741,7 +604,6 @@ function showSection(section, recordHash = true) {
         }
     }
 
-    scheduleBookActivitySave(String(sectionToShow))
 
 }
 
@@ -877,7 +739,6 @@ function buildMenu() {
     const html = [`
         <div class='menu-header'><button type='button' class='material-symbols-outlined menu-button' onclick='hideMenu()' aria-label='Close menu'>close</button><span id='book-title'><a href='index.html'>${globals.bookInfo.title}</a></span></div>
         <div id='menu-content'>
-        <div id='menu-courses'></div>
         <div id='toc'>
     `]
 
@@ -955,8 +816,6 @@ function buildMenu() {
 
     //get the tools
     tag("menu").innerHTML = html.join("\n")
-    bindMenuCourses()
-    updateMenuCourses()
     if(globals.bookInfo.tools){
         for (const tool of globals.bookInfo.tools) {
             console.log(tool)
@@ -979,23 +838,6 @@ function escapeHtml(value) {
         .replaceAll(">", "&gt;")
         .replaceAll('"', "&quot;")
         .replaceAll("'", "&#39;")
-}
-
-/**
- * Formats non-learner role labels for display in the menu course list.
- * @param {{ role?: string | null; roles?: string[] }} course - Course membership.
- */
-function courseRoleLabel(course) {
-    const roles =
-        Array.isArray(course.roles) && course.roles.length > 0
-            ? course.roles
-            : course.role
-                ? [course.role]
-                : []
-    const visible = roles.filter(
-        (role) => typeof role === "string" && role.trim() && role.trim().toLowerCase() !== "learner"
-    )
-    return visible.length > 0 ? visible.join(", ") : ""
 }
 
 /**
@@ -1032,132 +874,6 @@ function currentBookSlug() {
         return fromBlog
     }
     return bookSlugFromHost(location.hostname)
-}
-
-/**
- * Finds the first enrolled course that includes the given book slug.
- * @param {Array<{ book?: string[]; workosOrganizationId: string }>} courses - Course memberships.
- * @param {string} bookSlug - Book slug to match.
- */
-function firstCourseWithBook(courses, bookSlug) {
-    return (
-        courses.find((course) => courseBookSlugs(course).includes(bookSlug)) ||
-        null
-    )
-}
-
-/**
- * Copies course-select API fields onto globals.user.
- * @param {{ organizationId?: string | null; role?: string | null; roles?: string[]; permissions?: string[] }} payload - Select response or clear payload.
- */
-function applyCourseSelection(payload) {
-    if (!globals.user) {
-        return
-    }
-    const courseId = payload.courseId ?? payload.organizationId ?? null
-    globals.user.organizationId = courseId
-    globals.user.role = payload.role ?? null
-    globals.user.roles = Array.isArray(payload.roles) ? payload.roles : []
-    globals.user.permissions = Array.isArray(payload.permissions)
-        ? payload.permissions
-        : []
-    window.AvailabooksCourseSession?.setSelectedCourseId(courseId)
-}
-
-/**
- * Clears the active course on the client so the menu shows no current course.
- */
-function clearActiveCourse() {
-    applyCourseSelection({
-        organizationId: null,
-        role: null,
-        roles: [],
-        permissions: [],
-    })
-    globals.bookActivity = null
-    globals.trackBookActivity = false
-}
-
-/**
- * Selects a course organization via the API without navigating to a book.
- * @param {string} organizationId - WorkOS organization id.
- */
-async function selectCourseOrganization(organizationId) {
-    const response = await courseFetch(globals.appUrl + "/api/auth/course/select", {
-        method: "POST",
-        credentials: "include",
-        headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ courseId: organizationId }),
-    })
-    const payload = await response.json().catch(() => ({}))
-    if (!response.ok || payload.status !== "selected") {
-        console.error("Could not select course", payload)
-        return false
-    }
-    applyCourseSelection(payload)
-    return true
-}
-
-/**
- * Auto-selects (or clears) the active course so it matches the current book.
- * @param {Array<{ book?: string[]; workosOrganizationId: string }>} courses - Course memberships.
- */
-async function syncActiveCourseToCurrentBook(courses) {
-    if (!globals.user?.id) {
-        return
-    }
-    const bookSlug = currentBookSlug()
-    if (!bookSlug) {
-        return
-    }
-
-    const organizationId = globals.user.organizationId ?? null
-    const current = organizationId
-        ? courses.find((course) => course.workosOrganizationId === organizationId)
-        : null
-    const currentMatches = Boolean(
-        current && courseBookSlugs(current).includes(bookSlug),
-    )
-    if (currentMatches) {
-        return
-    }
-
-    const match = firstCourseWithBook(courses, bookSlug)
-
-    if (!organizationId) {
-        if (!match) {
-            return
-        }
-        await selectCourseOrganization(match.workosOrganizationId)
-        return
-    }
-
-    if (match) {
-        await selectCourseOrganization(match.workosOrganizationId)
-        return
-    }
-
-    clearActiveCourse()
-}
-
-/**
- * Builds the public URL for a course book, optionally at a saved chapter/section.
- * @param {string} slug - Book slug (subdomain of availabooks.org).
- * @param {{ chapter?: string; section?: string; path?: string } | null} [position] - Saved position for the book.
- */
-function bookUrl(slug, position) {
-    const base = `https://${slug}.availabooks.org`
-    const path =
-        typeof position?.path === "string" &&
-        position.path.startsWith("/") &&
-        !position.path.includes("://")
-            ? position.path
-            : "/"
-    const hash = path === "/" ? "" : bookSectionHash(position?.section)
-    return base + path + hash
 }
 
 /**
@@ -1266,25 +982,18 @@ function syncHashToSectionInView() {
         history.replaceState(null, "", window.location.pathname + window.location.search + nextHash)
     }
     rememberBookPlace()
-    scheduleBookActivitySave(savedId)
 }
 
 /**
- * Saves this page's URL (including the section hash) in a cookie shared
- * across *.availabooks.org, so app pages can offer "Return to book".
+ * Remembers this page's URL (including the section hash), so availabooks.org
+ * can offer "Continue reading".
  */
 function rememberBookPlace() {
-    const host = location.hostname
-    const shared = host === "availabooks.org" || host.endsWith(".availabooks.org")
-    const parts = [
-        `availabooks_last_book=${encodeURIComponent(location.href)}`,
-        "Path=/",
-        `Max-Age=${60 * 60 * 24 * 365}`,
-        "SameSite=Lax",
-    ]
-    if (shared) { parts.push("Domain=availabooks.org") }
-    if (location.protocol === "https:") { parts.push("Secure") }
-    document.cookie = parts.join("; ")
+    try {
+        localStorage.setItem("availabooks:last-book", location.href)
+    } catch (error) {
+        // blocked storage: nothing to continue from
+    }
 }
 
 /**
@@ -1321,357 +1030,6 @@ function bindSectionScrollSpy() {
         },
         { passive: true },
     )
-}
-
-/**
- * Returns the book slugs attached to a course.
- * @param {{ book?: string[] }} course - Course membership from the API.
- */
-function courseBookSlugs(course) {
-    return Array.isArray(course.book)
-        ? course.book.filter((slug) => typeof slug === "string" && slug.trim())
-        : []
-}
-
-/**
- * Renders per-book switch/open buttons for a course.
- * @param {{ title?: string; workosOrganizationId: string; book?: string[] }} course - Course membership.
- * @param {boolean} isCurrentCourse - Whether this course is the session org.
- */
-function renderCourseBookButtons(course, isCurrentCourse) {
-    const orgId = escapeHtml(course.workosOrganizationId)
-    const books = courseBookSlugs(course)
-    const activeSlug = currentBookSlug()
-    const courseTitle = course.title || "this course"
-
-    if (books.length === 0) {
-        if (isCurrentCourse) {
-            return ""
-        }
-        return `
-            <div class="menu-course-books">
-                <button
-                    type="button"
-                    class="menu-course-select menu-course-select-plain"
-                    data-menu-course-select
-                    data-organization-id="${orgId}"
-                    title="${escapeHtml(`Switch to ${courseTitle}`)}"
-                >
-                    Switch
-                </button>
-            </div>
-        `
-    }
-
-    return `
-        <div class="menu-course-books">
-            ${books
-                .map((slug) => {
-                    const safeSlug = escapeHtml(slug)
-                    const destination = bookUrl(slug)
-                    const isHere = activeSlug === slug
-                    if (isHere) {
-                        return `
-                            <button
-                                type="button"
-                                class="menu-course-select menu-course-select-current"
-                                disabled
-                                aria-current="true"
-                                title="${escapeHtml(`You are already viewing ${destination}`)}"
-                            >
-                                ${safeSlug}
-                            </button>
-                        `
-                    }
-                    const title = isCurrentCourse
-                        ? `Go to ${destination}`
-                        : `Switch to ${courseTitle} and go to ${destination}`
-                    return `
-                        <button
-                            type="button"
-                            class="menu-course-select"
-                            data-menu-course-select
-                            data-organization-id="${orgId}"
-                            data-book-slug="${safeSlug}"
-                            title="${escapeHtml(title)}"
-                        >
-                            ${safeSlug}
-                        </button>
-                    `
-                })
-                .join("")}
-        </div>
-    `
-}
-
-/**
- * Wires click handling for selecting a course from the side menu.
- */
-function bindMenuCourses() {
-    const container = tag("menu-courses")
-    if (!container || container.dataset.bound === "true") {
-        return
-    }
-    container.dataset.bound = "true"
-
-    /**
-     * Handles a course/book select trigger from click or keyboard.
-     * @param {Event} event - Click or keydown event.
-     * @param {HTMLElement} selectEl - Element with data-menu-course-select.
-     */
-    function activateMenuCourseSelect(event, selectEl) {
-        if (selectEl instanceof HTMLButtonElement && selectEl.disabled) {
-            return
-        }
-        // Keep book buttons / course rows inside <summary> from toggling the course dropdown.
-        event.preventDefault()
-        event.stopPropagation()
-        const organizationId = selectEl.getAttribute("data-organization-id")
-        if (!organizationId) {
-            return
-        }
-        const bookSlug = selectEl.getAttribute("data-book-slug")
-        void selectMenuCourse(organizationId, selectEl, bookSlug)
-    }
-
-    container.addEventListener("click", (event) => {
-        const target = event.target
-        if (!(target instanceof HTMLElement)) {
-            return
-        }
-        const selectEl = target.closest("[data-menu-course-select]")
-        if (!(selectEl instanceof HTMLElement)) {
-            return
-        }
-        activateMenuCourseSelect(event, selectEl)
-    })
-
-    container.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter" && event.key !== " ") {
-            return
-        }
-        const target = event.target
-        if (!(target instanceof HTMLElement)) {
-            return
-        }
-        if (!(target instanceof HTMLLIElement) || !target.hasAttribute("data-menu-course-select")) {
-            return
-        }
-        activateMenuCourseSelect(event, target)
-    })
-}
-
-/**
- * Loads courses for the signed-in user and renders them in the side menu.
- * @param {{ syncToBook?: boolean }} [options] - When syncToBook is false, skip auto course switch.
- */
-async function updateMenuCourses(options) {
-    const container = tag("menu-courses")
-    if (!container) {
-        return
-    }
-    
-    if (!globals.user || !globals.user.id) {
-        container.innerHTML = `
-        <p class="menu-courses-hint">
-        <a href="#" onclick="handleLogin(); return false;">Log in</a> to see your courses.
-        </p>
-        `
-        return
-    }
-    
-    container.innerHTML = `
-    <p class="menu-courses-hint">Loading…</p>
-    `
-    
-    try {
-        const courses = await getCourses()
-        globals.courses = courses
-        if (options?.syncToBook !== false) {
-            await syncActiveCourseToCurrentBook(courses)
-        }
-        await syncBookActivityForActiveCourse()
-        renderMenuCourses(container, courses)
-    } catch (err) {
-        console.error(err)
-        container.innerHTML = `
-            <p class="menu-courses-hint">Could not load courses.</p>
-        `
-    }
-}
-
-/**
- * Renders one course row for the menu course picker dropdown.
- * @param {{ title: string; workosOrganizationId: string; book?: string[]; role?: string | null; roles?: string[] }} course - Course membership.
- * @param {boolean} isCurrentCourse - Whether this course is the session org.
- */
-function renderMenuCourseItem(course, isCurrentCourse) {
-    const roleLabel = courseRoleLabel(course)
-    const roleParts = [roleLabel, isCurrentCourse ? "Current" : ""].filter(Boolean)
-    const roleHtml = roleParts.length
-        ? `<span class="menu-course-role">${escapeHtml(roleParts.join(" · "))}</span>`
-        : ""
-    const books = courseBookSlugs(course)
-    const firstBook = books[0] || ""
-    const orgId = escapeHtml(course.workosOrganizationId)
-    const courseTitle = course.title || "Untitled course"
-    const rowTitle = firstBook
-        ? `Switch to ${courseTitle} and go to ${bookUrl(firstBook)}`
-        : `Switch to ${courseTitle}`
-    return `
-        <li
-            class="menu-course${isCurrentCourse ? " menu-course-current" : ""}"
-            data-menu-course-select
-            data-organization-id="${orgId}"
-            ${firstBook ? `data-book-slug="${escapeHtml(firstBook)}"` : ""}
-            title="${escapeHtml(rowTitle)}"
-            role="button"
-            tabindex="0"
-        >
-            <div class="menu-course-meta">
-                <span class="menu-course-title">${escapeHtml(courseTitle)}</span>
-                ${roleHtml}
-            </div>
-            ${renderCourseBookButtons(course, isCurrentCourse)}
-        </li>
-    `
-}
-
-/**
- * Renders the current course name with a dropdown of other available courses.
- * @param {HTMLElement} container - Menu courses root element.
- * @param {Array<{ id: string; title: string; workosOrganizationId: string; book?: string[]; role?: string | null; roles?: string[] }>} courses - Course memberships.
- */
-function renderMenuCourses(container, courses) {
-    const organizationId = globals.user?.organizationId ?? null
-
-    if (!courses.length) {
-        container.innerHTML = `
-            <p class="menu-courses-hint">You are not enrolled in any courses yet.</p>
-        `
-        return
-    }
-
-    const current = courses.find((course) => course.workosOrganizationId === organizationId)
-    const others = courses.filter((course) => course.workosOrganizationId !== organizationId)
-    const currentTitle = escapeHtml(current?.title || "Select a course")
-    const hasDropdown = others.length > 0 || !current
-
-    const dropdownCourses = current ? others : courses
-    const dropdownHtml = hasDropdown
-        ? `
-            <ul class="menu-courses-list">
-                ${dropdownCourses
-                    .map((course) =>
-                        renderMenuCourseItem(course, course.workosOrganizationId === organizationId)
-                    )
-                    .join("")}
-            </ul>
-        `
-        : ""
-
-    const currentBooksHtml =
-        current && courseBookSlugs(current).length > 0
-            ? renderCourseBookButtons(current, true)
-            : ""
-
-    if (!hasDropdown) {
-        container.innerHTML = `
-            <div class="menu-courses-picker">
-                <div class="menu-courses-current">
-                    <span class="menu-courses-current-name">${currentTitle}</span>
-                    ${currentBooksHtml}
-                </div>
-            </div>
-        `
-        return
-    }
-
-    container.innerHTML = `
-        <details class="menu-courses-picker">
-            <summary class="menu-courses-current">
-                <span class="menu-courses-current-name">${currentTitle}</span>
-                ${currentBooksHtml}
-                <span class="material-symbols-outlined menu-courses-chevron" aria-hidden="true">expand_more</span>
-            </summary>
-            ${dropdownHtml}
-        </details>
-    `
-}
-
-/**
- * Selects a course organization, then opens the chosen book when provided.
- * @param {string} organizationId - WorkOS organization id.
- * @param {HTMLElement} trigger - Switch/open control that was clicked.
- * @param {string | null} bookSlug - Book slug to open after switching, if any.
- */
-async function selectMenuCourse(organizationId, trigger, bookSlug) {
-    /** @type {HTMLButtonElement | null} */
-    let feedbackButton = trigger instanceof HTMLButtonElement ? trigger : null
-    if (!feedbackButton) {
-        const buttons = [...trigger.querySelectorAll("button[data-menu-course-select]")]
-        feedbackButton =
-            (bookSlug
-                ? buttons.find((button) => button.getAttribute("data-book-slug") === bookSlug)
-                : null) ||
-            buttons[0] ||
-            null
-    }
-
-    const originalLabel = feedbackButton ? feedbackButton.textContent : null
-    if (feedbackButton) {
-        feedbackButton.disabled = true
-        feedbackButton.setAttribute("aria-busy", "true")
-        feedbackButton.setAttribute(
-            "aria-label",
-            bookSlug ? "Opening book" : "Switching course",
-        )
-        feedbackButton.innerHTML =
-            '<span class="material-symbols-outlined menu-course-select-spinner" aria-hidden="true">progress_activity</span>'
-    }
-    if (!(trigger instanceof HTMLButtonElement)) {
-        trigger.setAttribute("aria-busy", "true")
-        trigger.classList.add("menu-course-selecting")
-    }
-
-    /**
-     * Restores the trigger after a failed switch/open.
-     */
-    function restoreTrigger() {
-        if (feedbackButton) {
-            feedbackButton.disabled = false
-            feedbackButton.removeAttribute("aria-busy")
-            feedbackButton.removeAttribute("aria-label")
-            feedbackButton.textContent = originalLabel || (bookSlug || "Switch")
-        }
-        if (!(trigger instanceof HTMLButtonElement)) {
-            trigger.removeAttribute("aria-busy")
-            trigger.classList.remove("menu-course-selecting")
-        }
-    }
-
-    try {
-        const alreadySelected = globals.user?.organizationId === organizationId
-        if (!alreadySelected) {
-            const selected = await selectCourseOrganization(organizationId)
-            if (!selected) {
-                restoreTrigger()
-                return
-            }
-        }
-
-        if (bookSlug) {
-            const activity = await fetchBookActivity(organizationId)
-            const position = activity?.lastByBook?.[bookSlug] ?? null
-            window.location.href = bookUrl(bookSlug, position)
-            return
-        }
-
-        await updateMenuCourses()
-    } catch (err) {
-        console.error(err)
-        restoreTrigger()
-    }
 }
 
 function loadMenuTool(x) {
@@ -2220,52 +1578,10 @@ function makePrompt(evt, props) {
 }
 
 /**
- * Slug of the book on this page, for Add to My stuff. Books on
- * their own subdomain use currentBookSlug(); books served by path
- * (availabooks.org/<slug>/...) use the first path segment. The app checks the
- * slug against its catalog.
- */
-function savableBookSlug() {
-    const fromHost = currentBookSlug()
-    if (fromHost) {
-        return fromHost
-    }
-    const host = location.hostname
-    if (host === "availabooks.org" || host === "localhost" || host === "127.0.0.1") {
-        return location.pathname.split("/").filter(Boolean)[0] || null
-    }
-    return null
-}
-
-/**
- * Adds this book to the reader's My stuff page. Books are taken off from
- * My stuff itself, not from the book.
- * @param {string} slug - Book slug.
- */
-async function addSavedBook(slug) {
-    try {
-        const response = await fetch(globals.appUrl + "/api/auth/me/books/" + encodeURIComponent(slug), {
-            method: "PUT",
-            credentials: "include",
-            headers: { Accept: "application/json" },
-        })
-        if (!response.ok) {
-            throw new Error(String(response.status))
-        }
-        const body = await response.json()
-        if (globals.user) {
-            globals.user.savedBooks = Array.isArray(body.savedBooks) ? body.savedBooks : []
-        }
-        showToast("Added to My stuff.", "success")
-    } catch {
-        showToast("Couldn't add this book to My stuff.", "error")
-    }
-}
-
-/**
  * Opens or closes the account menu under the avatar in the page header.
- * Signed in: who you are, Add to My stuff (if this book isn't there yet),
- * My stuff, Profile, and Log out. Signed out: availabooks.org and Log in.
+ * Signed out: "Save your progress", by signing in with Google (Teather keeps
+ * it in the reader's Google Drive) or connecting their own useMyCloud.
+ * Signed in: where their progress is saved, and Sign out.
  */
 function handleLogin() {
     if (closeAccountMenu()) {
@@ -2273,46 +1589,37 @@ function handleLogin() {
     }
     const loginButton = document.querySelector(".login-button")
     if (!loginButton) { return }
-
-    const next = encodeURIComponent(location.href)
-    const user = globals.user
-    const slug = user ? savableBookSlug() : null
-    const saved = Boolean(slug && user?.savedBooks?.includes(slug))
-    const items = user
-        ? [
-            slug && !saved && {
-                label: "Add to My stuff",
-                icon: "bookmark_add",
-                onclick: () => addSavedBook(slug),
-            },
-            { label: "My stuff", icon: "home", href: getUrl(globals.appUrl + "/me") },
-            { label: "Profile", icon: "account_circle", href: getUrl(globals.appUrl + "/profile?next=" + next) },
-            { label: "Log out", icon: "logout", onclick: handleLogout, divided: true },
-        ].filter(Boolean)
-        : [
-            { label: "Availabooks.com", icon: "public", href: "https://availabooks.org" },
-            { label: "Log in", icon: "login", href: getUrl(globals.appUrl + "/login?next=" + next) },
-        ]
+    const store = window.readerStore
+    const user = globals.user && globals.user.id ? globals.user : null
 
     const menu = document.createElement("div")
     menu.className = "account-menu"
     menu.id = "account-menu"
+    const header = document.createElement("div")
+    header.className = "account-menu-user"
+    const title = document.createElement("div")
+    title.className = "account-menu-name"
+    const detail = document.createElement("div")
+    detail.className = "account-menu-note"
     if (user) {
-        const name = [user.firstName, user.lastName].filter(Boolean).join(" ").trim()
-        const header = document.createElement("div")
-        header.className = "account-menu-user"
-        const nameEl = document.createElement("div")
-        nameEl.className = "account-menu-name"
-        nameEl.textContent = name || user.email || "Signed in"
-        header.append(nameEl)
-        if (name && user.email) {
-            const emailEl = document.createElement("div")
-            emailEl.className = "account-menu-email"
-            emailEl.textContent = user.email
-            header.append(emailEl)
-        }
-        menu.append(header)
+        title.textContent = user.label || user.email || "Signed in"
+        detail.textContent = user.provider === "usemycloud"
+            ? "Your progress is saved in your own cloud."
+            : "Your progress is saved in your Google Drive" + (user.email && user.email !== user.label ? " (" + user.email + ")." : ".")
+    } else {
+        title.textContent = "Save your progress"
+        detail.textContent = "Right now it's saved in this browser only. Sign in to keep it in your own account and use it on your other devices. AvailaBooks never sees it."
     }
+    header.append(title, detail)
+    menu.append(header)
+
+    const items = user
+        ? [{ label: "Sign out", icon: "logout", onclick: signOutReader, divided: true }]
+        : [
+            { label: "Sign in with Google", icon: "login", onclick: () => signInReader("teather") },
+            { label: "Use my useMyCloud", icon: "cloud", keepOpen: true, onclick: () => showCloudForm(menu) },
+            { label: "About AvailaBooks", icon: "public", href: "https://availabooks.org/", divided: true },
+        ]
     for (const item of items) {
         const link = document.createElement("a")
         link.className = "account-menu-item" + (item.divided ? " account-menu-divided" : "")
@@ -2328,7 +1635,9 @@ function handleLogin() {
         if (item.onclick) {
             link.addEventListener("click", (event) => {
                 event.preventDefault()
-                closeAccountMenu()
+                if (!item.keepOpen) {
+                    closeAccountMenu()
+                }
                 item.onclick()
             })
         }
@@ -2347,6 +1656,11 @@ function handleLogin() {
     if (loginButton.matches(":focus-visible")) {
         menu.querySelector("a")?.focus()
     }
+    if (!user && store) {
+        // Load both sign-in scripts now, so the click that signs in can still open its window.
+        store.prepare("teather").catch(() => {})
+        store.prepare("usemycloud").catch(() => {})
+    }
 
     // Deferred so the click that opened the menu doesn't immediately close it.
     setTimeout(() => {
@@ -2354,6 +1668,89 @@ function handleLogin() {
         document.addEventListener("keydown", onAccountMenuKeydown)
         window.addEventListener("resize", closeAccountMenu)
     })
+}
+
+/**
+ * Adds the "your cloud's name" form to the account menu, filled in with the
+ * cloud this browser used last.
+ * @param {HTMLElement} menu - The open account menu.
+ */
+function showCloudForm(menu) {
+    const existing = menu.querySelector(".account-menu-form")
+    if (existing) {
+        existing.querySelector("input")?.focus()
+        return
+    }
+    const form = document.createElement("form")
+    form.className = "account-menu-form"
+    const label = document.createElement("label")
+    label.textContent = "Your cloud's name or address"
+    const input = document.createElement("input")
+    input.name = "hub"
+    input.required = true
+    input.autocomplete = "off"
+    input.spellcheck = false
+    input.placeholder = "e.g. alex"
+    const last = window.readerStore?.lastHub
+    if (last) {
+        try {
+            input.value = new URL(last).host
+        } catch (error) {
+            input.value = last
+        }
+    }
+    label.append(input)
+    const button = document.createElement("button")
+    button.type = "submit"
+    button.textContent = "Connect"
+    const about = document.createElement("a")
+    about.href = "https://usemycloud.org/"
+    about.target = "_blank"
+    about.rel = "noopener"
+    about.textContent = "What's useMyCloud?"
+    form.append(label, button, about)
+    form.addEventListener("submit", (event) => {
+        event.preventDefault()
+        void signInReader("usemycloud", { hub: input.value.trim() })
+    })
+    const divider = menu.querySelector(".account-menu-divided")
+    menu.insertBefore(form, divider)
+    input.focus()
+}
+
+/**
+ * Signs in to the reader store. Call it from a click or submit: it opens the
+ * provider's window.
+ * @param {"teather" | "usemycloud"} provider - Where the reader's data goes.
+ * @param {{ hub?: string }} [options] - For useMyCloud, the cloud's name or address.
+ */
+async function signInReader(provider, options) {
+    try {
+        await window.readerStore.signIn(provider, options)
+        closeAccountMenu()
+        showToast(provider === "usemycloud"
+            ? "Connected. Your progress now saves in your cloud."
+            : "Signed in. Your progress now saves in your Google Drive.", "success")
+    } catch (error) {
+        if (error && error.code === "cancelled") {
+            return
+        }
+        console.warn("signInReader:", error)
+        showToast((error && error.message) || "Couldn't sign in. Please try again.", "error")
+    }
+}
+
+/**
+ * Signs out of the reader store. synced-storage.js then drops the account's
+ * copy from this browser and the page goes back to this browser's own.
+ */
+async function signOutReader() {
+    try {
+        await window.readerStore.signOut()
+        showToast("Signed out. Your progress is saved in this browser again.", "info")
+    } catch (error) {
+        console.warn("signOutReader:", error)
+    }
 }
 
 /**
@@ -2403,42 +1800,6 @@ function onAccountMenuKeydown(event) {
 }
 
 /**
- * Signs out of Pro, tells other tabs, and reloads the page signed out.
- */
-async function handleLogout() {
-    try {
-        await fetch(globals.appUrl + "/api/auth/logout", {
-            method: "POST",
-            credentials: "include",
-            headers: { Accept: "application/json" },
-        })
-    } catch (err) {
-        // Still reset this tab; the next /me call shows the real session.
-        console.warn("handleLogout - logout request failed:", err)
-    }
-    window.AvailabooksCourseSession?.setSelectedCourseId?.(null)
-    publishAuthSync({ reason: "sign-out" })
-    location.reload()
-}
-
-function getUrl(url) {
-    return url
-}
-/**
- * Fetches courses for the signed-in user. Returns [] when unauthenticated.
- */
-async function getCourses() {
-    const response = await courseFetch(globals.appUrl + "/api/courses", {
-        credentials: "include",
-    })
-    if (!response.ok) {
-        return []
-    }
-    const data = await response.json()
-    return Array.isArray(data.courses) ? data.courses : []
-}
-
-/**
  * Returns the chapter id from the current page path (e.g. "3" from "/y/m/3.html").
  */
 function currentChapterId() {
@@ -2448,135 +1809,6 @@ function currentChapterId() {
         return null
     }
     return id
-}
-
-/**
- * Returns the current section marker: numbered `.chapter-section` when present,
- * otherwise the location hash id, otherwise "1".
- */
-function currentSectionId() {
-    const visible = currentlyVisibleSection()
-    if (visible) {
-        return String(visible)
-    }
-    const hash = (window.location.hash || "").replace(/^#/, "").trim()
-    if (hash) {
-        return hash
-    }
-    return "1"
-}
-
-/**
- * Fetches book activity for a course organization.
- * @param {string} organizationId - WorkOS organization id.
- */
-async function fetchBookActivity(organizationId) {
-    const response = await courseFetch(
-        globals.appUrl + "/api/courses/" + encodeURIComponent(organizationId) + "/book-activity",
-        { credentials: "include" },
-    )
-    if (!response.ok) {
-        return null
-    }
-    const data = await response.json()
-    return data.activity && typeof data.activity === "object" ? data.activity : null
-}
-
-/**
- * Saves last chapter/section for the current book in the active course.
- * @param {{ book: string; chapter: string; section: string; path?: string }} position - Position to store.
- */
-async function putBookActivity(position) {
-    const organizationId = globals.user?.organizationId
-    if (!organizationId) {
-        console.warn("book-activity: skip save, no organizationId")
-        return null
-    }
-    const response = await courseFetch(
-        globals.appUrl + "/api/courses/" + encodeURIComponent(organizationId) + "/book-activity",
-        {
-            method: "POST",
-            credentials: "include",
-            headers: {
-                Accept: "application/json",
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify(position),
-        },
-    )
-    if (!response.ok) {
-        console.error("Could not save book activity", await response.json().catch(() => ({})))
-        return null
-    }
-    const data = await response.json()
-    if (data.activity && typeof data.activity === "object") {
-        globals.bookActivity = data.activity
-    }
-    return data.activity ?? null
-}
-
-/**
- * Debounces saving the current reading position (30s after the last change).
- * @param {string} [section] - Section to store; defaults to currentSectionId().
- */
-function scheduleBookActivitySave(section) {
-    if (!globals.trackBookActivity) {
-        return
-    }
-    if (!globals.user?.id || !globals.user?.organizationId) {
-        return
-    }
-    const book = currentBookSlug()
-    const chapter = currentChapterId()
-    const sectionId = section == null || section === "" ? currentSectionId() : String(section)
-    const path = window.location.pathname
-    if (!book || !chapter || !sectionId) {
-        console.warn("book-activity: skip save", { book, chapter, section: sectionId })
-        return
-    }
-
-    if (globals.bookActivitySaveTimer) {
-        clearTimeout(globals.bookActivitySaveTimer)
-    }
-    globals.bookActivitySaveTimer = setTimeout(() => {
-        globals.bookActivitySaveTimer = null
-        console.log("book-activity: saving", { book, chapter, section: sectionId, path })
-        void putBookActivity({ book, chapter, section: sectionId, path })
-    }, 30_000)
-}
-
-/**
- * Returns the currently visible chapter-section number, or null.
- */
-function currentlyVisibleSection() {
-    for (const elem of document.querySelectorAll(".chapter-section")) {
-        if (elem.style.display !== "none") {
-            const n = parseInt(elem.id.split("-")[1], 10)
-            if (!isNaN(n)) {
-                return n
-            }
-        }
-    }
-    return null
-}
-
-/**
- * Loads book activity for the active course so later section changes can be saved.
- */
-async function syncBookActivityForActiveCourse() {
-    globals.trackBookActivity = false
-    globals.bookActivity = null
-
-    const organizationId = globals.user?.organizationId
-    if (!globals.user?.id || !organizationId) {
-        return
-    }
-
-    const activity = await fetchBookActivity(organizationId)
-    globals.bookActivity = activity || { lastByBook: {} }
-
-    globals.trackBookActivity = true
-    scheduleBookActivitySave()
 }
 
 /**
