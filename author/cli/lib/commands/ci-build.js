@@ -11,7 +11,7 @@ const { CliError, EXIT } = require("../output");
 module.exports = {
   name: "ci-build",
   summary: "Build the checked-out book for the publish workflow (no git, no sign-in).",
-  usage: `availabooks ci-build --out <dir> [--catalog <file>] [--book <path>]
+  usage: `availabooks ci-build --out <dir> [--catalog <file>] [--audio pages|r2] [--book <path>]
 
 For github.com/availabooks/site, which builds availabooks.org. Builds
 the book exactly as checked out, without switching branches or signing in,
@@ -22,6 +22,11 @@ The book folder's name must be its appSlug (the workflow checks it out as
 books/<appSlug>), because narration clips are looked up by folder name.
 
   --out <dir>       Where to write the site. Must not exist yet or be empty.
+  --audio <host>    Where readers' players load narration clips from:
+                    "pages" copies them into --out/audio/ from the clip cache
+                    (local/audio-cache/<appSlug>, which the beta workflow fills
+                    from the book's audio branch); "r2" leaves them out.
+                    Without it, the book's hosting setting is asked of the app.
   --catalog <file>  Also write the availabooks.org listing details (title,
                     authors, subject, description, chapters) as JSON.
   --interviews <file>
@@ -35,6 +40,7 @@ books/<appSlug>), because narration clips are looked up by folder name.
                     a run failed. Errors come first.`,
   options: {
     out: { type: "string" },
+    audio: { type: "string" },
     catalog: { type: "string" },
     interviews: { type: "string" },
     report: { type: "string" },
@@ -77,6 +83,9 @@ async function build({ flags, out, problems }) {
       { code: "folder_not_slug", hint: "Check the book out into a folder named after its appSlug." },
     );
   }
+  if (flags.audio && flags.audio !== "pages" && flags.audio !== "r2") {
+    throw new CliError(`--audio must be "pages" or "r2", not '${flags.audio}'.`, { exitCode: EXIT.USAGE, code: "usage" });
+  }
   const outDir = path.resolve(flags.out);
   if (fs.existsSync(outDir) && fs.readdirSync(outDir).length) {
     throw new CliError(`${outDir} isn't empty.`, { code: "out_not_empty" });
@@ -100,6 +109,7 @@ async function build({ flags, out, problems }) {
   const result = await buildStaticSite(bookDir, config, outDir, out.log, undefined, {
     strictAudioHost: true,
     standalone: true,
+    audioHost: flags.audio || undefined,
   });
 
   let catalogFile = null;

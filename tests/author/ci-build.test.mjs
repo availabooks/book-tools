@@ -82,3 +82,54 @@ describe("ci-build --interviews --report", () => {
     assert.ok(firstWarning === -1 || firstWarning > lastError);
   });
 });
+
+describe("ci-build --audio", () => {
+  const { clipIdsInHtml } = require("../../author/core/audioHost.js");
+
+  /** A narrated book in <root>/<name>/books/blaw, built into <root>/<name>/<out>. */
+  function narratedBook(name) {
+    const bookDir = path.join(root, name, "books", "blaw");
+    fs.mkdirSync(path.join(bookDir, "chapters"), { recursive: true });
+    fs.writeFileSync(path.join(bookDir, "config.json"), JSON.stringify({ ...CONFIG, audioEnabled: true }));
+    fs.writeFileSync(path.join(bookDir, "chapters", "01-formation.md"), "## Offer\n\nAn offer invites acceptance.\n\nAcceptance makes a contract.\n");
+    return bookDir;
+  }
+
+  function build(bookDir, out, ...flags) {
+    const dir = path.dirname(path.dirname(bookDir));
+    return spawnSync(process.execPath, [CLI, "ci-build", "--book", bookDir, "--out", path.join(dir, out), ...flags], {
+      encoding: "utf8",
+      env: { ...process.env, AVAILABOOKS_CONFIG_DIR: path.join(dir, "config") },
+    });
+  }
+
+  it("with pages, copies the book's clips from the clip cache into the site", () => {
+    const bookDir = narratedBook("pages");
+    const dir = path.dirname(path.dirname(bookDir));
+    const first = build(bookDir, "r2-site", "--audio", "r2");
+    assert.equal(first.status, 0, first.stderr);
+    const page = fs.readFileSync(path.join(dir, "r2-site", "1.html"), "utf8");
+    const ids = [...clipIdsInHtml(page)];
+    assert.ok(ids.length > 0, "the chapter names clips");
+    assert.equal(fs.existsSync(path.join(dir, "r2-site", "audio")), false);
+    assert.doesNotMatch(page, /availabooks-clip-base/);
+
+    // the beta workflow checks the audio branch out here
+    const cache = path.join(dir, "local", "audio-cache", "blaw");
+    fs.mkdirSync(cache, { recursive: true });
+    for (const id of ids) fs.writeFileSync(path.join(cache, `${id}.mp3`), `clip ${id}`);
+    fs.writeFileSync(path.join(cache, "clips.json"), "{}");
+
+    const second = build(bookDir, "pages-site", "--audio", "pages");
+    assert.equal(second.status, 0, second.stderr);
+    const site = path.join(dir, "pages-site");
+    assert.deepEqual(fs.readdirSync(path.join(site, "audio")).sort(), ids.map((id) => `${id}.mp3`).sort());
+    assert.match(fs.readFileSync(path.join(site, "1.html"), "utf8"), /<meta name="availabooks-clip-base" content="audio\/">/);
+  });
+
+  it("refuses any other host", () => {
+    const result = build(narratedBook("bad"), "site", "--audio", "s3");
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr + result.stdout, /--audio must be "pages" or "r2"/);
+  });
+});
