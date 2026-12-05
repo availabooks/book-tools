@@ -48,16 +48,26 @@ function actVoiceSettings(config) {
 }
 
 /**
- * The real edge-tts, HEAD and upload steps. Required lazily because
- * narration.js pulls in authClient, which needs the `vscode` module — tests
- * pass their own deps instead.
+ * The real edge-tts steps, checking and saving clips in the book's clip
+ * folder (or, failing that, checking audio.availabooks.org). Tests pass their
+ * own deps instead.
+ * @param {string} [bookDir] - The book; without it nothing can be saved.
  */
-function defaultDeps() {
+function defaultDeps(bookDir) {
   const narration = require("./narration");
-  const authClient = require("./authClient");
+  const { clipCacheDirFor } = require("./audioHost");
+  const { saveClipFile } = require("./audioBranch");
+  // The book's audio branch checkout, when this computer has one (a beta build
+  // in CI does too). New clips are only written here; `availabooks publish`
+  // commits and pushes them. No git here: builds may run in CI.
+  const clipDir = bookDir ? clipCacheDirFor(bookDir) : null;
   return {
     prepare: () => narration.resolveEdgeTts(),
     async headClip(slug, id) {
+      const local = clipDir && path.join(clipDir, `${id}.mp3`);
+      if (local && fs.existsSync(local)) {
+        return { exists: true, bytes: fs.statSync(local).size };
+      }
       const response = await fetch(narration.clipUrl(slug, id), { method: "HEAD" });
       if (!response.ok) {
         return { exists: false, bytes: 0 };
@@ -77,7 +87,10 @@ function defaultDeps() {
         fs.rmSync(dir, { recursive: true, force: true });
       }
     },
-    upload: (slug, id, audio, log) => authClient.uploadAudioClip(slug, id, audio, log),
+    async upload(slug, id, audio) {
+      if (!clipDir) throw new Error("no clip folder for this book");
+      saveClipFile(clipDir, id, audio, mp3DurationMs(audio.length));
+    },
   };
 }
 
@@ -139,7 +152,7 @@ async function ensureTutorClips(audioSlug, clips, settings, log, deps = defaultD
       const audio = await deps.synthesize(clip.text, settings, log);
       await deps.upload(audioSlug, clip.id, audio, log);
       durations.set(clip.id, mp3DurationMs(audio.length));
-      log(`  Tutor audio: ${clip.id} (${settings.voice}) uploaded ${Math.round(audio.length / 1024)} KB.`);
+      log(`  Tutor audio: ${clip.id} (${settings.voice}) recorded ${Math.round(audio.length / 1024)} KB (pushed by the next publish).`);
     } catch (error) {
       durations.set(clip.id, null);
       if (/publish access|sign-in/i.test(String(error.message))) {
@@ -153,4 +166,4 @@ async function ensureTutorClips(audioSlug, clips, settings, log, deps = defaultD
   return durations;
 }
 
-module.exports = { DEFAULT_TUTOR_VOICE, mp3DurationMs, tutorVoiceSettings, actVoiceSettings, ensureTutorClips };
+module.exports = { DEFAULT_TUTOR_VOICE, mp3DurationMs, tutorVoiceSettings, actVoiceSettings, ensureTutorClips, tutorClipDeps: defaultDeps };

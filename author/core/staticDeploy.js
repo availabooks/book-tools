@@ -16,6 +16,8 @@ const {
 } = require("./git");
 const { githubRepoFor } = require("./github");
 const { WORKFLOW_PATH, SITE_REPOSITORY, planWorkflow } = require("./ciWorkflow");
+const { pushAudio } = require("./audioBranch");
+const { clipCacheDirFor } = require("./audioHost");
 const authClient = require("./authClient");
 const { publishInterviews } = require("./epicInterviews");
 
@@ -173,6 +175,16 @@ async function deployPreview(bookDir, config, log, { wait = true } = {}) {
   }
   const { email, name } = signedInAuthor();
 
+  // Clips recorded on this computer (narration, or tutor lines a build voiced)
+  // go first: the site copies the audio branch to R2 when it rebuilds.
+  if (config.audioEnabled || fs.existsSync(clipCacheDirFor(bookDir))) {
+    try {
+      const audio = pushAudio(bookDir, log);
+      if (!audio.pushed && audio.reason) log(`Warning: narration clips not pushed (${audio.reason}). Run \`availabooks audio push\`.`);
+    } catch (error) {
+      log(`Warning: narration clips not pushed (${error.message || error}). Run \`availabooks audio push\`.`);
+    }
+  }
   log(`\nStarting a publish of '${MANUSCRIPT_BRANCH}' on GitHub...`);
   await runGit(bookDir, ["fetch", "origin", "--prune"], log);
   const leftOut = await unsharedDraftNotice(bookDir, config, draftBranchNameFor(name.firstName, name.lastName));

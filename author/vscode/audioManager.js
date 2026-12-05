@@ -1,7 +1,10 @@
 const vscode = require("vscode");
 
-const authClient = require("./authClient");
-const { APP_ORIGIN, clipUrl, listChapterClips } = require("availabooks-author-core/narration");
+const path = require("path");
+
+const { CLIP_ORIGIN, clipUrl, listChapterClips } = require("availabooks-author-core/narration");
+const { clipStoreFor, pushAudio } = require("availabooks-author-core/audioBranch");
+const { clipCacheDirFor } = require("availabooks-author-core/audioHost");
 
 // "Manage Chapter Audio": one editor-area panel per narrated site that lists
 // a deployed chapter's narratable elements with their clip status, plays
@@ -13,7 +16,8 @@ const openPanels = new Map();
 
 /**
  * Builds the webview's HTML shell; media/audioManagerPanel.js renders the UI.
- * media-src lets the <audio> players load clips straight from the app.
+ * media-src lets the <audio> players load clips from audio.availabooks.org,
+ * or from the book's audio branch checkout for ones recorded on this computer.
  * @param {vscode.Webview} webview
  * @param {vscode.Uri} extensionUri
  */
@@ -28,7 +32,7 @@ function getPanelHtml(webview, extensionUri) {
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy"
-    content="default-src 'none'; img-src ${webview.cspSource}; media-src ${APP_ORIGIN}; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' ${webview.cspSource};" />
+    content="default-src 'none'; img-src ${webview.cspSource}; media-src ${CLIP_ORIGIN} ${webview.cspSource}; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' ${webview.cspSource};" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Chapter Audio</title>
   <link rel="stylesheet" href="${picoUri}" />
@@ -84,7 +88,10 @@ function openAudioManager(context, { baseUrl, isPublished, chapters, initialHref
     {
       enableScripts: true,
       retainContextWhenHidden: true,
-      localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, "media")],
+      localResourceRoots: [
+        vscode.Uri.joinPath(context.extensionUri, "media"),
+        ...(bookDir ? [vscode.Uri.file(clipCacheDirFor(bookDir))] : []),
+      ],
     },
   );
   panel.bookDir = bookDir;
@@ -102,16 +109,32 @@ function openAudioManager(context, { baseUrl, isPublished, chapters, initialHref
    * re-recorded clip keeps its id.
    * @param {string} href
    */
+  // The book's audio branch checkout (made or updated the first time it's needed).
+  let store = null;
+  const clipStore = () => {
+    if (!store && bookDir) store = clipStoreFor(bookDir, log);
+    return store;
+  };
+
+  /** Where the panel plays a clip from: this computer's copy when there is one. */
+  function playUrl(audioSlug, id) {
+    const local = clipStore();
+    if (local && local.has(id)) {
+      return panel.webview.asWebviewUri(vscode.Uri.file(path.join(local.dir, `${id}.mp3`))).toString();
+    }
+    return audioSlug ? clipUrl(audioSlug, id) : "";
+  }
+
   async function sendClips(href) {
     post({ type: "loading", href });
     try {
-      const { audioSlug, items } = await listChapterClips(baseUrl, href);
+      const { audioSlug, items } = await listChapterClips(baseUrl, href, clipStore() || undefined);
       post({
         type: "clips",
         href,
         stamp: Date.now(),
         noManifest: !audioSlug,
-        items: items.map((item) => ({ ...item, url: audioSlug ? clipUrl(audioSlug, item.id) : "" })),
+        items: items.map((item) => ({ ...item, url: playUrl(audioSlug, item.id) })),
         audioSlug,
       });
     } catch (error) {
@@ -164,10 +187,13 @@ function openAudioManager(context, { baseUrl, isPublished, chapters, initialHref
     }
     await mutate(href, async () => {
       log(`$ delete ${ids.length} clip(s) from /audio/${audioSlug}: ${ids.join(", ")}`);
+      const local = clipStore();
+      if (!local) throw new Error("This book has no folder to keep its clips in.");
       for (const id of ids) {
-        await authClient.deleteAudioClip(audioSlug, id, log);
+        local.remove(id);
       }
-      log("Deleted.");
+      const pushed = pushAudio(bookDir, log);
+      log(pushed.pushed ? "Deleted and pushed the audio branch." : `Deleted here; not pushed yet (${pushed.reason || "nothing to push"}).`);
     });
   }
 

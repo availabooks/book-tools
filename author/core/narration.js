@@ -4,7 +4,6 @@ const os = require("os");
 const path = require("path");
 const cheerio = require("cheerio");
 
-const authClient = require("./authClient");
 
 // Fully automated chapter narration: reads a published (or locally served)
 // chapter's #audio-manifest (see html.js's injectChapterAudio/paragraphHashId), voices
@@ -17,6 +16,9 @@ const authClient = require("./authClient");
 
 const PUBLIC_SITE_ORIGIN = "https://availabooks.org";
 const APP_ORIGIN = "https://app.availabooks.org";
+// Where readers' players load clips: R2, a copy of each book repo's audio
+// branch (github.com/availabooks/site scripts/audio.mjs).
+const CLIP_ORIGIN = "https://audio.availabooks.org";
 
 const MANIFEST_PATTERN_ID = "audio-manifest";
 const AUDIO_SRC_PATTERN = /^\/audio\/([^/]+)\/[^/]+\.mp3$/;
@@ -208,8 +210,7 @@ async function fetchChapterItems(baseUrl, href) {
 }
 
 /**
- * Whether a clip is already uploaded (unauthenticated HEAD, like the Chrome
- * extension's checkAudioExists).
+ * Whether a clip is published (unauthenticated HEAD on audio.availabooks.org).
  * @param {string} audioSlug
  * @param {string} id
  */
@@ -219,12 +220,12 @@ async function clipExists(audioSlug, id) {
 }
 
 /**
- * Public URL of one uploaded clip.
+ * Public URL of one published clip.
  * @param {string} audioSlug
  * @param {string} id
  */
 function clipUrl(audioSlug, id) {
-  return `${APP_ORIGIN}/audio/${audioSlug}/${id}.mp3`;
+  return `${CLIP_ORIGIN}/audio/${audioSlug}/${id}.mp3`;
 }
 
 // HEAD checks in flight at once when listing a chapter's clips.
@@ -232,12 +233,13 @@ const CLIP_CHECK_CONCURRENCY = 8;
 
 /**
  * A deployed chapter's narratable elements, each flagged with whether its
- * clip is already uploaded.
+ * clip is recorded: in the book's audio branch checkout (store) or published.
  * @param {string} baseUrl - See fetchSiteChapters.
  * @param {string} href - Chapter href from book.json.
+ * @param {{ has: (id: string) => boolean }} [store] - The book's clips (audioBranch.clipStoreFor).
  * @returns {Promise<{ audioSlug: string | null, items: { id: string, text: string, role: "heading" | "body", exists: boolean }[] }>}
  */
-async function listChapterClips(baseUrl, href) {
+async function listChapterClips(baseUrl, href, store) {
   const { audioSlug, items } = await fetchChapterItems(baseUrl, href);
   if (!audioSlug) {
     return { audioSlug, items: [] };
@@ -248,7 +250,7 @@ async function listChapterClips(baseUrl, href) {
     while (next < flagged.length) {
       const item = flagged[next];
       next += 1;
-      item.exists = await clipExists(audioSlug, item.id);
+      item.exists = (store && store.has(item.id)) || (await clipExists(audioSlug, item.id));
     }
   }
   await Promise.all(Array.from({ length: Math.min(CLIP_CHECK_CONCURRENCY, flagged.length) }, worker));
@@ -447,7 +449,10 @@ async function synthesize(text, { voice, rate }, outFile, log) {
  *   noAudioIds lists the labels of chapters whose deployed page had no
  *   #audio-manifest (built before audioEnabled was turned on).
  */
-async function generateChapterAudio({ baseUrl, chapters, mode, onlyIds, voices, rate }, log, progress, token) {
+async function generateChapterAudio({ baseUrl, chapters, mode, onlyIds, voices, rate, store }, log, progress, token) {
+  if (!store) {
+    throw new Error("generateChapterAudio needs the book's clip store (audioBranch.clipStoreFor).");
+  }
   await resolveEdgeTts();
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "availabooks-narration-"));
   const summary = { generated: 0, skipped: 0, failed: [], noAudioIds: [], cancelled: false };
@@ -486,7 +491,7 @@ async function generateChapterAudio({ baseUrl, chapters, mode, onlyIds, voices, 
           summary.skipped += 1;
           continue;
         }
-        if (mode === "missing" && !onlyIds && (await clipExists(audioSlug, item.id))) {
+        if (mode === "missing" && !onlyIds && store.has(item.id)) {
           summary.skipped += 1;
           continue;
         }
@@ -495,15 +500,11 @@ async function generateChapterAudio({ baseUrl, chapters, mode, onlyIds, voices, 
         try {
           const outFile = path.join(tempDir, `${item.id}.mp3`);
           const audio = await synthesize(item.text, { voice, rate }, outFile, log);
-          await authClient.uploadAudioClip(audioSlug, item.id, audio, log);
+          store.save(item.id, audio);
           fs.rmSync(outFile, { force: true });
           summary.generated += 1;
-          log(`  ${item.id} (${item.role}, ${voice}): uploaded ${Math.round(audio.length / 1024)} KB.`);
+          log(`  ${item.id} (${item.role}, ${voice}): recorded ${Math.round(audio.length / 1024)} KB.`);
         } catch (error) {
-          // Auth problems won't fix themselves on the next clip.
-          if (/publish access|sign-in/i.test(String(error.message))) {
-            throw error;
-          }
           summary.failed.push(item.id);
           log(`  ${item.id}: FAILED — ${error.message || error}`);
         }
@@ -523,6 +524,7 @@ module.exports = {
   listChapterClips,
   clipUrl,
   APP_ORIGIN,
+  CLIP_ORIGIN,
   listVoices,
   generateChapterAudio,
   resolveEdgeTts,

@@ -16,6 +16,7 @@ const {
   fetchSiteChapters,
   generateChapterAudio: runNarration,
 } = require("availabooks-author-core/narration");
+const { clipStoreFor, pushAudio } = require("availabooks-author-core/audioBranch");
 const { pickNarrationVoices } = require("./narrationVoices");
 const { buildStaticSite } = require("availabooks-author-core/staticSite");
 const { buildBranch } = require("availabooks-author-core/preview");
@@ -2233,7 +2234,7 @@ async function pickNarrationTarget(bookDir, config) {
  *   voicesChanged?: boolean,
  * }} options - scope names the run in messages, e.g. "Chapter 3".
  */
-async function runNarrationWithProgress(controller, { baseUrl, isPublished, chapters, mode, onlyIds, narration, scope, voicesChanged = false }) {
+async function runNarrationWithProgress(controller, { bookDir, baseUrl, isPublished, chapters, mode, onlyIds, narration, scope, voicesChanged = false }) {
   if (controller.chapterAudioCancel) {
     vscode.window.showWarningMessage("Audio is already being generated. Wait for it to finish, or cancel it first.");
     return;
@@ -2275,11 +2276,18 @@ async function runNarrationWithProgress(controller, { baseUrl, isPublished, chap
             onlyIds,
             voices: { heading: narration.headingVoice, body: narration.bodyVoice },
             rate: narration.rate || "+0%",
+            store: clipStoreFor(bookDir, log),
           },
           log,
           progress,
           token,
         );
+        if (summary.generated > 0) {
+          const pushed = pushAudio(bookDir, log);
+          log(pushed.pushed
+            ? "Pushed the new clips to the book's audio branch; availabooks.org plays them after the next publish."
+            : `New clips are saved on this computer but not pushed yet (${pushed.reason || "nothing to push"}).`);
+        }
         if (!summary.cancelled && summary.noAudioIds.length === chapters.length) {
           // Every page predates audioEnabled, so there was nothing to narrate.
           const where = isPublished ? "The published site" : "This site";
@@ -2398,6 +2406,7 @@ async function manageChapterAudio(context, bookDir, config, controller) {
         return;
       }
       await runNarrationWithProgress(controller, {
+        bookDir,
         baseUrl,
         isPublished,
         chapters: [chapter],

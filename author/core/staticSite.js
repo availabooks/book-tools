@@ -28,7 +28,7 @@ const {
   applyTutorClipDurations,
   buildAudioManifestScript,
 } = require("./html");
-const { tutorVoiceSettings, actVoiceSettings, ensureTutorClips } = require("./tutorAudio");
+const { tutorVoiceSettings, actVoiceSettings, ensureTutorClips, tutorClipDeps } = require("./tutorAudio");
 const { buildTocHtml, buildBookJson } = require("./toc");
 const { buildAssessmentFiles } = require("./staticAssessments");
 const { buildPagefindIndex } = require("./pagefindIndex");
@@ -377,12 +377,12 @@ async function buildOneVersion(
       const logLine = (text) => log(`${logPrefix}${text}`);
       if (entry.hasTutor) {
         const durations = await ensureTutorClips(
-          bookSlug, tutor.tutorClips, tutorVoiceSettings(config), logLine,
+          bookSlug, tutor.tutorClips, tutorVoiceSettings(config), logLine, tutorClipDeps(bookDir),
         );
         tutor.html = applyTutorClipDurations(tutor.html, durations);
       }
       if (actAudioNeeded(config, acts)) {
-        await ensureTutorClips(bookSlug, acts.clips, actVoiceSettings(config), logLine);
+        await ensureTutorClips(bookSlug, acts.clips, actVoiceSettings(config), logLine, tutorClipDeps(bookDir));
       } else if (acts.count > 0 && !config.audioEnabled) {
         logLine(`  Warning: ${chapter.title} has acts, but this book has narration off ("audioEnabled" in config.json), so they will not play.`);
       }
