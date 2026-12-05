@@ -32,7 +32,7 @@ const { tutorVoiceSettings, actVoiceSettings, ensureTutorClips, tutorClipDeps } 
 const { buildTocHtml, buildBookJson } = require("./toc");
 const { buildAssessmentFiles } = require("./staticAssessments");
 const { buildPagefindIndex } = require("./pagefindIndex");
-const { audioSlugFor, resolveBuildAudioHost, clipIdsInHtml, copyClipsIntoSite, removeSiteClips } = require("./audioHost");
+const { clipIdsInHtml, copyClipsIntoSite, removeSiteClips } = require("./audioHost");
 
 /**
  * A book's chosen system-files version, from config.json's "system" field
@@ -517,12 +517,11 @@ async function buildOneVersion(
  * @param {(text: string) => void} log - Output sink for progress lines.
  * @param {string[]} [chapterBases] - Source chapter bases to (re)build, from a
  *   picker selection. Applies across every version being built.
- * @param {{standalone?: boolean, strictAudioHost?: boolean, audioHost?: "pages" | "r2"}} [options] - standalone: the site will be
+ * @param {{standalone?: boolean, audioHost?: "pages" | "r2"}} [options] - standalone: the site will be
  *   built by ci-build for availabooks.org, see systemFilesBaseFor.
- *   strictAudioHost: stop when the app can't say where the book's clips are
- *   served from (a publish), rather than assuming R2 (see audioHost.js).
- *   audioHost: where clips are served from, decided by the caller (ci-build --audio)
- *   instead of asked of the app. "pages" copies them into the site from the clip cache.
+ *   audioHost: where clips are served from (ci-build --audio). "r2" (the
+ *   default) is audio.availabooks.org; "pages" copies them into the site from
+ *   the audio branch checkout, for the book's beta (see audioHost.js).
  */
 async function buildStaticSite(bookDir, config, outDir, log, chapterBases, options = {}) {
   const systemVersion = systemVersionFor(config);
@@ -539,8 +538,7 @@ async function buildStaticSite(bookDir, config, outDir, log, chapterBases, optio
   // Where readers load clips from (audioHost.js). Clips served from Pages go
   // once at the deployment root, so a versioned book's pages (one folder
   // down) reach them with "../audio/".
-  const audioHost = options.audioHost
-    || await resolveBuildAudioHost(audioSlugFor(bookDir), { strict: options.strictAudioHost }, log);
+  const audioHost = options.audioHost || "r2";
   const audio = { clipBase: audioHost === "pages" ? (flat ? "audio/" : "../audio/") : null, clipIds: new Set() };
 
   let chapterCount = 0;

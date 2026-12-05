@@ -69,8 +69,8 @@ function getNonce() {
  *   log: (text: string) => void,
  *   bookDir: string,
  * }} options - regenerate re-records the given clips of one chapter (with
- *   the shared progress UI) and resolves when the run ends. bookDir lets
- *   Freeze Audio close the book's panels (see closeAudioManagers).
+ *   the shared progress UI) and resolves when the run ends. bookDir is where
+ *   its clips are kept (the audio branch checkout).
  */
 function openAudioManager(context, { baseUrl, isPublished, chapters, initialHref, regenerate, log, bookDir }) {
   const existing = openPanels.get(baseUrl);
@@ -234,17 +234,4 @@ function openAudioManager(context, { baseUrl, isPublished, chapters, initialHref
   });
 }
 
-/**
- * Closes every Manage Chapter Audio panel open for one book, since its clips
- * can't be edited once its audio is frozen.
- * @param {string} bookDir
- */
-function closeAudioManagers(bookDir) {
-  for (const panel of [...openPanels.values()]) {
-    if (panel.bookDir === bookDir) {
-      panel.dispose();
-    }
-  }
-}
-
-module.exports = { openAudioManager, closeAudioManagers };
+module.exports = { openAudioManager };

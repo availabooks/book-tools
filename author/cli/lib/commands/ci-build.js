@@ -27,7 +27,7 @@ books/<appSlug>), because narration clips are looked up by folder name.
                     "pages" copies them into --out/audio/ from the clip cache
                     (local/audio-cache/<appSlug>, which the beta workflow fills
                     from the book's audio branch); "r2" leaves them out.
-                    Without it, the book's hosting setting is asked of the app.
+                    Without it, "r2".
   --beta            Mark every page as the book's beta: a note at the top of
                     the content, linking to the published edition when
                     availabooks.org/catalog.json lists the book.
@@ -112,7 +112,6 @@ async function build({ flags, out, problems }) {
 
   out.log(`Building into ${outDir}...`);
   const result = await buildStaticSite(bookDir, config, outDir, out.log, undefined, {
-    strictAudioHost: true,
     standalone: true,
     audioHost: flags.audio || undefined,
   });

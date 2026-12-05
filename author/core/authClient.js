@@ -585,69 +585,8 @@ async function createBook(slug, title, ownerEmail, log) {
   return apiRequest("/api/books", { method: "POST", body: { slug, title, ownerEmail } }, log);
 }
 
-/**
- * Uploads one narration clip to `app`'s R2-backed audio route (see
- * app/src/routes/api/audio.ts) — the same PUT the Chrome narration extension
- * makes, overwriting any existing clip with that id.
- * @param {string} slug - The book's audio namespace (from a chapter's manifest src).
- * @param {string} id - The element's data-audio-id.
- * @param {Buffer} mp3 - Raw MP3 bytes (10 MB max server-side).
- * @param {(text: string) => void} [log]
- */
-async function uploadAudioClip(slug, id, mp3, log) {
-  return apiRequest(`/audio/${slug}/${id}.mp3`, { method: "PUT", body: mp3, contentType: "audio/mpeg" }, log);
-}
-
-/**
- * Deletes one narration clip (a no-op server-side when it's already gone).
- * @param {string} slug - See uploadAudioClip.
- * @param {string} id - The element's data-audio-id.
- * @param {(text: string) => void} [log]
- */
-async function deleteAudioClip(slug, id, log) {
-  return apiRequest(`/audio/${slug}/${id}.mp3`, { method: "DELETE" }, log);
-}
-
-/**
- * Says where readers load a book's clips from: "r2" or "pages" (see
- * app/src/routes/api/audio.ts's /hosting routes). Version is what GET
- * /audio/<slug>/hosting returned; a stale one fails with version_conflict.
- * @param {string} slug - See uploadAudioClip.
- * @param {"r2" | "pages"} host
- * @param {string | null} version
- * @param {(text: string) => void} [log]
- * @returns {Promise<{ host: string, updatedAt: string, version: string }>}
- */
-async function setAudioHosting(slug, host, version, log) {
-  return apiRequest(`/audio/${slug}/hosting`, { method: "PUT", body: { host, version } }, log);
-}
-
-/**
- * Every clip the book has in R2, with sizes.
- * @param {string} slug - See uploadAudioClip.
- * @param {(text: string) => void} [log]
- * @returns {Promise<{ clips: { id: string, size: number }[], count: number, bytes: number }>}
- */
-async function listAudioClips(slug, log) {
-  return apiRequest(`/audio/${slug}/clips`, {}, log);
-}
-
-/**
- * Deletes every clip the book has in R2. The app refuses unless the book is
- * already served from Pages.
- * @param {string} slug - See uploadAudioClip.
- * @param {(text: string) => void} [log]
- * @returns {Promise<{ deleted: number }>}
- */
-async function removeAllAudioClips(slug, log) {
-  return apiRequest(`/audio/${slug}/remove-all`, { method: "POST", body: { confirm: slug } }, log);
-}
-
 module.exports = {
   init,
-  setAudioHosting,
-  listAudioClips,
-  removeAllAudioClips,
   NotSignedInError,
   signIn,
   signInWithDeviceCode,
@@ -662,6 +601,4 @@ module.exports = {
   addBookOwner,
   createBook,
   removeBookOwner,
-  uploadAudioClip,
-  deleteAudioClip,
 };

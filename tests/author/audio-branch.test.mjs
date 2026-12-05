@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { after, describe, it } from "node:test";
 
 const require = createRequire(import.meta.url);
-const { clipStoreFor, pushAudio, saveClipFile } = require("../../author/core/audioBranch.js");
+const { clipStoreFor, pushAudio, saveClipFile, localAudioState } = require("../../author/core/audioBranch.js");
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "audio-branch-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -105,6 +105,20 @@ describe("audio branch clip store", () => {
     assert.equal(result.pushed, true, result.reason);
     const list = JSON.parse(git(root, "--git-dir", remote, "show", "audio:clips.json"));
     assert.deepEqual(Object.keys(list).sort(), ["eeee55", "ffff66", "gggg77"]);
+  });
+
+  it("counts this computer's clips and the changes not pushed yet", () => {
+    const { bookDir } = book("state");
+    assert.deepEqual(localAudioState(bookDir), { checkedOut: false, clips: 0, waiting: 0 });
+    const store = clipStoreFor(bookDir);
+    identify(store.dir);
+    store.save("hhhh88", Buffer.from("h"));
+    store.save("iiii99", Buffer.from("i"));
+    assert.deepEqual(localAudioState(bookDir), { checkedOut: true, clips: 2, waiting: 2 });
+    pushAudio(bookDir);
+    assert.deepEqual(localAudioState(bookDir), { checkedOut: true, clips: 2, waiting: 0 });
+    store.remove("hhhh88");
+    assert.deepEqual(localAudioState(bookDir), { checkedOut: true, clips: 1, waiting: 1 });
   });
 
   it("removes a clip and pushes the removal", () => {

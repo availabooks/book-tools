@@ -33,10 +33,6 @@ const heroImageUri = van.state("");
 const audioEnabled = van.state(false);
 const headingVoice = van.state("");
 const bodyVoice = van.state("");
-/** Where readers load the book's clips from, from the app: "r2", "pages",
- * null when it couldn't be read, or "" until the extension says. */
-const audioHost = van.state("");
-
 // edge-tts speaking rates offered in the dropdown; a book's own other value
 // is kept and listed too.
 const NARRATION_RATES = ["-20%", "-10%", "+0%", "+10%", "+20%"];
@@ -186,16 +182,6 @@ function AudioSection() {
     ),
     div(
       { hidden: () => !audioEnabled.val },
-      div(
-        { class: "field" },
-        span({ class: "field-label" }, "Served from"),
-        p(() => {
-          if (audioHost.val === "") return "Checking…";
-          if (audioHost.val === null) return "Couldn't check (offline?).";
-          return audioHost.val === "pages" ? "The book's own Pages site" : "R2 (the AvailaBooks app)";
-        }),
-        p({ class: "field-hint" }, "Change this in Manage Chapter Audio. It's saved with the app, not in config.json, so every author's publish uses it."),
-      ),
       div(
         { class: "field" },
         span({ class: "field-label" }, "Voices"),
@@ -668,9 +654,6 @@ window.addEventListener("message", (event) => {
       headingVoice.val = (formData.narration && formData.narration.headingVoice) || "";
       bodyVoice.val = (formData.narration && formData.narration.bodyVoice) || "";
       mountApp();
-      break;
-    case "audioHost":
-      audioHost.val = message.host;
       break;
     case "narrationVoicesPicked":
       headingVoice.val = message.headingVoice;

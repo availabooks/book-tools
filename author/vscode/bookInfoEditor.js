@@ -2,7 +2,6 @@ const fs = require("fs");
 const path = require("path");
 const vscode = require("vscode");
 const { pickNarrationVoices } = require("./narrationVoices");
-const { fetchAudioHosting, audioSlugFor } = require("availabooks-author-core/audioHost");
 
 /**
  * Builds the webview document shell for the book info editor panel. Mirrors
@@ -144,12 +143,6 @@ function openBookInfoEditor(context, bookDir, onSaved) {
     switch (message.type) {
       case "ready":
         post({ type: "init", data, heroImageUri: heroImageUri(data.heroImage) });
-        // Where readers load this book's clips from is kept by the app, not
-        // config.json, so it's shown here read-only (changed in Manage Chapter Audio).
-        fetchAudioHosting(audioSlugFor(bookDir)).then(
-          ({ host }) => post({ type: "audioHost", host }),
-          () => post({ type: "audioHost", host: null }),
-        );
         break;
       case "pickHeroImage":
         pickHeroImage(bookDir).then(

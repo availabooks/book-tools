@@ -37,7 +37,7 @@ const TASKS = [
   {
     id: "manageAudio",
     label: "Manage Audio",
-    hint: "Freeze the narration in its stable form, or unfreeze it to edit clips",
+    hint: "Play, re-record and push the book's narration clips",
   },
   {
     id: "manageBookAccess",
@@ -92,12 +92,15 @@ const otherDrafts = van.state(/** @type {{ branch: string, displayName: string }
 // toggleTask) and again after every grant/revoke.
 const bookOwners = van.state(/** @type {{ id: string, label: string }[]} */ ([]));
 const bookAccessError = van.state("");
-// The selected book's audio: whether it's enabled, and where it's served
-// from ("pages" = frozen, "r2" = editable; null while checking or unknown).
+// The selected book's audio: whether it's enabled, and its clips on this
+// computer (the audio branch checkout). known is false until the first answer.
 const audioState = van.state(
-  /** @type {{ bookPath?: string, audioEnabled: boolean, host: "r2" | "pages" | null, error: string }} */ ({
+  /** @type {{ bookPath?: string, known: boolean, audioEnabled: boolean, checkedOut: boolean, clips: number, waiting: number, error: string }} */ ({
+    known: false,
     audioEnabled: false,
-    host: null,
+    checkedOut: false,
+    clips: 0,
+    waiting: 0,
     error: "",
   }),
 );
@@ -132,7 +135,7 @@ function toggleTask(taskId) {
       vscode.postMessage({ type: "refreshPreviewTargets" });
     }
     if (taskId === "manageAudio") {
-      vscode.postMessage({ type: "refreshAudioHost" });
+      vscode.postMessage({ type: "refreshAudioState" });
     }
     if (taskId === "manageBookAccess") {
       vscode.postMessage({ type: "refreshBookAccess" });
@@ -220,9 +223,9 @@ function applyState(state) {
     previewVersion.val = undefined;
     ownDraft.val = null;
     otherDrafts.val = [];
-    audioState.val = { audioEnabled: false, host: null, error: "" };
+    audioState.val = { known: false, audioEnabled: false, checkedOut: false, clips: 0, waiting: 0, error: "" };
     if (state.selectedBookPath) {
-      vscode.postMessage({ type: "refreshAudioHost" });
+      vscode.postMessage({ type: "refreshAudioState" });
     }
   }
   if (!versions.val.includes(previewVersion.val)) {
@@ -966,14 +969,13 @@ function PublishBody() {
 }
 
 /**
- * The "Manage Audio" task's body. Frozen audio (served from the book's Pages
- * site) is the stable form; unfrozen audio (served from R2) is the editable
- * form, and only then can Manage Chapter Audio change clips.
+ * The "Manage Audio" task's body. Clips live in the book repo's audio branch;
+ * this computer's copy is local/audio-cache/<book>. Narration pushes new clips
+ * by itself, and Push Clips sends any still waiting (tutor clips a build voiced).
  */
 function ManageAudioBody() {
   const audioBusy = () => running.val || Boolean(audioProgress.val && audioProgress.val.active);
-  const frozen = () => audioState.val.host === "pages";
-  const known = () => audioState.val.host !== null;
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   return div(
     { class: "task-body" },
     () => {
@@ -984,39 +986,27 @@ function ManageAudioBody() {
       if (state.bookPath && !state.audioEnabled) {
         return p({ class: "choice-hint" }, "This book doesn't have audio enabled. Turn it on in Edit ▸ Book Info.");
       }
-      if (state.host === null) {
-        return p({ class: "choice-hint" }, "Checking whether this book's audio is frozen…");
+      if (!state.known) {
+        return p({ class: "choice-hint" }, "Reading this book's clips…");
+      }
+      if (!state.checkedOut) {
+        return p(
+          { class: "choice-hint" },
+          "Clips are kept in the book repo's audio branch. This computer gets a copy the first time you record or manage clips.",
+        );
       }
       return p(
         { class: "choice-hint" },
-        strong(frozen() ? "Audio is frozen." : "Audio is unfrozen."),
-        frozen()
-          ? " Readers get it in its stable form, served from the book's own Pages site."
-          : " Readers get it in its editable form, served from R2.",
+        strong(`${plural(state.clips, "clip")} on this computer.`),
+        state.waiting
+          ? ` ${plural(state.waiting, "change")} not pushed yet.`
+          : " Everything is pushed to the audio branch.",
       );
     },
-    () =>
-      button(
-        {
-          type: "button",
-          disabled: () => audioBusy() || !known() || !audioState.val.audioEnabled,
-          onclick: () => vscode.postMessage({ type: frozen() ? "unfreezeAudio" : "freezeAudio" }),
-        },
-        Icon(frozen() ? "lock-open" : "lock"),
-        frozen() ? "Unfreeze Audio" : "Freeze Audio",
-      ),
-    () =>
-      p(
-        { class: "choice-hint" },
-        frozen()
-          ? "Unfreezing puts the audio back in its editable form, served from R2, so clips can be re-recorded with Manage Chapter Audio. It publishes the book."
-          : "Freezing makes the audio available in its stable form, served from the book's own Pages site, which costs nothing to play. Clips can't be edited while frozen. It publishes the book.",
-      ),
     button(
       {
         type: "button",
-        class: "secondary",
-        disabled: () => audioBusy() || !known() || frozen(),
+        disabled: () => audioBusy() || !audioState.val.audioEnabled,
         onclick: () => vscode.postMessage({ type: "manageChapterAudio" }),
       },
       Icon("list"),
@@ -1025,9 +1015,21 @@ function ManageAudioBody() {
     AudioProgress,
     p(
       { class: "choice-hint" },
-      () => (frozen()
-        ? "Unfreeze the audio to play, delete or re-record a chapter's clips."
-        : "Lists a chapter's clips so you can play them, and delete or re-record the ones you pick."),
+      "Lists a chapter's clips so you can play them, and delete or re-record the ones you pick. Changes are pushed to the audio branch.",
+    ),
+    button(
+      {
+        type: "button",
+        class: "secondary",
+        disabled: () => audioBusy() || !audioState.val.waiting,
+        onclick: () => vscode.postMessage({ type: "pushAudio" }),
+      },
+      Icon("upload"),
+      "Push Clips",
+    ),
+    p(
+      { class: "choice-hint" },
+      "Sends clips recorded on this computer that aren't pushed yet. Publishing does this too. availabooks.org plays new clips after the next publish.",
     ),
   );
 }
@@ -1273,12 +1275,15 @@ window.addEventListener("message", (event) => {
     case "audioProgress":
       audioProgress.val = message.progress || null;
       break;
-    case "audioHost":
+    case "audioState":
       if (message.bookPath === selectedBookPath.val) {
         audioState.val = {
           bookPath: message.bookPath,
+          known: true,
           audioEnabled: Boolean(message.audioEnabled),
-          host: message.host || null,
+          checkedOut: Boolean(message.checkedOut),
+          clips: message.clips || 0,
+          waiting: message.waiting || 0,
           error: message.error || "",
         };
       }

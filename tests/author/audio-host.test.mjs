@@ -43,29 +43,6 @@ describe("clipIdsInHtml", () => {
   });
 });
 
-describe("resolveBuildAudioHost", () => {
-  it("returns the app's setting", async () => {
-    globalThis.fetch = async (url) => {
-      assert.equal(String(url), "https://app.availabooks.org/audio/demo/hosting");
-      return Response.json({ host: "pages", updatedAt: null, version: "v1" });
-    };
-    assert.equal(await audioHost.resolveBuildAudioHost("demo", {}, () => {}), "pages");
-  });
-
-  it("treats an app without the route (404) as r2, even when strict", async () => {
-    globalThis.fetch = async () => new Response("", { status: 404 });
-    assert.equal(await audioHost.resolveBuildAudioHost("demo", { strict: true }, () => {}), "r2");
-  });
-
-  it("falls back to r2 with a warning when not strict, and throws when strict", async () => {
-    globalThis.fetch = async () => new Response("nope", { status: 500 });
-    const lines = [];
-    assert.equal(await audioHost.resolveBuildAudioHost("demo", {}, (line) => lines.push(line)), "r2");
-    assert.match(lines.join("\n"), /Warning/);
-    await assert.rejects(audioHost.resolveBuildAudioHost("demo", { strict: true }, () => {}), /HTTP 500/);
-  });
-});
-
 describe("copyClipsIntoSite", () => {
   it("copies cached and downloaded clips, drops stale ones, and reports missing ones", async () => {
     const cacheDir = audioHost.clipCacheDirFor(bookDir);

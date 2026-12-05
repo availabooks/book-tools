@@ -7,8 +7,7 @@ const { listAiPrompts, PROMPTS_DIR } = require("./aiPrompts");
 const { openAssessmentEditor } = require("./assessmentEditor");
 const { ChapterEditorProvider, CHAPTER_EDITOR_VIEW_TYPE } = require("./chapterEditor");
 const { openBookInfoEditor } = require("./bookInfoEditor");
-const { openAudioManager, closeAudioManagers } = require("./audioManager");
-const audioHost = require("availabooks-author-core/audioHost");
+const { openAudioManager } = require("./audioManager");
 const { deployPreview, deployInterviews } = require("./staticDeploy");
 const { shareBeforePublish } = require("./publishFlow");
 const {
@@ -16,7 +15,7 @@ const {
   fetchSiteChapters,
   generateChapterAudio: runNarration,
 } = require("availabooks-author-core/narration");
-const { clipStoreFor, pushAudio } = require("availabooks-author-core/audioBranch");
+const { clipStoreFor, pushAudio, localAudioState } = require("availabooks-author-core/audioBranch");
 const { pickNarrationVoices } = require("./narrationVoices");
 const { buildStaticSite } = require("availabooks-author-core/staticSite");
 const { buildBranch } = require("availabooks-author-core/preview");
@@ -513,38 +512,28 @@ class AuthorToolsController {
   }
 
   /**
-   * Looks up whether the selected book's audio is frozen (served from its
-   * Pages site) or editable (served from R2), for the Manage Audio card.
-   * Sends host: null while checking or when the check fails.
+   * Sends the Manage Audio card the selected book's narration state: whether
+   * it's on, and its clips on this computer (none of it needs the network).
    */
-  async refreshAudioHost() {
+  refreshAudioState() {
     const bookDir = this.selectedBookPath;
     const config = bookDir && readConfig(bookDir);
-    const send = (host, checkError) =>
-      this.broadcast({
-        type: "audioHost",
-        bookPath: bookDir,
-        audioEnabled: Boolean(config && config.audioEnabled),
-        host,
-        error: checkError || "",
-      });
-    if (!bookDir || !config) {
-      send(null);
-      return;
-    }
-    send(null);
-    try {
-      const { host } = await audioHost.fetchAudioHosting(audioHost.audioSlugFor(bookDir));
-      if (bookDir === this.selectedBookPath) {
-        this.audioHost = host;
-        send(host);
-      }
-    } catch (error) {
-      if (bookDir === this.selectedBookPath) {
-        this.audioHost = undefined;
-        send(null, `Couldn't check whether the audio is frozen: ${error.message || error}`);
+    let local = { checkedOut: false, clips: 0, waiting: 0 };
+    let error = "";
+    if (bookDir) {
+      try {
+        local = localAudioState(bookDir);
+      } catch (err) {
+        error = `Couldn't read this book's clips: ${err.message || err}`;
       }
     }
+    this.broadcast({
+      type: "audioState",
+      bookPath: bookDir,
+      audioEnabled: Boolean(config && config.audioEnabled),
+      ...local,
+      error,
+    });
   }
 
   /**
@@ -997,14 +986,11 @@ class AuthorToolsController {
       case "initializeBook":
         this.handleInitializeBook();
         break;
-      case "freezeAudio":
-        vscode.commands.executeCommand("authorTools.freezeAudio");
+      case "pushAudio":
+        vscode.commands.executeCommand("authorTools.pushAudio");
         break;
-      case "unfreezeAudio":
-        vscode.commands.executeCommand("authorTools.unfreezeAudio");
-        break;
-      case "refreshAudioHost":
-        this.refreshAudioHost();
+      case "refreshAudioState":
+        this.refreshAudioState();
         break;
       case "manageChapterAudio":
         vscode.commands.executeCommand("authorTools.manageChapterAudio");
@@ -2287,6 +2273,7 @@ async function runNarrationWithProgress(controller, { bookDir, baseUrl, isPublis
           log(pushed.pushed
             ? "Pushed the new clips to the book's audio branch; availabooks.org plays them after the next publish."
             : `New clips are saved on this computer but not pushed yet (${pushed.reason || "nothing to push"}).`);
+          controller.refreshAudioState();
         }
         if (!summary.cancelled && summary.noAudioIds.length === chapters.length) {
           // Every page predates audioEnabled, so there was nothing to narrate.
@@ -2363,18 +2350,6 @@ async function narrationVoicesFor(bookDir) {
  * @param {AuthorToolsController} controller - Shows regenerate progress in the sidebar.
  */
 async function manageChapterAudio(context, bookDir, config, controller) {
-  let host;
-  try {
-    ({ host } = await audioHost.fetchAudioHosting(audioHost.audioSlugFor(bookDir)));
-  } catch (error) {
-    vscode.window.showErrorMessage(`Couldn't check whether this book's audio is frozen: ${error.message || error}`);
-    return;
-  }
-  if (host === "pages") {
-    vscode.window.showWarningMessage("This book's audio is frozen. Unfreeze it (Manage Audio ▸ Unfreeze Audio) to edit its clips.");
-    controller.refreshAudioHost();
-    return;
-  }
   const target = await pickNarrationTarget(bookDir, config);
   if (!target) {
     return;
@@ -2420,110 +2395,26 @@ async function manageChapterAudio(context, bookDir, config, controller) {
 }
 
 /**
- * Publishes the shared manuscript the way Publish Manuscript does, for a
- * freeze or unfreeze, which takes effect only once the book is rebuilt.
+ * "Push Clips": commits and pushes the clips recorded on this computer to the
+ * book's audio branch (narration pushes by itself; clips a build voiced for
+ * tutors wait for the next publish or this).
  * @param {string} bookDir
- * @param {object} config - Parsed config.json.
- */
-async function publishForAudio(bookDir, config) {
-  const authorName = await ensureOwnDraftReady(bookDir, log);
-  if (authorName === null) {
-    throw new Error("Publishing was cancelled. The change takes effect the next time the book is published.");
-  }
-  return deployPreview(bookDir, config, log);
-}
-
-/**
- * "Freeze Audio": serves the book's narration in its stable form from the
- * book's own Pages site. Checks first that every clip the published pages use
- * is recorded, then confirms, switches and publishes (see audioHost.js).
- * @param {string} bookDir
- * @param {object} config - Parsed config.json.
  * @param {AuthorToolsController} controller
  */
-async function freezeAudio(bookDir, config, controller) {
-  if (!config.audioEnabled) {
-    vscode.window.showWarningMessage("This book doesn't have audio enabled.");
-    return;
-  }
-  const publish = () => publishForAudio(bookDir, config);
-  let check;
-  await runWithProgress("Checking the book's audio", async () => {
-    log("\n$ check: freeze audio (serve it from the book's Pages site)");
-    check = await audioHost.serveFromPages(bookDir, config, { dryRun: true, publish }, log);
-  });
-  if (!check) {
-    return;
-  }
-  const FREEZE = "Freeze and Publish";
-  const choice = await vscode.window.showWarningMessage(
-    "Freeze this book's audio?",
-    {
-      modal: true,
-      detail: `Readers will get the audio in its stable form, served from the book's own Pages site. ${check.liveCount} clips (${(check.liveBytes / 1e6).toFixed(1)} MB) are copied into the site and the shared manuscript is published. Clips can't be edited while the audio is frozen; unfreeze it to edit them again.`,
-    },
-    FREEZE,
-  );
-  if (choice !== FREEZE) {
-    return;
-  }
-  // An open Manage Chapter Audio panel would let clips be edited while frozen.
-  closeAudioManagers(bookDir);
-  await runWithProgress("Freezing audio", async () => {
+async function pushAudioClips(bookDir, controller) {
+  await runWithProgress("Pushing the book's clips", async () => {
     try {
-      const result = await audioHost.serveFromPages(bookDir, config, { publish }, log);
-      vscode.window.showInformationMessage(`Audio is frozen: readers load it from the book's Pages site. ${result.url}`);
-    } finally {
-      controller.refreshAudioHost();
-    }
-  });
-}
-
-/**
- * "Unfreeze Audio": serves the book's narration in its editable form from R2
- * again, so its clips can be re-recorded. First copies back into R2 any clip
- * the published pages use that R2 no longer has, then switches and publishes.
- * @param {string} bookDir
- * @param {object} config - Parsed config.json.
- * @param {AuthorToolsController} controller
- */
-async function unfreezeAudio(bookDir, config, controller) {
-  const publish = () => publishForAudio(bookDir, config);
-  let status;
-  await runWithProgress("Checking the book's audio", async () => {
-    log("\n$ check: unfreeze audio (serve it from R2)");
-    status = await audioHost.audioStatus(bookDir, config, log);
-  });
-  if (!status) {
-    return;
-  }
-  const toRestore = status.missingFromR2.length - status.missingEverywhere.length;
-  const UNFREEZE = "Unfreeze and Publish";
-  const choice = await vscode.window.showWarningMessage(
-    "Unfreeze this book's audio?",
-    {
-      modal: true,
-      detail: `Readers will get the audio in its editable form, served from R2, so you can re-record and change clips with Manage Chapter Audio. ${toRestore > 0 ? `${toRestore} clips are copied back into R2 from the book's site first. ` : ""}The shared manuscript is published.`,
-    },
-    UNFREEZE,
-  );
-  if (choice !== UNFREEZE) {
-    return;
-  }
-  await runWithProgress("Unfreezing audio", async () => {
-    try {
-      if (toRestore > 0) {
-        const restored = await audioHost.restoreR2Copy(bookDir, config, {}, log);
-        const unrecoverable = new Set(status.missingEverywhere);
-        const failed = restored.failed.filter((id) => !unrecoverable.has(id));
-        if (failed.length) {
-          throw new Error(`${failed.length} clip(s) couldn't be copied back into R2 (see the output), so the audio is still frozen. Try again.`);
-        }
+      log("\n$ availabooks audio push");
+      const result = pushAudio(bookDir, log);
+      if (result.pushed) {
+        vscode.window.showInformationMessage(`Pushed ${result.changed} clip file(s) to the book's audio branch. availabooks.org plays them after the next publish.`);
+      } else if (result.reason) {
+        throw new Error(`The clips weren't pushed: ${result.reason}.`);
+      } else {
+        vscode.window.showInformationMessage("Nothing to push: the audio branch already has every clip.");
       }
-      const result = await audioHost.serveFromR2(bookDir, config, { publish }, log);
-      vscode.window.showInformationMessage(`Audio is unfrozen: readers load it from R2, and its clips can be edited. ${result.url}`);
     } finally {
-      controller.refreshAudioHost();
+      controller.refreshAudioState();
     }
   });
 }
@@ -2731,12 +2622,8 @@ function activate(context) {
       withBookAndConfig((bookDir, config) => manageChapterAudio(context, bookDir, config, controller)),
     ),
 
-    vscode.commands.registerCommand("authorTools.freezeAudio", () =>
-      withBookAndConfig((bookDir, config) => freezeAudio(bookDir, config, controller)),
-    ),
-
-    vscode.commands.registerCommand("authorTools.unfreezeAudio", () =>
-      withBookAndConfig((bookDir, config) => unfreezeAudio(bookDir, config, controller)),
+    vscode.commands.registerCommand("authorTools.pushAudio", () =>
+      withBookAndConfig((bookDir) => pushAudioClips(bookDir, controller)),
     ),
   );
 }

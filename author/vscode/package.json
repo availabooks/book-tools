@@ -111,12 +111,8 @@
         "title": "Availabooks: Manage Chapter Audio…"
       },
       {
-        "command": "authorTools.freezeAudio",
-        "title": "Availabooks: Freeze Audio (serve it from the book's Pages site)…"
-      },
-      {
-        "command": "authorTools.unfreezeAudio",
-        "title": "Availabooks: Unfreeze Audio (serve it from R2 to edit it)…"
+        "command": "authorTools.pushAudio",
+        "title": "Availabooks: Push Clips (to the book's audio branch)"
       },
       {
         "command": "authorTools.adminNewBook",

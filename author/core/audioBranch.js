@@ -234,4 +234,25 @@ function pushAudio(bookDir, log = () => {}) {
   return { pushed: false, changed };
 }
 
-module.exports = { BRANCH, syncAudioCheckout, clipStoreFor, pushAudio, saveClipFile };
+/**
+ * The book's clips on this computer, read without the network: how many the
+ * audio branch checkout holds, and how many changes wait to be pushed
+ * (clips recorded or removed since the last push).
+ * @param {string} bookDir - Absolute path to the book folder.
+ * @returns {{ checkedOut: boolean, clips: number, waiting: number }}
+ */
+function localAudioState(bookDir) {
+  const dir = clipCacheDirFor(bookDir);
+  if (!fs.existsSync(dir)) return { checkedOut: false, clips: 0, waiting: 0 };
+  const clips = fs.readdirSync(dir).filter((name) => name.endsWith(".mp3")).length;
+  if (!isAudioCheckout(dir)) return { checkedOut: false, clips, waiting: clips };
+  const isClip = (line) => /\.mp3"?$/.test(line);
+  const status = git(dir, ["status", "--porcelain", "--untracked-files=all"]);
+  let waiting = status.ok ? status.out.split("\n").filter(isClip).length : 0;
+  // Committed here but not pushed (a push that failed).
+  const ahead = git(dir, ["diff", "--name-only", `origin/${BRANCH}`, "HEAD"]);
+  if (ahead.ok) waiting += ahead.out.split("\n").filter(isClip).length;
+  return { checkedOut: true, clips, waiting };
+}
+
+module.exports = { BRANCH, syncAudioCheckout, clipStoreFor, pushAudio, saveClipFile, localAudioState };

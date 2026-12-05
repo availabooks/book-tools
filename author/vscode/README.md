@@ -138,36 +138,35 @@ they need recording again. So publish once more, then record them with
 an **Enable Audio** button that turns it on.
 
 To record or fix clips, use **Manage Chapter Audio** (under Manage Audio, or
-**Availabooks: Manage Chapter Audio…** in the Command Palette). It works only
-while the audio is unfrozen (see below). Pick the
+**Availabooks: Manage Chapter Audio…** in the Command Palette). Pick the
 chapter, and a panel lists every narrated paragraph with whether it has
 audio and a player for the ones that do. Check the rows you want (**Select ▸
 Missing** picks every paragraph without a clip), then click
 **Regenerate selected** to re-record them with the book's voices, or **Delete
 selected** to remove the clips.
 
-#### Freezing audio
+#### Where clips are kept
 
-The **Manage Audio** group in the sidebar shows whether the book's audio is
-frozen, with one button to change it:
+Clips live in the book repo's `audio` branch, one `<id>.mp3` per clip plus
+`clips.json`. This computer's copy is a checkout of that branch at
+`local/audio-cache/<book>`, made the first time you record or manage clips.
+Recording, re-recording and deleting change that copy and then push the branch,
+so recording needs push access to the book's repo, not an AvailaBooks sign-in.
+Two authors recording at once don't lose each other's clips.
 
-- **Unfrozen** (the default) is the editable form. Readers load clips from R2,
-  and **Manage Chapter Audio** can record, re-record and delete them. Each clip a
-  reader plays costs a little.
-- **Freeze Audio** makes the audio available in its stable form, served from the
-  book's own Pages site, where playing it costs nothing. It checks that every
-  clip the published pages use is recorded, then publishes the book with its
-  clips copied into the site (`audio/<id>.mp3`). Clips are downloaded once into
-  `local/audio-cache/<book>` and reused by later builds. Manage Chapter Audio is
-  turned off while the audio is frozen.
-- **Unfreeze Audio** puts the audio back in its editable form. It copies back
-  into R2 any clip R2 no longer has (from the book's site), then publishes the
-  book so its pages load clips from R2 again.
+Readers get the clips two ways:
 
-Freezing keeps the R2 copy, so unfreezing is quick. To save R2 storage, the CLI
-can remove it (`availabooks audio r2 remove --confirm <book>`) once the book is
-frozen; Unfreeze Audio restores it. The setting is kept by the app, not
-config.json, so every author's publish uses it. **Edit Book Info** shows it.
+- **availabooks.org** plays them from `audio.availabooks.org`, a copy the site
+  makes of every book's `audio` branch each time it's published. New clips play
+  there after the next publish.
+- **The book's beta** on GitHub Pages serves them itself, from the same branch,
+  after its next build.
+
+The **Manage Audio** group in the sidebar shows how many clips this computer has
+and how many changes aren't pushed yet. **Push Clips** (or **Availabooks: Push
+Clips** in the Command Palette) sends them. You rarely need it: narration
+pushes by itself, and publishing pushes any clips a build recorded (the tutor's
+lines, for example).
 
 ### The wizard
 
