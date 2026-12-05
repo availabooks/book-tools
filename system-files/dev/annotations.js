@@ -940,13 +940,61 @@
     }
 
     function colorPicker(current, onPick) {
-        return element("div", { class: "ab-colors" }, COLORS.map((color) => element("button", {
+        const picker = element("div", { class: "ab-colors" }, COLORS.map((color) => element("button", {
             type: "button",
             class: `ab-swatch ab-hl-${color}${color === current ? " ab-swatch-on" : ""}`,
             "aria-label": color,
             "aria-pressed": String(color === current),
-            onclick: () => onPick(color),
+            "data-color": color,
+            onclick: () => {
+                markColor(picker, color)
+                onPick(color)
+            },
         })))
+        return picker
+    }
+
+    /** Shows `color` as the chosen swatch at once, without redrawing the card (and losing a note being typed). */
+    function markColor(picker, color) {
+        for (const swatch of picker.querySelectorAll(".ab-swatch")) {
+            const on = swatch.getAttribute("data-color") === color
+            swatch.classList.toggle("ab-swatch-on", on)
+            swatch.setAttribute("aria-pressed", String(on))
+        }
+    }
+
+    const colorSaves = new Map()   // annotation id -> the save in progress, so quick clicks save in order
+
+    /**
+     * Recolors a highlight on the page at once, then saves it in the background: "Recording new color…",
+     * then "Done". A failed save puts the old color back.
+     * @param {object} annotation - The annotation as the card was drawn.
+     * @param {string} color - The new color.
+     */
+    function changeColor(annotation, color) {
+        const before = annotationById(annotation.id) || annotation
+        if (before.color === color) { return }
+        replaceAnnotation({ ...before, color })
+        paint()
+        if (typeof showToast === "function") { showToast("Recording new color…") }
+        const previous = colorSaves.get(annotation.id) || Promise.resolve()
+        const save = previous.catch(() => {}).then(async () => {
+            const saved = await notes().editAnnotation(annotationById(annotation.id) || { ...before, color }, { color })
+            // a later click may have changed it again meanwhile; that click's save comes next
+            const shown = annotationById(annotation.id)
+            if (shown && shown.color === saved.color) { replaceAnnotation(saved) }
+            if (colorSaves.get(annotation.id) === save && typeof showToast === "function") { showToast("Done", "success") }
+        }).catch((error) => {
+            if (colorSaves.get(annotation.id) === save) {
+                replaceAnnotation({ ...(annotationById(annotation.id) || before), color: before.color })
+                paint()
+                renderPanelIfOpen()
+            }
+            reportError(error)
+        }).finally(() => {
+            if (colorSaves.get(annotation.id) === save) { colorSaves.delete(annotation.id) }
+        })
+        colorSaves.set(annotation.id, save)
     }
 
     function setLabel(annotation) {
@@ -1066,7 +1114,7 @@
         const textarea = element("textarea", { rows: "4", placeholder: "Add a note…" })
         textarea.value = annotation.body
         card.appendChild(textarea)
-        card.appendChild(colorPicker(annotation.color, (color) => saveEdit(annotation, { color }).catch(reportError)))
+        card.appendChild(colorPicker(annotation.color, (color) => changeColor(annotation, color)))
         card.appendChild(element("div", { class: "ab-actions" }, [
             element("button", {
                 type: "button",
