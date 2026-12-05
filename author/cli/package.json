@@ -1,6 +1,6 @@
 {
   "name": "availabooks-author-cli",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "The `availabooks` command: develop, preview, and ship an Availabooks book from a terminal or an AI agent, without VS Code.",
   "private": true,
   "license": "UNLICENSED",
