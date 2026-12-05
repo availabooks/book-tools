@@ -1,6 +1,8 @@
 const fs = require("fs");
 const path = require("path");
 
+const { BETA_WORKFLOW, BETA_WORKFLOW_PATH } = require("./ciWorkflow");
+
 // Same shape as staticDeploy.js's PROJECT_NAME_PATTERN — this slug doubles
 // as config.json's appSlug and feeds the default pagesProjectName.
 const SLUG_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -176,6 +178,10 @@ function scaffoldBook(bookDir, { title, slug, authorName }) {
   fs.mkdirSync(chaptersDir, { recursive: true });
   fs.writeFileSync(path.join(chaptersDir, "1.md"), PLACEHOLDER_CHAPTER, "utf8");
   writeAgentInstructions(bookDir, title, { interview: true });
+  // The beta on GitHub Pages (ciWorkflow.js); publish.yml is added by the first publish.
+  const betaPath = path.join(bookDir, ...BETA_WORKFLOW_PATH.split("/"));
+  fs.mkdirSync(path.dirname(betaPath), { recursive: true });
+  fs.writeFileSync(betaPath, BETA_WORKFLOW, "utf8");
 }
 
 /**
@@ -221,6 +227,7 @@ function newBookStubFiles({ title, slug, authors }) {
     [`chapters/${STUB_CHAPTER_FILE}`]: STUB_CHAPTER_BODY,
     [AGENTS_FILE]: agentInstructionsFor(title, { interview: true }),
     [CLAUDE_FILE]: CLAUDE_BODY,
+    [BETA_WORKFLOW_PATH]: BETA_WORKFLOW,
   };
 }
 

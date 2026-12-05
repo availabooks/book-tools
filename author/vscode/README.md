@@ -34,6 +34,13 @@ just this monorepo.
   to Web". A book that isn't set up for that yet is set up by its first
   publish, which adds `.github/workflows/publish.yml`. It shows on
   availabooks.org once it's listed in the site's `catalog.json`.
+- **A beta (optional).** New books come with `.github/workflows/beta.yml`
+  (`availabooks ci setup` adds it to older ones). Pushing a `beta` branch
+  builds the book, with its narration, at `<owner>.github.io/<repo>/`: an
+  early-access edition and a place to check changes before they go live. The
+  repository must be public, with Settings → Pages → Source set to "GitHub
+  Actions" and `beta` added to the github-pages environment's deployment
+  branches.
 - **Git** must be installed and on your PATH for a book that has its own git
   repo (the normal case) — used for the draft/manuscript workflow (see
   "Version Control" below).

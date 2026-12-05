@@ -313,9 +313,12 @@ describe("publishing from GitHub Actions", () => {
     assert.ok(!fs.existsSync(path.join(out, "index.html")));
   });
 
-  test("ci setup writes the caller workflow once", () => {
+  test("ci setup writes the caller and beta workflows once", () => {
     const { code, json } = cli(["ci", "setup"], { cwd: book });
     assert.equal(code, 0);
+    assert.equal(json.files.length, 2);
+    const beta = fs.readFileSync(path.join(book, ".github", "workflows", "beta.yml"), "utf8");
+    assert.match(beta, /branches: \[beta\]/);
     const text = fs.readFileSync(json.file, "utf8");
     assert.match(text, /gh api repos\/availabooks\/site\/dispatches/);
     assert.match(text, /event_type=book-published/);
@@ -324,6 +327,14 @@ describe("publishing from GitHub Actions", () => {
     assert.doesNotMatch(text, /book-ci|id-token/);
     assert.equal(cli(["ci", "setup"], { cwd: book }).code, 1);
     assert.equal(cli(["ci", "setup", "--force"], { cwd: book }).code, 0);
+
+    // A book with only publish.yml gets just the beta added.
+    fs.rmSync(path.join(book, ".github", "workflows", "beta.yml"));
+    const again = cli(["ci", "setup"], { cwd: book });
+    assert.equal(again.code, 0);
+    assert.equal(again.json.files.length, 1);
+    assert.match(again.json.files[0], /beta\.yml$/);
+    assert.deepEqual(again.json.kept, [path.join(".github", "workflows", "publish.yml")]);
   });
 
   test("ci show needs no account and reports the workflow", () => {
@@ -331,6 +342,7 @@ describe("publishing from GitHub Actions", () => {
     assert.equal(code, 0);
     assert.equal(json.slug, "t");
     assert.equal(json.workflow, "ok");
+    assert.equal(json.beta, "ok");
   });
 
   test("ci link is retired", () => {

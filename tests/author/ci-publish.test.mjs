@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 const git = require("../../author/core/git.js");
 const authClient = require("../../author/core/authClient.js");
 const { deployPreview } = require("../../author/core/staticDeploy.js");
-const { CALLER_WORKFLOW, WORKFLOW_PATH, planWorkflow } = require("../../author/core/ciWorkflow.js");
+const { CALLER_WORKFLOW, WORKFLOW_PATH, planWorkflow, BETA_WORKFLOW, betaWorkflowState } = require("../../author/core/ciWorkflow.js");
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "availabooks-ci-publish-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -208,5 +208,24 @@ describe("setting a book up on its first publish", () => {
     assert.match(output, /merge your draft into the manuscript and publish again/);
     assert.ok(!output.includes("theirs.md"), output);
     assert.equal(spawnSync("git", ["cat-file", "-e", "manuscript:chapters/01-intro.md"], { cwd: origin }).status, 128);
+  });
+});
+
+describe("the beta workflow", () => {
+  it("builds the beta branch with narration into GitHub Pages", () => {
+    assert.match(BETA_WORKFLOW, /branches: \[beta\]/);
+    assert.match(BETA_WORKFLOW, /ci-build --book "books\/\$SLUG" --out dist --audio pages/);
+    assert.match(BETA_WORKFLOW, /--branch audio/);
+    assert.match(BETA_WORKFLOW, /actions\/deploy-pages@/);
+    assert.match(BETA_WORKFLOW, /\$\{\{ github\.token \}\}/);
+    assert.doesNotMatch(BETA_WORKFLOW, /secrets\./, "needs no secret: book-tools is public");
+  });
+
+  it("tells our copies, current or older, from someone else's", () => {
+    assert.equal(betaWorkflowState(null), "missing");
+    assert.equal(betaWorkflowState(BETA_WORKFLOW), "ok");
+    assert.equal(betaWorkflowState(BETA_WORKFLOW.replace(/\n/g, "\r\n")), "ok", "a CRLF checkout is still current");
+    assert.equal(betaWorkflowState(BETA_WORKFLOW.replace("timeout-minutes: 30", "timeout-minutes: 20")), "outdated");
+    assert.equal(betaWorkflowState("name: My own beta\non: push\n"), "other");
   });
 });

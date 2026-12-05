@@ -7,6 +7,12 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 
 const require = createRequire(import.meta.url);
 const { scaffoldBook, writeBookStub, writeAgentInstructions } = require("../../author/core/bookScaffold.js");
+const { BETA_WORKFLOW } = require("../../author/core/ciWorkflow.js");
+
+/** The book's beta workflow, as the scaffold wrote it. */
+function betaWorkflowIn(dir) {
+  return fs.readFileSync(path.join(dir, ".github", "workflows", "beta.yml"), "utf8");
+}
 
 let bookDir;
 
@@ -49,12 +55,14 @@ describe("book scaffolding", () => {
     scaffoldBook(bookDir, { title: "A Test Book", slug: "test-book", authorName: "Pat Doe" });
     assertInterview(assertAgentFiles("A Test Book"));
     assert.ok(fs.existsSync(path.join(bookDir, "chapters", "1.md")));
+    assert.equal(betaWorkflowIn(bookDir), BETA_WORKFLOW);
   });
 
   it("writeBookStub writes AGENTS.md (with the interview) and CLAUDE.md", () => {
     writeBookStub(bookDir, { title: "Stub Book", slug: "stub-book", authors: ["Pat Doe"] });
     assertInterview(assertAgentFiles("Stub Book"));
     assert.ok(fs.existsSync(path.join(bookDir, "chapters", "01-coming-soon.md")));
+    assert.equal(betaWorkflowIn(bookDir), BETA_WORKFLOW);
   });
 
   it("writeAgentInstructions leaves the interview out by default", () => {
