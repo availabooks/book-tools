@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { describe, it } from "node:test";
 
 const require = createRequire(import.meta.url);
-const { injectBlockIds, injectChapterAudio } = require("../../author/core/html.js");
+const { injectBlockIds, injectChapterAudio, removeRetiredBlocks } = require("../../author/core/html.js");
 
 const CHAPTER = [
   '<h2 id="keys">Keys</h2>',
@@ -81,5 +81,23 @@ describe("injectBlockIds", () => {
     assert.match(contentHash, /^[0-9a-f]{12}$/);
     assert.equal(injectBlockIds(CHAPTER.replace("<em>", "<b>").replace("</em>", "</b>"), new Set()).contentHash, contentHash);
     assert.notEqual(injectBlockIds(CHAPTER.replace("One", "Uno"), new Set()).contentHash, contentHash);
+  });
+});
+
+describe("removeRetiredBlocks", () => {
+  it("leaves out AbilityBy and sign-in blocks, and keeps everything else", () => {
+    const html = [
+      "<p>Before.</p>",
+      '<div class="sourceCode"><pre class="abby" book="x"><code></code></pre></div>',
+      '<pre class="auth"><code></code></pre>',
+      '<div class="abby-assignment" ref="a/b"></div>',
+      '<pre class="sql"><code>select 1</code></pre>',
+      "<p>After.</p>",
+    ].join("");
+    assert.equal(removeRetiredBlocks(html), '<p>Before.</p><pre class="sql"><code>select 1</code></pre><p>After.</p>');
+  });
+
+  it("returns a chapter without them unchanged", () => {
+    assert.equal(removeRetiredBlocks(CHAPTER), CHAPTER);
   });
 });

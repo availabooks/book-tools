@@ -22,6 +22,7 @@ const {
   rewriteFigureLinks,
   injectChapterAudio,
   injectBlockIds,
+  removeRetiredBlocks,
   injectTutorLessons,
   injectTutorActs,
   applyTutorClipDurations,
@@ -386,7 +387,7 @@ async function buildOneVersion(
         logLine(`  Warning: ${chapter.title} has acts, but this book has narration off ("audioEnabled" in config.json), so they will not play.`);
       }
     }
-    const { html: headed, contentHash } = injectBlockIds(prependChapterHeading(tutor.html, heading), usedBlockIds);
+    const { html: headed, contentHash } = injectBlockIds(prependChapterHeading(removeRetiredBlocks(tutor.html), heading), usedBlockIds);
     entry.contentHash = contentHash;
     if (!config.audioEnabled) {
       entry.html = headed;

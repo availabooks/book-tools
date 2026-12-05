@@ -26,4 +26,8 @@ describe("chapterModules", () => {
     assert.deepEqual(modulesFor("_$_import: knowledge-check"), ["recap"]);
     assert.deepEqual(modulesFor("_$_import: knowledge-check, recap"), ["recap"]);
   });
+
+  it("loads nothing for retired modules", () => {
+    assert.deepEqual(modulesFor("_$_import: abby, recap, abby-assignment, auth"), ["recap"]);
+  });
 });

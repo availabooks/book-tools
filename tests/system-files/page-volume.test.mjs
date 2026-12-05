@@ -1,16 +1,22 @@
-// Tests for system-files/dev/page-volume.js, the shared volume the narration bar, tutor lessons
-// and the knowledge check all follow. It lives here because this project already has jsdom.
+// Tests for system-files/dev/page-volume.js, the shared volume the narration bar and tutor
+// lessons follow. jsdom is installed in tools/modules; without it these skip.
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
 import path from "node:path"
 import { afterEach, beforeEach, describe, it } from "node:test"
 import { fileURLToPath } from "node:url"
-import { JSDOM } from "jsdom"
 
-const SOURCE = readFileSync(
-    path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../system-files/dev/page-volume.js"),
-    "utf8",
-)
+const here = path.dirname(fileURLToPath(import.meta.url))
+const SOURCE = readFileSync(path.resolve(here, "../../system-files/dev/page-volume.js"), "utf8")
+
+let JSDOM = null
+try {
+    JSDOM = createRequire(path.resolve(here, "../../modules/package.json"))("jsdom").JSDOM
+} catch {
+    // not installed
+}
+const SKIP = JSDOM ? false : "jsdom is not installed (run npm install in tools/modules)"
 
 let dom
 
@@ -40,7 +46,7 @@ function load({ stored, withStorage = true, html = "" } = {}) {
 
 afterEach(() => dom && dom.window.close())
 
-describe("the shared volume", () => {
+describe("the shared volume", { skip: SKIP }, () => {
     it("starts at full volume, unmuted", () => {
         const { volume } = load()
         assert.deepEqual(plain(volume.get()), { volume: 1, muted: false })
@@ -114,7 +120,7 @@ describe("the shared volume", () => {
     })
 })
 
-describe("remembering the volume", () => {
+describe("remembering the volume", { skip: SKIP }, () => {
     it("saves under its own synced key and reads what was saved", () => {
         const { volume, calls } = load({ stored: { volume: 0.25, muted: true } })
         assert.equal(calls.define[0].key, "audio-volume")
@@ -151,7 +157,7 @@ describe("remembering the volume", () => {
     })
 })
 
-describe("the volume-only bar", () => {
+describe("the volume-only bar", { skip: SKIP }, () => {
     const slider = (document) => document.querySelector("#audio-volume-bar .audio-volume-slider")
     const button = (document) => document.querySelector("#audio-volume-bar .audio-volume-mute")
 

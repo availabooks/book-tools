@@ -283,11 +283,7 @@ pastes the card back into the block, and the result is saved.
 
 The block shows buttons that copy a prompt (with the chapter's text) and open ChatGPT,
 Claude, Gemini or Meta AI, and **Open on your phone** after them shows a QR code that opens just this
-RECAP on a phone, because a phone assistant's voice mode works best. Readers with a paid
-AvailaBooks account also get an **AvailaBooks tutor** tab, a voice tutor that runs on the
-platform's AI. When it finishes (or when the reader asks with **Get my results**), it writes
-the same results card, which is saved with the reader's other RECAP results. Nothing for the
-author to set up there.
+RECAP on a phone, because a phone assistant's voice mode works best.
 
 Add `recap` to the chapter's `_$_import` line, keeping any modules already listed
 (`_$_import: interview, recap`), and put the block where the RECAP should appear:
@@ -308,8 +304,7 @@ image rule to a counteroffer.
 - `questions` is how many Check questions the assistant asks (default 6, at most 12).
 - `focus` is optional but should almost always be there. It is sent to the assistant and
   never shown to readers.
-- `scope` sets how much of the chapter the RECAP covers. The prompt (and the paid voice
-  tutor) gets only that text:
+- `scope` sets how much of the chapter the RECAP covers. The prompt gets only that text:
   - `scope="section"`: the block's `##` section, from the nearest `##` heading above the
     block down to the block. Subsections inside it are included.
   - `scope="subsection"`: the block's `###` subsection, from the nearest `###` (or higher)
@@ -378,8 +373,7 @@ which blocks you added, with each id and question count.
 
 A chapter walk can introduce the RECAP and start it. Put an act with its own `say` just
 before the block. That line is not chapter text: the narration bar speaks it, then `start`
-moves the cursor to the block's **Copy the prompt** button (the reader presses it). For a
-reader who has the AvailaBooks tutor tab, `start` opens that tab and starts the voice call.
+moves the cursor to the block's **Copy the prompt** button (the reader presses it).
 
 ```markdown
 ::: {.act}
@@ -391,9 +385,7 @@ steps:
 :::
 ```
 
-The block's script is `system-files/dev/recap.js`. The paid voice tutor tab is built from
-`tools/modules/knowledge-check`; don't edit `system-files/dev/knowledge-check.js`. Change
-the source there and run `npm run build` in `tools/modules`.
+The block's script is `system-files/dev/recap.js`.
 
 ## Muse simulator
 
@@ -625,7 +617,7 @@ Type a greeting, then press Run. The words appear under the editor.
 - Adding an act does not change the words of the paragraph, so an existing
   recording stays valid. A clip is re-recorded only when its wording changes.
   An act's own `say` is a separate clip. Changing that line voices only that line.
-- A RECAP's `start` action points to its Copy the prompt button, or starts the paid voice tutor. See RECAP.
+- A RECAP's `start` action points to its Copy the prompt button. See RECAP.
 - `::: {.tutor}` lessons are separate. A page can still have those. Starting one
   pauses the chapter voice.
 

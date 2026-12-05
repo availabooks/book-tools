@@ -1,7 +1,6 @@
 // Page volume: one volume and one mute for every sound on the page. The narration bar's
 // slider and mute button (audio-player.js) set it, and the things that make sound listen:
-// chapter narration, tutor lessons (tutor.js) and the knowledge check's spoken tutor
-// (knowledge-check.js). Readers keep their setting through syncedStorage, so it follows
+// chapter narration and tutor lessons (tutor.js). Readers keep their setting through syncedStorage, so it follows
 // them from chapter to chapter and, for signed-in readers, between devices.
 //
 //     availaVolume.get()              // { volume: 0..1, muted: boolean }
@@ -91,7 +90,7 @@
 
     /**
      * Shows a small volume-only bar for pages with sound but no narration bar (a tutor lesson
-     * or a knowledge check on its own). audio-player.js removes it if it adds the full bar.
+     * on its own). audio-player.js removes it if it adds the full bar.
      */
     function ensurePanel() {
         if (document.getElementById("audio-player") || document.getElementById("audio-volume-bar")) return

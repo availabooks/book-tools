@@ -5,7 +5,7 @@ const yaml = require("js-yaml");
 
 const { listChapters, listAssessments, listFormalFigures, versionNames } = require("./book");
 const { loadFragment } = require("./html");
-const { protectCircuitLabDivs } = require("./markdown");
+const { protectCircuitLabDivs, REMOVED_MODULES } = require("./markdown");
 const { baseForId, versionEntriesFor, renderChapterHtml, readChapter } = require("./chapters");
 
 // Lints a book for the mistakes authoring-chapters.md warns fail *silently* —
@@ -158,6 +158,30 @@ function checkMarkdown(bookDir, rel, markdown, report) {
       report({ severity: "warning", rule: "footnote", file: rel, line, message: `Footnote [^${id}]: is defined but never referenced.` });
     }
   }
+
+  // Retired modules (markdown.js's REMOVED_MODULES): the build leaves their blocks out.
+  const RETIRED = {
+    abby: "AbilityBy embeds are no longer supported, so this block is left out of the page. Remove it.",
+    "abby-assignment": "Graded AbilityBy orals are no longer supported, so this block is left out of the page. Remove it.",
+    auth: "The sign-in panel is gone (readers sign in from the page header), so this block is left out of the page. Remove it.",
+  };
+  rawLines.forEach((line, i) => {
+    const imports = /^\s*_\$_import:\s*(.*)$/.exec(line);
+    if (imports) {
+      for (const name of imports[1].split(",").map((n) => n.trim())) {
+        if (REMOVED_MODULES.has(name)) {
+          report({ severity: "warning", rule: "retired-module", file: rel, line: i + 1, message: `_$_import: ${name} loads nothing now. ${RETIRED[name]}` });
+        }
+      }
+      return;
+    }
+    const fence = /^\s{0,3}(`{3,}|~{3,})\s*\{?\s*\.?(abby|auth)\b/.exec(line);
+    const div = /^\s{0,3}:{3,}\s*\{?[^}\n]*\.?\babby-assignment\b/.exec(line);
+    const name = fence ? fence[2] : div ? "abby-assignment" : null;
+    if (name) {
+      report({ severity: "warning", rule: "retired-module", file: rel, line: i + 1, message: RETIRED[name] });
+    }
+  });
 
   // Images: local ones must exist, and live under images/ written relatively.
   lines.forEach((line, i) => {

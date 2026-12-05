@@ -137,9 +137,14 @@ async function processDocument(fileContents, chapterBase, chapterNumber = Number
 }
 
 // Older module names that now load another file. `knowledge-check` became
-// RECAP (recap.js), which loads the voice tutor's knowledge-check.js itself
-// when a paid reader opens its tutor tab.
+// RECAP (recap.js).
 const MODULE_ALIASES = { "knowledge-check": "recap" };
+
+// Modules that are gone: AbilityBy embeds and orals, and the app's sign-in
+// panel. Chapters that still import them load nothing for them; the build
+// drops their blocks (html.js's removeRetiredBlocks) and `availabooks check`
+// warns (check.js).
+const REMOVED_MODULES = new Set(["abby", "abby-assignment", "auth"]);
 
 /**
  * Module names declared in a chapter's frontmatter (`_$_import: a, b`), used
@@ -159,7 +164,7 @@ function chapterModules(bookDir, chapterBase) {
   const names = String(importValue)
     .split(",")
     .map((name) => name.trim())
-    .filter(Boolean)
+    .filter((name) => name && !REMOVED_MODULES.has(name))
     .map((name) => MODULE_ALIASES[name] || name);
   return [...new Set(names)];
 }
@@ -185,6 +190,7 @@ async function localChapterHtml(bookDir, chapterBase, chapterNumber) {
 }
 
 module.exports = {
+  REMOVED_MODULES,
   getPreProcessArgs,
   processDocument,
   protectCircuitLabDivs,

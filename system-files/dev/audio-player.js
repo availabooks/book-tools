@@ -187,8 +187,8 @@
     const MAX_CONSECUTIVE_ERRORS = 3
     const audio = new Audio()
 
-    // This bar replaces the small volume-only bar (page-volume.js) a tutor lesson or knowledge
-    // check may have put up while the clips were being checked.
+    // This bar replaces the small volume-only bar (page-volume.js) a tutor lesson
+    // may have put up while the clips were being checked.
     const volumeOnlyBar = document.getElementById("audio-volume-bar")
     if (volumeOnlyBar) { volumeOnlyBar.remove() }
 
@@ -562,7 +562,7 @@
     }
 
     // These two controls are the page's master volume (page-volume.js): they also set the
-    // level of tutor lessons and the knowledge check. Without it they only touch this bar's clips.
+    // level of tutor lessons. Without it they only touch this bar's clips.
     const pageVolume = window.availaVolume
 
     volumeSlider.addEventListener("input", () => {

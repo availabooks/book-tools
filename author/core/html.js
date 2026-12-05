@@ -94,6 +94,37 @@ function insertChapterModuleScripts(html, moduleNames, systemVersion, systemFile
 }
 
 /**
+ * Blocks for retired modules (markdown.js's REMOVED_MODULES): AbilityBy
+ * embeds (```abby), graded AbilityBy orals (::: {.abby-assignment}) and the
+ * app's sign-in panel (```auth). Nothing renders them any more, so they are
+ * left out of the page instead of showing as an empty box or raw code.
+ * `availabooks check` warns about them (check.js).
+ */
+const RETIRED_BLOCK_SELECTOR = "pre.abby, pre.auth, div.abby-assignment";
+
+/**
+ * Removes RETIRED_BLOCK_SELECTOR blocks (and a sourceCode wrapper left empty).
+ * @param {string} html - Chapter body HTML fragment.
+ */
+function removeRetiredBlocks(html) {
+  const $ = loadFragment(html);
+  const blocks = $(RETIRED_BLOCK_SELECTOR);
+  if (blocks.length === 0) {
+    return html;
+  }
+  blocks.each((_, el) => {
+    const $el = $(el);
+    const $wrapper = $el.parent("div.sourceCode");
+    if ($wrapper.length && $wrapper.children().length === 1) {
+      $wrapper.remove();
+    } else {
+      $el.remove();
+    }
+  });
+  return $.html();
+}
+
+/**
  * Prepends an `<h1>` with headingText as the first element of a chapter's
  * body content, e.g. "Lesson 1: Becoming an Electrician". Carries
  * data-pagefind-meta="title" so Pagefind's search index (see
@@ -1156,6 +1187,7 @@ module.exports = {
   splitSentences,
   chunkSentences,
   injectBlockIds,
+  removeRetiredBlocks,
   injectTutorLessons,
   injectTutorActs,
   applyTutorClipDurations,

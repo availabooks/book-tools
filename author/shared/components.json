@@ -25,48 +25,6 @@
       "source": "books/andylabs/chapters/01-becoming-an-electrician.md"
     },
     {
-      "id": "abby",
-      "status": "public",
-      "title": "Abby spoken practice (ungraded)",
-      "file": "dev/abby.js",
-      "summary": "Embeds an Abby (AbilityBy) spoken practice session in the chapter. Nothing is graded.",
-      "import": "abby",
-      "usage": "A fenced code block with the info string abby and an empty body.",
-      "example": "```abby {book=\"availabook-db\" section=\"sql-retrieving-sorting-data-oral-debrief\"}\n```",
-      "attributes": {
-        "book": "Required. The AbilityBy book slug.",
-        "section": "Optional. A section slug inside that book.",
-        "origin": "Optional. Default https://abilityby.ai.",
-        "embed": "Optional. Default true."
-      },
-      "requires": [
-        "The reader's microphone.",
-        "A book and section that exist on abilityby.ai."
-      ],
-      "notes": [
-        "For a graded oral, use abby-assignment."
-      ],
-      "source": "books/sql/chapters/04-retrieving-data.md"
-    },
-    {
-      "id": "abby-assignment",
-      "status": "public",
-      "title": "Graded Abby oral (assignment link)",
-      "file": "dev/abby-assignment.js",
-      "summary": "A card in the chapter linking to a graded Abby oral assignment in the reader's course.",
-      "import": "abby-assignment",
-      "usage": "A Pandoc div with class abby-assignment, a ref attribute and an empty body.",
-      "example": "::: {.abby-assignment ref=\"abby/how-congress-works\"}\n:::",
-      "attributes": {
-        "ref": "Required. The path of an assignment stored in the AvailaBooks app (assessmentType \"abby\"), which the AvailaBooks team sets up."
-      },
-      "requires": [
-        "A signed-in reader in an AvailaBooks course.",
-        "The assignment must already exist in the app: ask the AvailaBooks team."
-      ],
-      "source": "books/andylabs/chapters/01-becoming-an-electrician.md"
-    },
-    {
       "id": "andy",
       "status": "public",
       "title": "Circuit lab (Andy Labs)",
@@ -202,10 +160,13 @@
         "scope": "Optional. section, subsection, or left out for the whole chapter."
       },
       "requires": [
-        "The reader's own AI assistant. A paid AvailaBooks voice tutor tab appears for readers who have it."
+        "The reader's own AI assistant."
       ],
       "guide": "RECAP",
-      "source": "tools/system-files/authoring-chapters.md"
+      "source": "tools/system-files/authoring-chapters.md",
+      "notes": [
+        "knowledge-check is its old name: _$_import: knowledge-check and ::: {.knowledge-check} still work."
+      ]
     },
     {
       "id": "simmy",
@@ -356,15 +317,6 @@
       "guide": "Callout boxes"
     },
     {
-      "id": "knowledge-check",
-      "status": "deprecated",
-      "title": "Knowledge check (old name for RECAP)",
-      "file": "dev/knowledge-check.js",
-      "summary": "The old name for RECAP: _$_import: knowledge-check and ::: {.knowledge-check} still work. The file itself is the paid voice tutor bundle RECAP loads.",
-      "guide": "RECAP",
-      "replacedBy": "recap"
-    },
-    {
       "id": "assessment",
       "status": "internal",
       "title": "Assignment host",
@@ -408,13 +360,6 @@
       "title": "QR code library",
       "file": "dev/qrcode.js",
       "summary": "Third-party QR code generator for 'open on your phone' codes."
-    },
-    {
-      "id": "auth",
-      "status": "internal",
-      "title": "Sign-in panel",
-      "file": "dev/auth.js",
-      "summary": "Replaces a ```auth block with a sign-in panel. Not for authors' books."
     },
     {
       "id": "template",

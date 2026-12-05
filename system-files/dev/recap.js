@@ -16,11 +16,6 @@
 // (phone mode), so the reader can run it in the Meta AI app or another
 // assistant with a good voice mode, and paste the card back there.
 //
-// Paid AvailaBooks accounts (the app's `hosted_ai` entitlement), and courses
-// that pay for their own AI, also get an "AvailaBooks tutor" tab: the voice
-// tutor that runs on the platform's AI. Its code is the knowledge-check.js
-// bundle (tools/modules/knowledge-check), loaded only when that tab opens.
-//
 // Chapter markdown (the chapter's front matter has `_$_import: recap`):
 //
 //     ::: {.recap #ch3-recap questions="6"}
@@ -33,8 +28,7 @@
 //
 // scope="section" on the block sends only its `##` section (from the nearest
 // h1/h2 above the block down to the block), and scope="subsection" only its
-// `###` subsection. Without it the prompt holds the whole chapter. The app's
-// hosted tutor (app/src/knowledge-check/chapter.ts) cuts the text the same way.
+// `###` subsection. Without it the prompt holds the whole chapter.
 //
 // The prompt and results-card functions at the top have no DOM code, so
 // Node tools can require this file to use and test them.
@@ -55,7 +49,7 @@
     const FEEDBACK_SHORT = "FB"
     const DEFAULT_QUESTIONS = 6
     const MAX_QUESTIONS = 12
-    // matches MAX_CHAPTER_CHARS in app/src/knowledge-check/chapter.ts
+    // longer chapters are cut, so the prompt stays within what assistants accept
     const MAX_CHAPTER_CHARS = 60000
 
     // the scored steps, in RECAP order; "check" is a count of right answers
@@ -90,7 +84,7 @@
         return Boolean(clean(a)) && clean(a) === clean(b)
     }
 
-    /** The block's question count, 1 to MAX_QUESTIONS, like the hosted tutor's clampQuestions(). */
+    /** The block's question count, 1 to MAX_QUESTIONS. */
     function clampQuestions(value) {
         const number = Math.floor(Number(value))
         if (!Number.isFinite(number) || number < 1) return DEFAULT_QUESTIONS
@@ -716,8 +710,8 @@
         /**
          * Saves a results card as an attempt and shows it. Returns the attempt, or null
          * (with the reason in the status line) when the text isn't a card.
-         * @param {string} text - The card, pasted or from the AvailaBooks tutor.
-         * @param {"tutor"} [source] - Set for the tutor's card, which has no copied prompt to match.
+         * @param {string} text - The card, pasted (or saved earlier by the retired AvailaBooks tutor).
+         * @param {"tutor"} [source] - "tutor": a card with no copied prompt to match.
          */
         function saveCard(text, source) {
             const parsed = parseRecapCard(text)
@@ -803,65 +797,20 @@
         else dialog.setAttribute("open", "")
     }
 
-    // ---- the AvailaBooks tutor (paid) ----
-
-    let bundlePromise = null
-
-    /** Loads the knowledge-check.js bundle (the hosted voice tutor) once. */
-    function loadTutorBundle() {
-        if (!bundlePromise) {
-            bundlePromise = new Promise((resolve, reject) => {
-                if (window.knowledgeCheck && window.knowledgeCheck.mountInto) {
-                    resolve(window.knowledgeCheck)
-                    return
-                }
-                const script = document.createElement("script")
-                script.src = `${window.SYSTEM_FILES_BASE || location.origin}/${window.SYSTEM_VERSION || "dev"}/knowledge-check.js`
-                script.onload = () => window.knowledgeCheck && window.knowledgeCheck.mountInto
-                    ? resolve(window.knowledgeCheck)
-                    : reject(new Error("knowledge-check.js loaded without window.knowledgeCheck"))
-                script.onerror = () => reject(new Error("Couldn't load knowledge-check.js"))
-                document.head.append(script)
-            }).catch((error) => {
-                bundlePromise = null
-                throw error
-            })
-        }
-        return bundlePromise
-    }
-
-    function appUrl() {
-        return (window.globals && window.globals.appUrl) || "https://app.availabooks.org"
-    }
+    // ---- signed in or not ----
 
     /**
-     * Whether this reader may use the hosted tutor: a paid AvailaBooks account
-     * (hosted_ai), or a course that pays for its own AI (asked of the server,
-     * which also enforces both). Resolves "yes", "upgrade" (signed in, not
-     * entitled) or "no" (signed out).
+     * Calls fn(signedIn) once the reader store knows whether a reader is
+     * signed in (reader-store.js), and again whenever that changes.
      */
-    async function tutorAccess(id) {
-        const globals = window.globals
-        if (globals && globals.userReady) {
-            try { await globals.userReady } catch (error) { /* signed out */ }
+    function watchSignIn(fn) {
+        const store = window.readerStore
+        if (!store) {
+            fn(false)
+            return
         }
-        const user = globals && globals.user
-        if (!user || !user.id) return "no"
-        if (Array.isArray(user.entitlements) && user.entitlements.includes("hosted_ai")) return "yes"
-        if (!user.organizationId) return "upgrade"
-        // a course with its own AI account: only the server knows
-        try {
-            const slug = await bookSlug()
-            const marker = `/${slug}/`
-            const at = location.pathname.indexOf(marker)
-            const chapter = at === -1 ? location.pathname : location.pathname.slice(at + marker.length - 1)
-            const query = new URLSearchParams({ book: slug, chapter, block: id })
-            const fetcher = typeof window.courseFetch === "function" ? window.courseFetch : (url, init) => fetch(url, { credentials: "include", ...init })
-            const response = await fetcher(`${new URL(appUrl()).origin}/api/knowledge-check/status?${query}`)
-            return response.status === 200 || response.status === 429 ? "yes" : "upgrade"
-        } catch (error) {
-            return "upgrade"
-        }
+        store.ready.then(() => fn(Boolean(store.user)), () => fn(false))
+        store.onAuthChange((user) => fn(Boolean(user)))
     }
 
     // ---- one block ----
@@ -956,10 +905,9 @@
         })
 
         const panel = resultsPanel(store, status, () => {
-            // start over on whichever tab is open
-            const target = tutorTab.hidden ? copyButton : tutorTab.querySelector("button.kc-primary") || tutorTab
-            target.scrollIntoView({ behavior: "smooth", block: "center" })
-            target.focus({ preventScroll: true })
+            // start over
+            copyButton.scrollIntoView({ behavior: "smooth", block: "center" })
+            copyButton.focus({ preventScroll: true })
         })
 
         const signedOutNote = el("p", { className: "recap-meta", hidden: true, text: "You're not signed in, so your results stay on this device." })
@@ -975,67 +923,16 @@
                     panel.pasteBox, el("div", { className: "recap-buttons" }, panel.showButton), signedOutNote)),
         )
 
-        // the tutor tab is added only for readers who may use it
-        const tutorTab = el("div", { className: "recap-panel recap-tutor", role: "tabpanel", hidden: true })
-        const tabList = el("div", { className: "recap-tabs", role: "tablist", hidden: true })
-        const ownTabButton = el("button", { type: "button", role: "tab", "aria-selected": "true", text: "Your AI" })
-        const tutorTabButton = el("button", { type: "button", role: "tab", "aria-selected": "false", text: "AvailaBooks tutor" })
-        tabList.append(ownTabButton, tutorTabButton)
-        let tutorMounted = null
-
-        async function showTutor() {
-            ownTabButton.setAttribute("aria-selected", "false")
-            tutorTabButton.setAttribute("aria-selected", "true")
-            ownTab.hidden = true
-            tutorTab.hidden = false
-            if (!tutorMounted) {
-                tutorTab.replaceChildren(el("p", { className: "recap-meta", text: "Loading the tutor…" }))
-                tutorMounted = loadTutorBundle().then(async (api) => {
-                    tutorTab.replaceChildren()
-                    await api.mountInto(tutorTab, id, { onResults: (card) => panel.saveCard(card, "tutor") })
-                    return api
-                }).catch((error) => {
-                    console.error("recap:", error)
-                    tutorTab.replaceChildren(el("p", { className: "recap-warning", text: "Couldn't load the AvailaBooks tutor. Please try again." }))
-                    tutorMounted = null
-                    return null
-                })
-            }
-            return tutorMounted
-        }
-
-        function showOwn() {
-            ownTabButton.setAttribute("aria-selected", "true")
-            tutorTabButton.setAttribute("aria-selected", "false")
-            ownTab.hidden = false
-            tutorTab.hidden = true
-        }
-        ownTabButton.addEventListener("click", showOwn)
-        tutorTabButton.addEventListener("click", showTutor)
-
-        const upgradeNote = el("p", { className: "recap-meta", hidden: true },
-            "Want a tutor that runs for you? The AvailaBooks voice tutor comes with a paid ",
-            el("a", { href: `${appUrl()}/account`, target: "_blank", rel: "noopener", text: "AvailaBooks account" }), ".")
-
         div.replaceChildren(
             el("p", { className: "recap-title" }, el("strong", { text: "RECAP" }), " Reflect · Explain · Check · Apply · Progress"),
-            tabList,
             ownTab,
-            tutorTab,
-            upgradeNote,
-            // both tabs' results show here
             live,
             panel.results,
         )
 
-        tutorAccess(id).then((access) => {
-            signedOutNote.hidden = access !== "no"
-            if (access === "yes") tabList.hidden = false
-            else if (access === "upgrade") upgradeNote.hidden = false
-            mounted.set(div, { ...mounted.get(div), tutor: access === "yes" })
-        })
+        watchSignIn((signedIn) => { signedOutNote.hidden = signedIn })
 
-        mounted.set(div, { copyButton, showTutor, tutor: false })
+        mounted.set(div, { copyButton })
         if (phoneMode) enterPhoneMode(div, sectionEnd ? content().title : "")
     }
 
@@ -1069,9 +966,9 @@
     }
 
     /**
-     * Lets a chapter act start the check: `start: { on: "#ch3-recap" }`. With
-     * the AvailaBooks tutor it starts the voice call; otherwise it points at
-     * the Copy button, since the reader's own AI can't be started from here.
+     * Lets a chapter act start the check: `start: { on: "#ch3-recap" }`. It
+     * points at the Copy button, since the reader's own AI can't be started
+     * from here.
      */
     function registerTutorAdapter() {
         const adapter = {
@@ -1087,23 +984,9 @@
                             if (ctx.turbo) return
                             const entry = mounted.get(node)
                             if (!entry) return
-                            if (!entry.tutor) {
-                                const box = entry.copyButton.getBoundingClientRect()
-                                if (box.width || box.height) await ctx.moveTo({ x: box.left + box.width / 2, y: box.top + box.height / 2 })
-                                entry.copyButton.focus({ preventScroll: true })
-                                return
-                            }
-                            const api = await entry.showTutor()
-                            if (!api) return
-                            const panelNode = node.querySelector(".recap-tutor")
-                            const button = panelNode && panelNode.querySelector("button.kc-primary")
-                            if (!button || button.textContent === "End call") return
-                            const box = button.getBoundingClientRect()
-                            if (box.width || box.height) {
-                                await ctx.moveTo({ x: box.left + box.width / 2, y: box.top + box.height / 2 })
-                                await ctx.press()
-                            }
-                            await api.startMounted(panelNode)
+                            const box = entry.copyButton.getBoundingClientRect()
+                            if (box.width || box.height) await ctx.moveTo({ x: box.left + box.width / 2, y: box.top + box.height / 2 })
+                            entry.copyButton.focus({ preventScroll: true })
                         },
                     },
                     nominalMs() { return 1200 },

@@ -38,7 +38,7 @@ before(() => {
   write("images/real.png", "png");
   write("chapters/01-intro.md", [
     "---",
-    "_$_import: websql",
+    "_$_import: websql, abby",
     "---",
     "",
     "# Not allowed",
@@ -71,6 +71,12 @@ before(() => {
     "![Bad](images/real.png){#fig:Some File}",
     "",
     "Over in [the intro](intro#fig:none){.figure-link}.",
+    "",
+    "```abby {book=\"x\"}",
+    "```",
+    "",
+    "::: {.abby-assignment ref=\"a/b\"}",
+    ":::",
     "",
   ].join("\n"));
   write("chapters/03-extra.md", "Not listed in config.\n");
@@ -124,6 +130,12 @@ describe("checkBook (markdown-only)", () => {
   it("flags invalid assessment JSON", () => {
     assert.ok(find(result.problems, "assessment", "assessments/a2.json"));
     assert.equal(find(result.problems, "assessment", "assessments/a1.json"), undefined);
+  });
+
+  it("warns about retired modules: the import and each block", () => {
+    const retired = result.problems.filter((p) => p.rule === "retired-module");
+    assert.deepEqual(retired.map((p) => `${p.file}:${p.line}`).sort(), ["chapters/01-intro.md:2", "chapters/02-figures.md:12", "chapters/02-figures.md:9"]);
+    assert.ok(retired.every((p) => p.severity === "warning"));
   });
 
   it("counts errors and warnings", () => {

@@ -14,7 +14,7 @@ npm run build      # every module → system-files/dev/<name>.js (+ .map)
 npm test
 ```
 
-`npm run build knowledge-check` builds one module.
+`npm run build simmy` builds one module.
 
 ## Trying a module locally
 
@@ -30,8 +30,7 @@ written to `system-files`; still run `npm run build` before committing.
 
 Add a module by creating `tools/modules/<name>/src/index.js`. The build picks up any
 direct child with that entry and writes `system-files/dev/<name>.js`. Dependencies go in
-this directory's `package.json` (pinned). `agents` here must stay on the same version as
-`agents` in `app/package.json`: the knowledge check and the Worker speak one protocol.
+this directory's `package.json` (pinned).
 
 The generated file is committed. Book builds and the `dev` → `stable` promotion copy
 `system-files/` without running a build. Each module's `test/build.test.mjs` rebuilds in
